@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-operational-patterns",
+  "topic": "data-systems",
+  "pageId": "data-systems/operational-patterns",
+  "pagePath": "data-systems/operational-patterns.md",
+  "title": "Operational Patterns",
+  "estimatedDuration": "7m",
+  "script": "Most database incidents happen at the boundaries around the engine, not in the engine alone. Connection pooling, read routing, cache behavior, schema migration, and restore readiness usually decide whether a system feels calm or fragile in production.\n\nStart with connection management. Application-side pools are simple, but autoscaling can multiply them into connection storms. That is why proxies such as PgBouncer or RDS Proxy are often really protection layers, not luxuries. If the app can scale faster than the database can absorb connections, someone must enforce a budget.\n\nReplica reads are also a correctness policy, not just a load-balancing trick. Dashboards and eventually consistent views may safely use replicas. Read-after-write flows, uniqueness checks, and workflows that decide whether to emit another side effect usually cannot. Caches have a similar boundary problem. A cache is helpful only when the invalidation and ownership model match the data model. Otherwise it converts latency savings into correctness bugs and stampedes.\n\nSchema change and restore are where operator maturity shows. Safe online changes usually use additive steps, compatibility windows, shadow copies, or batched backfills. Dangerous changes rewrite large tables or assume applications can change shape atomically. And a backup is not operationally meaningful until the restore path has been proven against recovery-time objectives. In practice, production readiness for data systems is boundary discipline.",
+  "sections": [
+    {
+      "title": "Boundaries Cause Incidents",
+      "text": "Pooling, read routing, caching, migrations, and restore paths often create more outages than the storage engine itself.",
+      "startPercent": 0
+    },
+    {
+      "title": "Correctness Policies",
+      "text": "Replica reads and cache usage are safe only when consistency expectations are explicit rather than treated as free scalability tricks.",
+      "startPercent": 36
+    },
+    {
+      "title": "Operational Discipline",
+      "text": "Online schema change and tested restore workflows are what turn a healthy-looking data tier into one that is actually safe to operate.",
+      "startPercent": 72
+    }
+  ]
+}

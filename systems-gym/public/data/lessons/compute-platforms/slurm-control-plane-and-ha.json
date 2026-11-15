@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-slurm-control-plane-and-ha",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-control-plane-and-ha",
+  "pagePath": "compute-platforms/slurm-control-plane-and-ha.md",
+  "title": "Slurm Control Plane and HA",
+  "estimatedDuration": "9m",
+  "script": "Slurm high availability is easy to misunderstand if you think of it as keeping a daemon alive. The real problem is preserving correct scheduling authority. Users and automation do not care whether a standby host can launch `slurmctld`. They care whether the cluster still has one trusted source of truth for queue state, allocations, and policy decisions.\n\nStart with the control-plane mental model. `slurmctld` is the component that turns queued demand and cluster state into placement decisions. `slurmd` on the nodes keeps already-running jobs moving even if the controller has trouble for a while. `slurmdbd` matters for accounting, reporting, and some policy data, but losing it is usually not the same as losing active scheduling authority. That separation is why a cluster can look half alive during a controller event: running jobs continue, but the expensive part of the system, correct admission of new work, may already be degraded.\n\nThat leads to the first real design lesson. High availability is not just process restart. It is state continuity plus trust continuity. The backup controller must see the right `StateSaveLocation`, the same config, the same Munge trust domain, the same node and partition definitions, and compatible plugins. If any of that drifts, failover can produce the most dangerous state of all: a controller that is reachable and answering, but reasoning from stale or partial truth.\n\nThis is why `StateSaveLocation` deserves so much attention. In Slurm, scheduling decisions depend on recent state about jobs, nodes, reservations, and queue evolution. If failover restores old state, operators may see allocations that no longer match reality, jobs that appear pending for the wrong reasons, or reservations and limits enforced inconsistently. A brief hard outage is obvious and painful. Wrong control-plane truth is subtler and often more expensive because users keep submitting work into a scheduler that only appears authoritative.\n\nYou should also separate failover mechanics from failover readiness. A backup controller can be configured correctly and still fail in production because the surrounding assumptions were never tested. DNS aliases may not flip cleanly. Firewall rules may block node heartbeats. Configless clients may cache old endpoints. Shared storage may be reachable but slow enough to stretch controller recovery. The useful staff-level question is not \"do we have a standby?\" It is \"what exact dependencies must stay correct for the standby to become authoritative under load?\"\n\nFrom an operational perspective, judge HA by continuity of correct scheduling, not by binary uptime. Can jobs already running finish cleanly? Can new jobs be admitted with correct policy? Can operators tell the difference between controller failover, database lag, and node communication noise? Can they prove that the backup controller is using fresh state rather than guessing? These are the questions that matter when the cluster is large enough that each minute of confusion burns real money.\n\nThe final lesson is that rehearsal is part of the architecture. A failover path that only exists on paper is just a hypothesis about shared state, trust, and client behavior. Drills expose whether the control plane reconverges cleanly, whether operators know how to verify authority, and whether recovery time is bounded in a way the business can accept. In Slurm, resilience is not having a second controller. Resilience is being able to prove that the second controller will make correct decisions when the first one disappears.",
+  "sections": [
+    {
+      "title": "HA Is About Authoritative Control Plane Truth",
+      "text": "A backup controller only helps if it restores correct scheduling authority, not merely a reachable process.",
+      "startPercent": 0
+    },
+    {
+      "title": "Different Components Fail Differently",
+      "text": "Controller failure, database degradation, and node-side survival change queueing, policy freshness, and running jobs in very different ways.",
+      "startPercent": 28
+    },
+    {
+      "title": "State And Trust Matter More Than Process Restart",
+      "text": "Shared state, config, Munge trust, and client reachability are what turn failover into real authority instead of dangerous partial recovery.",
+      "startPercent": 58
+    },
+    {
+      "title": "Rehearsal Is Part Of The Design",
+      "text": "Failover drills prove state freshness, operator workflow, and client behavior under transition, which is what turns HA theory into real control-plane resilience.",
+      "startPercent": 84
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "id": "debugging/labs/systematic-debugging-lab",
+  "topic": "debugging",
+  "pageId": "debugging/labs/systematic-debugging-lab",
+  "pagePath": "debugging/labs/systematic-debugging-lab.md",
+  "title": "Lab: Systematic Debugging with the USE Method",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "debugging/methodology.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Systematic Debugging with the USE Method\n\n**Type**: Hands-on Lab\n**Section**: debugging/methodology.md\n**Difficulty**: Intermediate\n**Time**: 45–60 min\n**Requirements**: Linux system (native or WSL2); standard tools: `vmstat`, `perf`, `strace`, `iostat`, `iotop`, `lsof`, `free`, `ss`\n\n## Objective\n\nApply the USE method (Utilization, Saturation, Errors) to a deliberately degraded system running three simultaneous problems: CPU exhaustion, a memory leak, and random I/O saturation. You will work through each resource class in sequence — CPU, memory, disk — using the right tool at each layer, identify the root cause of each bottleneck, and produce a structured findings writeup. The goal is to build the habit of systematic resource enumeration rather than jumping to assumptions.\n\n## Prerequisites\n\n### Software\n\n```bash\n# Debian/Ubuntu\nsudo apt-get install -y linux-perf sysstat iotop strace lsof procps\n\n# Verify\nperf stat ls 2>/dev/null && echo \"perf OK\"\niostat -x 1 1 >/dev/null && echo \"sysstat OK\"\niotop --version 2>/dev/null && echo \"iotop OK\"\n```\n\nIf `perf` is unavailable (container or restricted kernel), use `top -H` and `/proc/PID/stat` as substitutes — the lab notes alternatives where needed.\n\n### Hardware\n\nAny Linux system with ≥2 CPU cores and ≥2 GB RAM. No GPU required.\n\n### Prior Reading\n\n- [Debugging Methodology](../methodology.md) — USE method, systematic hypothesis elimination\n\n## Setup\n\nCreate the deliberately broken program:\n\n```bash\nmkdir -p ~/labs/use-method && cd ~/labs/use-method\n\ncat > broken_system.py << 'EOF'\n\"\"\"\nDeliberately broken program for USE method lab.\nExhibits: CPU exhaustion, memory leak, random I/O saturation.\n\"\"\"\nimport threading, time, os, random, tempfile\n\nTMPDIR = tempfile.mkdtemp(prefix=\"use_lab_\")\nleaked_memory = []\n\ndef cpu_hog():\n    \"\"\"Burn 100% of one CPU core in a tight loop.\"\"\"\n    x = 0\n    while True:\n        x = (x * 7 + 13) % 1000003  # tight arithmetic loop\n\ndef memory_leak():\n    \"\"\"Allocate ~10 MB per second and never free it.\"\"\"\n    while True:\n        chunk = bytearray(10 * 1024 * 1024)  # 10 MB\n        leaked_memory.append(chunk)           # never released\n        time.sleep(1)\n\ndef io_hammerer():\n    \"\"\"Perform random 4K writes to many files — saturates disk I/O.\"\"\"\n    files = [os.path.join(TMPDIR, f\"data_{i}.bin\") for i in range(20)]\n    handles = [open(f, \"wb\") for f in files]\n    buf = os.urandom(4096)\n    while True:\n        fh = random.choice(handles)\n        fh.write(buf)\n        fh.flush()\n        os.fsync(fh.fileno())  # force to disk — no buffering\n\nif __name__ == \"__main__\":\n    print(f\"PID: {os.getpid()}\")\n    print(f\"Temp dir: {TMPDIR}\")\n    print(\"Starting: cpu_hog + memory_leak + io_hammerer\")\n    print(\"Press Ctrl+C to stop.\\n\")\n\n    threading.Thread(target=cpu_hog,     daemon=True).start()\n    threading.Thread(target=memory_leak, daemon=True).start()\n    threading.Thread(target=io_hammerer, daemon=True).start()\n\n    while True:\n        rss = sum(len(b) for b in leaked_memory)\n        print(f\"Leaked memory: {rss / 1024**2:.0f} MB  |  time={time.strftime('%H:%M:%S')}\")\n        time.sleep(5)\nEOF\n```\n\nStart the program in a separate terminal and note its PID:\n\n```bash\n# Terminal 1: run the broken system\npython3 broken_system.py\n```\n\n```\nPID: 98765\nTemp dir: /tmp/use_lab_abc123\nStarting: cpu_hog + memory_leak + io_hammerer\nPress Ctrl+C to stop.\n\nLeaked memory: 10 MB  |  time=14:01:05\nLeaked memory: 20 MB  |  time=14:01:10\n```\n\nSet the PID variable in your diagnosis terminal:\n\n```bash\n# Terminal 2: diagnosis terminal\nexport TARGET_PID=98765   # replace with actual PID from above\n```\n\n## Exercises\n\n### Exercise 1: CPU — Utilization and Saturation\n\nThe USE method starts with the most impactful resource. Begin with CPU.\n\n**Step 1a: Check overall CPU utilization**\n\n```bash\nvmstat 1 5\n```\n\nExpected output:\n```\nprocs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st\n 2  1      0 1823456  45678 987654    0    0     0  4821  387  234 98  1  0  1  0\n 2  1      0 1723456  45678 987654    0    0     0  4912  401  241 99  1  0  0  0\n```\n\n**What to read**:\n- `us` (user CPU): 98–99% → a user-space process is pegging CPU\n- `r` (run queue): 2 → there are 2 runnable processes; one is likely waiting behind the CPU hog\n- `wa` (I/O wait): 0–1% → some I/O but CPU isn't waiting on it yet (I/O is async at this point)\n- `bo` (blocks out): 4800+ blocks/sec → significant write activity\n\n**Diagnosis so far**: CPU utilization is saturated. One core is fully consumed by user-space code.\n\n**Step 1b: Identify the CPU-consuming thread**\n\n```bash\ntop -H -p $TARGET_PID\n```\n\nExpected:\n```\n  PID USER      PR  NI    VIRT    RES    SHR S %CPU  %MEM     TIME+ COMMAND\n98767 user      20   0  123456  45678   4567 R 99.7   2.3   1:23.45 python3  ← cpu_hog thread\n98768 user      20   0  123456  45678   4567 S  0.1   2.3   0:00.12 python3  ← memory_leak\n98769 user      20   0  123456  45678   4567 D  0.4   2.3   0:00.34 python3  ← io_hammerer (D=disk wait)\n```\n\n**What to read**:\n- Thread 98767: `R` (running), 99.7% CPU — this is `cpu_hog`\n- Thread 98769: `D` (uninterruptible disk wait) — this is `io_hammerer` blocked on `fsync`\n\n```bash\n# Confirm what the hot thread is doing\nperf top -p $TARGET_PID --no-children 2>/dev/null | head -20\n# If perf unavailable:\ncat /proc/$TARGET_PID/task/*/wchan\n```\n\nExpected `perf top`:\n```\nSamples: 12K of event 'cycles', 4000 Hz, Event count: 9234567890\nOverhead  Shared Obj  Symbol\n  89.34%  python3     [.] PyEval_EvalFrameDefault   ← tight Python loop\n   4.21%  libc        [.] __memcpy_avx_unaligned\n   2.18%  [kernel]    [k] do_sys_write\n```\n\n**Finding 1**: Thread 98767 is executing a tight arithmetic loop consuming 100% of one CPU core.\n\n---\n\n### Exercise 2: Memory — Utilization and Saturation\n\n**Step 2a: Check overall memory pressure**\n\n```bash\nfree -h\n```\n\nExpected (after 60 seconds of leak):\n```\n               total        used        free      shared  buff/cache   available\nMem:            15Gi        11Gi       523Mi       145Mi       3.8Gi       3.5Gi\nSwap:            2Gi       512Mi       1.5Gi\n```\n\n**What to read**:\n- `used`: growing over time — memory is being consumed\n- `available`: shrinking over time — system is moving toward saturation\n- `Swap used`: 512 Mi → the system has already started swapping; this is saturation\n\n```bash\n# Watch memory grow in real time\nwatch -n 2 'free -h; echo; cat /proc/meminfo | grep -E \"MemAvailable|Cached|Dirty\"'\n```\n\n**Step 2b: Identify which process is leaking**\n\n```bash\n# Sort processes by RSS\nps aux --sort=-%mem | head -10\n```\n\nExpected:\n```\nUSER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\nuser     98765 101   45.1 9876543 6789012 pts/0  Sl+  14:01   1:23 python3 broken_system.py\n```\n\n- RSS growing each time you run this → memory leak confirmed.\n\n```bash\n# Confirm the process's memory is growing\nfor i in $(seq 5); do\n    grep VmRSS /proc/$TARGET_PID/status\n    sleep 2\ndone\n```\n\nExpected:\n```\nVmRSS:   524288 kB\nVmRSS:   614400 kB\nVmRSS:   704512 kB\nVmRSS:   794624 kB\nVmRSS:   884736 kB\n```\n\n~90 MB growth per 2 seconds = 45 MB/s allocation rate.\n\n**Step 2c: Find which allocation is leaking**\n\n```bash\n# Inspect the process's memory mappings\ncat /proc/$TARGET_PID/smaps | grep -A5 \"heap\" | head -20\n\n# Or: use strace to observe mmap/malloc calls\nstrace -p $TARGET_PID -e trace=mmap,munmap,brk -T 2>&1 | head -30\n```\n\nExpected `strace` output:\n```\nmmap(NULL, 10485760, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f3a... <0.000123>\nmmap(NULL, 10485760, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f39... <0.000118>\n```\n\n`mmap` of 10 MB (`10485760` bytes) being called repeatedly with no corresponding `munmap` — classic leak pattern.\n\n**Finding 2**: Process is allocating 10 MB per second via anonymous mmap and never freeing the memory. System is beginning to swap.\n\n---\n\n### Exercise 3: Disk I/O — Utilization and Saturation\n\n**Step 3a: Check disk I/O utilization**\n\n```bash\niostat -x 1 5\n```\n\nExpected:\n```\nDevice            r/s     w/s     rkB/s     wkB/s   rrqm/s   wrqm/s  %rrqm  %wrqm r_await w_await aqu-sz rareq-sz wareq-sz  svctm  %util\nsda              0.00  820.34      0.00  3281.36     0.00   410.17   0.00  50.00    0.00   12.47   4.12     0.00     4.00   1.22  100.00\n```\n\n**What to read**:\n- `%util`: 100% → disk is saturated\n- `w/s`: 820 writes/second (small 4 KB writes)\n- `wkB/s`: 3281 KB/s ≈ 3.2 MB/s (low throughput for HDD; saturated IOPS for random I/O)\n- `w_await`: 12.47 ms average write wait → writes are queuing\n- `aqu-sz`: 4.12 → average queue depth of 4 requests; queue is full\n\n**Step 3b: Identify which process is causing the I/O**\n\n```bash\nsudo iotop -o -P -d 2\n```\n\nExpected:\n```\nTotal DISK READ:         0.00 B/s | Total DISK WRITE:       3.21 M/s\nCurrent DISK READ:       0.00 B/s | Current DISK WRITE:     3.21 M/s\n  TID  PRIO  USER     DISK READ  DISK WRITE  SWAPIN     IO>    COMMAND\n98769 be/4  user        0.00 B/s    3.21 M/s  0.00 %  87.43 % python3 broken_system.py\n```\n\n`IO%` at 87% for thread 98769 — this thread spends 87% of its time waiting on I/O.\n\n**Step 3c: Confirm which files are being written**\n\n```bash\nlsof -p $TARGET_PID | grep -E \"REG.*data_\"\n```\n\nExpected:\n```\npython3 98765 user   6u   REG    8,1  12345  98765123 /tmp/use_lab_abc123/data_0.bin\npython3 98765 user   7u   REG    8,1  12345  98765124 /tmp/use_lab_abc123/data_1.bin\n...\npython3 98765 user  25u   REG    8,1  12345  98765142 /tmp/use_lab_abc123/data_19.bin\n```\n\n20 files in `/tmp/use_lab_abc123/` are being written.\n\n```bash\n# Watch the file sizes grow\nwatch -n 1 'ls -la /tmp/use_lab_abc123/ | head -5'\n```\n\n```bash\n# Confirm fsync is the bottleneck (uninterruptible waits)\ncat /proc/$TARGET_PID/task/*/wchan | sort | uniq -c | sort -rn\n```\n\nExpected:\n```\n  2 ep_poll          ← sleeping threads\n  1 do_fsync         ← io_hammerer blocked on fsync\n```\n\n**Finding 3**: Thread 98769 is performing random 4 KB writes with `fsync()` after each write, generating ~820 IOPS and saturating the disk I/O queue.\n\n---\n\n### Exercise 4: Errors — Check for Error Indicators\n\nThe USE method's third component: look for errors on each resource.\n\n```bash\n# CPU: check for scheduler errors / throttling\ndmesg | grep -iE \"cpu|thermal|throttl\" | tail -10\n\n# Memory: check for OOM events\ndmesg | grep -iE \"oom|killed|memory\" | tail -10\n\n# Disk: check for I/O errors\ndmesg | grep -iE \"error|exception|failed|EIO\" | grep -i \"sd\\|nvme\\|blk\" | tail -10\n\n# Network (no issues expected in this lab, but check anyway)\nss -s\n```\n\nExpected (no errors in this controlled lab):\n```\n# dmesg outputs: no relevant errors\n# ss -s: normal socket counts\n```\n\nIn production, errors here would change your diagnosis: disk I/O errors mean hardware failure, not just saturation.\n\n---\n\n### Exercise 5: Write the findings document\n\nUsing the template below, document what you found:\n\n```bash\ncat > findings.md << 'FINDINGS'\n# USE Method Findings — broken_system.py\n\n**Date**: $(date)\n**PID**: $TARGET_PID\n**Duration of observation**: ~5 minutes\n\n## Summary\n\nThree simultaneous resource problems identified.\n\n## CPU\n\n| Metric | Value | Threshold | Status |\n|---|---|---|---|\n| Utilization | 99% (1 core) | <80% | SATURATED |\n| Saturation | run queue depth 2 | <1 | ELEVATED |\n| Errors | None | — | OK |\n\n**Root cause**: Thread 98767 executes a tight arithmetic loop consuming 100% of one CPU core (confirmed via `perf top` → `PyEval_EvalFrameDefault`).\n\n**Action**: Profile the loop. If intentional, isolate to a dedicated CPU core with `taskset`. If a bug, fix the termination condition.\n\n## Memory\n\n| Metric | Value | Threshold | Status |\n|---|---|---|---|\n| Utilization | 11 GB / 15 GB (73%) and growing | <85% | WARNING |\n| Saturation | 512 MB swap in use | 0 MB | SATURATED |\n| Errors | None | — | OK |\n\n**Root cause**: Process allocates 10 MB/second via `mmap` and retains all allocations (confirmed via `strace` → repeated `mmap` with no `munmap`). Memory will exhaust available RAM in ~7 minutes at current rate.\n\n**Action**: Identify the Python object accumulating in `leaked_memory`. Check for unbounded caches, event queues, or history lists. Add a retention limit.\n\n## Disk I/O\n\n| Metric | Value | Threshold | Status |\n|---|---|---|---|\n| Utilization | 100% (`%util`) | <80% | SATURATED |\n| Saturation | avg queue depth 4.1 | <1 | SATURATED |\n| Errors | None | — | OK |\n\n**Root cause**: Thread 98769 performs 820 random 4 KB writes/second with `fsync()` after each write (confirmed via `iotop` + `lsof` + `/proc/wchan`). `fsync()` forces each write to durable storage, eliminating write coalescing.\n\n**Action**: Batch writes and `fsync` at most once per second. Or use `O_DSYNC` only where durability is strictly required. Consider write-ahead log pattern.\n\n## Priority\n\nMemory leak is most urgent — will cause OOM in <10 minutes. CPU saturation is degrading all other threads. I/O saturation should be addressed after the memory leak.\nFINDINGS\n\ncat findings.md\n```\n\n## Validation\n\n```bash\npython3 - << 'EOF'\nimport subprocess, os\n\n# Verify the target process is running\nresult = subprocess.run([\"pgrep\", \"-f\", \"broken_system.py\"], capture_output=True, text=True)\nif not result.stdout.strip():\n    print(\"FAIL: broken_system.py is not running — start it first\")\n    exit(1)\npid = result.stdout.strip().split()[0]\n\n# Check CPU is hot\nstat = open(f\"/proc/{pid}/stat\").read().split()\nutime1 = int(stat[13])\nimport time; time.sleep(1)\nstat = open(f\"/proc/{pid}/stat\").read().split()\nutime2 = int(stat[13])\ncpu_ticks = utime2 - utime1  # ticks in 1 second\nif cpu_ticks < 50:  # 50 jiffies/s = ~50% CPU\n    print(f\"WARN: CPU usage may be low ({cpu_ticks} ticks/s) — expected >80\")\nelse:\n    print(f\"PASS: CPU is hot ({cpu_ticks} jiffies/s in user space)\")\n\n# Check memory is growing\nrss1 = int([l for l in open(f\"/proc/{pid}/status\") if \"VmRSS\" in l][0].split()[1])\ntime.sleep(3)\nrss2 = int([l for l in open(f\"/proc/{pid}/status\") if \"VmRSS\" in l][0].split()[1])\ngrowth_mb = (rss2 - rss1) / 1024\nif growth_mb < 5:\n    print(f\"WARN: memory growth is slow ({growth_mb:.1f} MB/3s) — expected >20 MB\")\nelse:\n    print(f\"PASS: memory leak confirmed ({growth_mb:.1f} MB growth in 3s)\")\n\n# Check tmp files exist\nimport glob\ntmpfiles = glob.glob(\"/tmp/use_lab_*/data_*.bin\")\nif not tmpfiles:\n    print(\"WARN: no tmp data files found — I/O workload may not have started yet\")\nelse:\n    print(f\"PASS: {len(tmpfiles)} I/O temp files found\")\n\nif os.path.exists(\"findings.md\"):\n    print(\"PASS: findings.md written\")\nelse:\n    print(\"FAIL: findings.md not written — complete Exercise 5\")\nEOF\n```\n\nExpected:\n```\nPASS: CPU is hot (980 jiffies/s in user space)\nPASS: memory leak confirmed (28.4 MB growth in 3s)\nPASS: 20 I/O temp files found\nPASS: findings.md written\n```\n\n## Teardown\n\n```bash\n# Stop the broken program (Ctrl+C in Terminal 1, or:)\npkill -f broken_system.py\n\n# Remove tmp files\nrm -rf /tmp/use_lab_*/\n\n# Remove lab directory\ncd ~\nrm -rf ~/labs/use-method\n```\n\n## Stretch Goals\n\n**1. Reproduce the I/O bottleneck with a network filesystem**: mount a tmpfs over NFS and observe how `w_await` changes.\n\n**2. Add a fourth fault: a network stall**. Use `iptables -A OUTPUT -p tcp --dport 5432 -j DROP` to simulate a blocked database connection, then find it using `ss -tnp` and `strace -e trace=network -p <PID>`.\n\n**3. Simulate the memory leak triggering OOM**: reduce available memory with `stress --vm 1 --vm-bytes 12G` while the leak runs; observe `dmesg` OOM kill messages.\n\n**4. Write a one-page runbook** for each finding, following the format: Symptom → Confirm → Cause → Remediation → Prevention.\n\n## Discussion\n\n**What you should have observed**:\n\n1. **The USE method forces completeness.** Without it, an engineer might see 100% CPU and stop there, never noticing that the system is also running out of memory and will OOM-kill in 10 minutes. Systematic enumeration of all three resource classes prevents this tunnel vision.\n\n2. **Each tool serves a specific layer.** `vmstat` gives the 30,000-foot view. `top -H` narrows to the process and thread. `perf top` narrows to the function. `strace` narrows to the syscall. Working top-down through layers is faster than starting with `strace` on a 50-thread process.\n\n3. **`%util` saturation ≠ throughput saturation.** The disk is at 100% `%util` while delivering only 3 MB/s. That is because the bottleneck is IOPS (820/s random writes), not sequential throughput. The same disk could deliver 200 MB/s sequentially. Distinguishing random vs sequential I/O changes the remediation.\n\n4. **In production, problems compound.** The memory leak will eventually trigger the OOM killer, which will kill the process, terminating the CPU hog and I/O saturation simultaneously. The on-call engineer would then see a restart loop and conclude \"the process keeps crashing\" without realizing the root cause is the leak — because the CPU and I/O symptoms disappear with the process. Writing the findings before the system self-terminates is a discipline.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "hardware",
+      "title": "Hardware",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-cpu-utilization-and-saturation",
+      "title": "Exercise 1: CPU — Utilization and Saturation",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-memory-utilization-and-saturation",
+      "title": "Exercise 2: Memory — Utilization and Saturation",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-disk-io-utilization-and-saturation",
+      "title": "Exercise 3: Disk I/O — Utilization and Saturation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-errors-check-for-error-indicators",
+      "title": "Exercise 4: Errors — Check for Error Indicators",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-write-the-findings-document",
+      "title": "Exercise 5: Write the findings document",
+      "level": 3
+    },
+    {
+      "id": "summary",
+      "title": "Summary",
+      "level": 2
+    },
+    {
+      "id": "cpu",
+      "title": "CPU",
+      "level": 2
+    },
+    {
+      "id": "memory",
+      "title": "Memory",
+      "level": 2
+    },
+    {
+      "id": "disk-io",
+      "title": "Disk I/O",
+      "level": 2
+    },
+    {
+      "id": "priority",
+      "title": "Priority",
+      "level": 2
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "stretch-goals",
+      "title": "Stretch Goals",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

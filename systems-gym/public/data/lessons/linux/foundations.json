@@ -1,0 +1,26 @@
+{
+  "id": "linux-foundations",
+  "topic": "linux",
+  "pageId": "linux/foundations",
+  "pagePath": "linux/foundations.md",
+  "title": "Linux Foundations",
+  "estimatedDuration": "8m",
+  "script": "Linux systems work gets easier once you stop seeing the operating system as one thing. It is several major subsystems working together: processes and scheduling, memory management, filesystems and I O, networking, timekeeping, namespaces and cgroups, and the kernel interfaces that connect user space to all of them.\n\nThe useful mental model is layered but interactive. A slow service can be waiting on scheduler time, page faults, I O completion, network retransmits, or cgroup throttling. Linux exposes evidence for each of those layers, but the operator has to decide which layer is most likely first.\n\nThat is why this section exists as a handbook spine. It gives you the vocabulary to reason about what the kernel owns, what user space owns, and what interfaces join them. Once that model is clear, more specialized pages such as syscalls, memory management, scheduler, and network stack internals become much easier to use.\n\nThe goal is not to memorize every subsystem. It is to build a stable map of where behavior lives so you can debug and design with less guesswork.",
+  "sections": [
+    {
+      "title": "Linux Is Several Subsystems",
+      "text": "Processes, memory, I O, networking, timing, isolation, and service lifecycle all interact, but they still need to be reasoned about separately first.",
+      "startPercent": 0
+    },
+    {
+      "title": "Evidence Lives At Each Layer",
+      "text": "Most incidents become simpler when you identify which kernel subsystem likely owns the wait, error, or limit before collecting data.",
+      "startPercent": 36
+    },
+    {
+      "title": "Build A Stable Map",
+      "text": "The value of Linux foundations is a durable map of ownership boundaries so deeper pages and real incidents make more sense.",
+      "startPercent": 72
+    }
+  ]
+}

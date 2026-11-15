@@ -1,0 +1,146 @@
+{
+  "id": "orchestration/kubernetes-scheduling",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-scheduling",
+  "pagePath": "orchestration/kubernetes-scheduling.md",
+  "title": "kubernetes-scheduling",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "A Pod is `Pending`. How do you prove whether the blocker is Filter stage rejection, queue backoff behavior, taints, or true resource shortage?",
+    "What is the practical difference between `requiredDuringSchedulingIgnoredDuringExecution` and `preferredDuringSchedulingIgnoredDuringExecution` during node churn?",
+    "Why do TopologySpread constraints fail to distribute replicas as expected when `labelSelector` or topology keys are wrong?",
+    "How does preemption choose victims, and why can preemption still fail to make a Pod schedulable?",
+    "Why does default Kubernetes scheduling deadlock gang-style jobs, and what mechanics do Volcano/YuniKorn add?",
+    "How are GPUs surfaced to the scheduler via device plugins, and what breaks with mixed GPU SKU pools?",
+    "Which score plugins optimize utilization vs fragmentation, and how should that differ for batch APIs vs distributed training?",
+    "How does scheduler queue design (`activeQ`, `backoffQ`, `unschedulableQ`) affect tail scheduling latency under bursty workloads?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A Pod is `Pending`. How do you prove whether the blocker is Filter stage rejection, queue backoff behavior, taints, or true resource shortage?\n2. What is the practical difference between `requiredDuringSchedulingIgnoredDuringExecution` and `preferredDuringSchedulingIgnoredDuringExecution` during node churn?\n3. Why do TopologySpread constraints fail to distribute replicas as expected when `labelSelector` or topology keys are wrong?\n4. How does preemption choose victims, and why can preemption still fail to make a Pod schedulable?\n5. Why does default Kubernetes scheduling deadlock gang-style jobs, and what mechanics do Volcano/YuniKorn add?\n6. How are GPUs surfaced to the scheduler via device plugins, and what breaks with mixed GPU SKU pools?\n7. Which score plugins optimize utilization vs fragmentation, and how should that differ for batch APIs vs distributed training?\n8. How does scheduler queue design (`activeQ`, `backoffQ`, `unschedulableQ`) affect tail scheduling latency under bursty workloads?\n\n## Mental Model\nThe scheduler is a constrained decision engine over dynamic cluster state.\n\n- Filter stage asks: which nodes are feasible?\n- Score stage asks: among feasible nodes, which is best by policy?\n- Bind stage commits placement.\n\nScheduling correctness is feasibility; scheduling quality is policy alignment. Most production issues are quality failures (poor fit, fragmentation, unfairness), not correctness bugs.\n\nThe scheduler is eventually consistent with API state and continuously requeues unschedulable work. Queue dynamics matter as much as plugin logic.\n\n## Control Flow / Architecture\n### Scheduling cycle\n1. Pop Pod from scheduling queue.\n2. Run PreFilter and Filter plugins to produce feasible node list.\n3. Run Score plugins on feasible nodes.\n4. Normalize/weight scores and choose node.\n5. Reserve/Permit hooks (if configured).\n6. Bind Pod to node via API server.\n7. PostBind and async bookkeeping.\n\nBinding cycle can proceed asynchronously while next scheduling cycle starts.\nHealthy clusters commonly schedule on the order of `~100-500` pods/sec, but heavy plugin chains, large node sets, and expensive affinity checks can reduce that sharply.\n\n### Queue structure\n- `activeQ`: pods ready for immediate scheduling attempt.\n- `backoffQ`: recently failed pods delayed by exponential backoff.\n- `unschedulableQ`: pods that failed feasibility and wait for cluster change signals.\n\nSignals that requeue pods include node updates, pod deletions, resource availability changes, and periodic retries.\n\n## Internal Mechanics\n### Filter plugins and failure modes\nCommon filters:\n\n- `NodeResourcesFit`: CPU/memory/extended resource checks.\n- `NodeAffinity`: required node selector constraints.\n- `PodTopologySpread`: skew constraints across domains.\n- `InterPodAffinity/AntiAffinity`: co-location or separation constraints.\n- `TaintToleration`: rejects nodes with untolerated taints.\n\nFailure pattern: multiple soft constraints combine into zero feasible nodes, often misdiagnosed as pure capacity shortage.\n\n### Score plugins and policy intent\nExamples:\n\n- `LeastAllocated`: prefer emptier nodes, can reduce immediate packing pressure.\n- `MostAllocated`: pack nodes tighter, can reduce fragmentation for some workloads.\n- `InterPodAffinity` score: encourages preferred colocation.\n- `ImageLocality`: favors nodes already caching image layers.\n\nWeights matter more than plugin presence. Misweighted scoring causes surprising placement despite passing filters.\n\n### Affinity, anti-affinity, topology spread\n- Required rules:\n  - Hard feasibility constraints.\n  - If unmet, pod remains unschedulable.\n- Preferred rules:\n  - Influence ranking only.\n  - Scheduler may violate them when needed.\n- For topology spread, `maxSkew=1` means the scheduler tries to keep the difference between the busiest and emptiest eligible domains within one pod, which is usually the first useful HA setting for replicated services.\n\nCommon mistakes:\n\n- Using preferred when hard separation was required.\n- Mismatched labels causing rules to match nothing.\n- Topology key not present uniformly across nodes.\n\n### Taints and tolerations\nTaint effects:\n\n- `NoSchedule`: block new pods without toleration.\n- `PreferNoSchedule`: soft preference to avoid node.\n- `NoExecute`: evict existing pods lacking toleration and block new ones.\n\nNode lifecycle taints (`not-ready`, `unreachable`) interact with `tolerationSeconds` and drive eviction timing.\n\n### Preemption mechanics\nTrigger:\n\n- Pod cannot be scheduled and has higher priority than candidates that could be evicted.\n\nVictim selection considers:\n\n- Minimal set to free required resources.\n- Pod disruption constraints (best effort respect to PDB semantics).\n- Priority ordering.\n\nWhat preemption does not guarantee:\n\n- Immediate scheduling success (other constraints may still fail).\n- Strict avoidance of all disruption under tight PDB/resource conditions.\n\n### Gang scheduling and deadlock\nDefault scheduler is single-pod oriented.\n\nDeadlock pattern:\n\n- Distributed job needs N pods simultaneously.\n- Partial placement consumes resources.\n- Remaining pods unschedulable; no all-or-nothing guarantee.\n\nGang schedulers (Volcano/YuniKorn/Coscheduling approaches) add:\n\n- PodGroup semantics and minimum-member constraints.\n- Batch admission and coordinated placement decisions.\n- Queueing policies aware of whole-job readiness.\n\n### GPU scheduling mechanics\n- Device plugin advertises extended resources (for example `nvidia.com/gpu`).\n- Scheduler treats extended resources as integer, node-scoped capacities.\n- Kubelet and plugin runtime path handle concrete device assignment.\n\nMixed GPU type considerations:\n\n- Node labels and affinity required for SKU-specific jobs.\n- Topology-aware placement needed for NVLink/NUMA locality.\n- MIG introduces fractional profiles exposed as distinct resources.\n\n## Operational Relevance\n- Scheduler policy directly determines cost and developer throughput.\n- Bad queue tuning produces long tail startup latency under burst load.\n- Wrong affinity and spread settings silently reduce resiliency and increase noisy-neighbor contention.\n- GPU cluster efficiency depends on balancing utilization against fragmentation and gang-job starvation.\n\nPractical commands:\n\n```bash\nkubectl describe pod <pod>\nkubectl get events --sort-by=.lastTimestamp\nkubectl get pod <pod> -o jsonpath='{.status.conditions}'\nkubectl get nodes -L topology.kubernetes.io/zone,kubernetes.io/hostname\nkubectl top nodes\nkubectl logs -n kube-system <kube-scheduler-pod> --tail=100\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Pod stuck Pending\n1. Inspect `kubectl describe pod` scheduler events for failed filter reasons.\n2. Distinguish hard constraints (required affinity, taints, resource requests) from soft scoring preferences.\n3. Verify extended resources (GPU plugin healthy and allocatable values present).\n4. Check queue behavior: repeated backoff may hide intermittent feasibility windows.\n\n### Scenario: Topology spread not respected\nLikely causes:\n\n- Selector mismatch with workload labels.\n- Topology key missing on some nodes.\n- Constraint is preferred, not required.\n- Insufficient feasible domains after other filters.\n\n### Scenario: Preemption occurred but pod still unscheduled\nLikely causes:\n\n- Non-resource constraints still unsatisfied (affinity, taints, topology).\n- PDB and victim constraints limit effective eviction.\n- Competing high-priority pods consume freed capacity first.\n\n### Scenario: Distributed training deadlocks at startup\nLikely causes:\n\n- No gang scheduling semantics.\n- Partial pod placement consuming capacity.\n- Rigid affinity constraints reducing feasible node sets.\n\nMitigations:\n\n- Use PodGroup-aware scheduler.\n- Reserve partitions/nodes for gang workloads.\n- Use admission controls to prevent partial launch waste.\n\n### Scenario: Mixed GPU pool scheduling errors\nLikely causes:\n\n- Missing GPU type labels/affinity.\n- Device plugin reporting mismatch.\n- Insufficient MIG profile capacity for fractional requests.\n\n## Observability\n- Scheduler latency:\n  - End-to-end scheduling duration percentiles.\n  - Queue wait time by priority class.\n- Queue health:\n  - `activeQ/backoffQ/unschedulableQ` sizes and transitions.\n- Filter/score insight:\n  - Failed plugin counts by reason.\n  - Score distribution per plugin.\n- Preemption:\n  - Preemption attempts, success rate, victim count.\n  - Rescheduling latency after eviction.\n- GPU placement:\n  - Pending GPU pod count by reason.\n  - Requested vs allocatable GPU resources by node type/profile.\n\n## References\n- Kubernetes Scheduling Framework docs and KEPs.\n- Kubernetes scheduler configuration reference.\n- Taints and tolerations docs.\n- Affinity/anti-affinity and topology spread docs.\n- Volcano scheduler design docs.\n- Apache YuniKorn documentation.\n- NVIDIA Kubernetes device plugin documentation.\n- Tim Hockin scheduler internals talks.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Kubernetes Scheduling on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Kubernetes Scheduling is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Kubernetes Scheduling is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "scheduling-cycle",
+      "title": "Scheduling cycle",
+      "level": 3
+    },
+    {
+      "id": "queue-structure",
+      "title": "Queue structure",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "filter-plugins-and-failure-modes",
+      "title": "Filter plugins and failure modes",
+      "level": 3
+    },
+    {
+      "id": "score-plugins-and-policy-intent",
+      "title": "Score plugins and policy intent",
+      "level": 3
+    },
+    {
+      "id": "affinity-anti-affinity-topology-spread",
+      "title": "Affinity, anti-affinity, topology spread",
+      "level": 3
+    },
+    {
+      "id": "taints-and-tolerations",
+      "title": "Taints and tolerations",
+      "level": 3
+    },
+    {
+      "id": "preemption-mechanics",
+      "title": "Preemption mechanics",
+      "level": 3
+    },
+    {
+      "id": "gang-scheduling-and-deadlock",
+      "title": "Gang scheduling and deadlock",
+      "level": 3
+    },
+    {
+      "id": "gpu-scheduling-mechanics",
+      "title": "GPU scheduling mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pod-stuck-pending",
+      "title": "Scenario: Pod stuck Pending",
+      "level": 3
+    },
+    {
+      "id": "scenario-topology-spread-not-respected",
+      "title": "Scenario: Topology spread not respected",
+      "level": 3
+    },
+    {
+      "id": "scenario-preemption-occurred-but-pod-still-unscheduled",
+      "title": "Scenario: Preemption occurred but pod still unscheduled",
+      "level": 3
+    },
+    {
+      "id": "scenario-distributed-training-deadlocks-at-startup",
+      "title": "Scenario: Distributed training deadlocks at startup",
+      "level": 3
+    },
+    {
+      "id": "scenario-mixed-gpu-pool-scheduling-errors",
+      "title": "Scenario: Mixed GPU pool scheduling errors",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "networking-foundations",
+  "topic": "networking",
+  "pageId": "networking/foundations",
+  "pagePath": "networking/foundations.md",
+  "title": "Networking Foundations",
+  "estimatedDuration": "8m",
+  "script": "Networking diagnostics get faster when you separate link, network, transport, and application or control planes. That layered model is not academic overhead. It is the shortest path to fault isolation.\n\nThe link plane asks whether frames can move locally and whether ARP, NDP, VLAN, and MAC behavior are correct. The network plane asks whether IP routing and path signaling work. The transport plane asks whether the flow semantics match what the application expects. The application and control plane covers things like DNS, load balancing, ACLs, and service behavior.\n\nMany incidents become confusing because engineers skip directly to the wrong layer. A TCP timeout may really be an MTU blackhole. A service-reachability problem may really be ARP or neighbor resolution. A DNS problem may look like L4 failure until you test name resolution separately.\n\nThe practical lesson is that good networking work starts with the right boundary. If you know which plane is broken first, the command set and the remediation path narrow dramatically.",
+  "sections": [
+    {
+      "title": "Use The Planes",
+      "text": "Link, network, transport, and control-plane separation is the fastest way to classify a networking failure without guessing.",
+      "startPercent": 0
+    },
+    {
+      "title": "A Packet Path Has Many Contracts",
+      "text": "Neighbor discovery, routing, transport semantics, and naming each impose their own failure modes on the same request path.",
+      "startPercent": 36
+    },
+    {
+      "title": "Pick The Right First Test",
+      "text": "The highest-value networking commands are the ones that prove which layer still works and which one no longer does.",
+      "startPercent": 72
+    }
+  ]
+}

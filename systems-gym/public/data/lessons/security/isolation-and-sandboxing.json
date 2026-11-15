@@ -1,0 +1,26 @@
+{
+  "id": "security-isolation-and-sandboxing",
+  "topic": "security",
+  "pageId": "security/isolation-and-sandboxing",
+  "pagePath": "security/isolation-and-sandboxing.md",
+  "title": "Isolation and Sandboxing",
+  "estimatedDuration": "8m",
+  "script": "Isolation is the set of boundaries that limit what a workload can see, touch, exhaust, or escape. Sandboxing is how those boundaries are implemented in practice. That means the right question is never simply whether something is isolated. The right question is isolated from what, by which mechanisms, and with what remaining risk.\n\nContainers are one implementation choice, not a complete answer. Real isolation combines namespaces, cgroups, seccomp, capabilities, filesystem policy, network policy, and sometimes a hypervisor boundary. Missing one layer can change the meaning of the whole system. Multi-tenant or untrusted workloads often justify VM-grade isolation because kernel sharing remains a powerful escape surface.\n\nAccelerators complicate this picture further. GPUs and RDMA-capable devices expose large privileged drivers and device surfaces that weaken simple container assumptions. Good isolation design is therefore a tradeoff between performance, density, and blast radius. Strong operators make that tradeoff explicit instead of assuming containerization automatically solved it.",
+  "sections": [
+    {
+      "title": "Isolation Is Layered",
+      "text": "Process, filesystem, network, syscall, resource, and device boundaries all contribute to whether a workload is meaningfully contained.",
+      "startPercent": 0
+    },
+    {
+      "title": "Containers Are Not Full Sandboxes",
+      "text": "Containers provide useful isolation primitives, but they still share a kernel and may need stronger boundaries for untrusted or multi-tenant work.",
+      "startPercent": 36
+    },
+    {
+      "title": "Devices Change The Threat Model",
+      "text": "GPU and high-performance device access expands the attack surface and often forces a different balance between safety and performance.",
+      "startPercent": 73
+    }
+  ]
+}

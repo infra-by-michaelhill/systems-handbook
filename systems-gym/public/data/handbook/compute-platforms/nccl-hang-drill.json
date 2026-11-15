@@ -1,0 +1,116 @@
+{
+  "id": "compute-platforms/labs/nccl-hang-drill",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/labs/nccl-hang-drill",
+  "pagePath": "compute-platforms/labs/nccl-hang-drill.md",
+  "title": "Incident Drill: NCCL Collective Hang",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "compute-platforms/collective-communication.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: NCCL Collective Hang\n\n**Type**: Incident Drill\n**Section**: compute-platforms/collective-communication.md\n**Time**: 45–60 min\n**Environment**: 2+ GPU machine (or 2+ CPU processes with torchrun)\n\n## Scenario\n\nA multi-GPU training job has been running for 2 hours. All monitoring shows GPU utilization dropped to 0%. The training loop has not advanced a step in 15 minutes. There are no error messages in the logs — the process is alive but silent. The on-call engineer has been paged.\n\n**Production analog**: this is the most common large-scale training failure mode. NCCL hangs indefinitely when one rank fails to reach a collective barrier. The failure is invisible without configured timeouts and per-rank health monitoring.\n\n## Prerequisites and Setup\n\n### Software\n\n```bash\npip install torch==2.2.0\n```\n\n### Environment\n\n```bash\nmkdir -p ~/labs/nccl-hang-drill && cd ~/labs/nccl-hang-drill\n```\n\nCreate a minimal distributed training loop that will hang when a rank is killed:\n\n```bash\ncat > training_loop.py << 'EOF'\n\"\"\"\nSimulated distributed training loop.\nRun with: torchrun --nproc_per_node=2 training_loop.py\n\"\"\"\nimport os, time, torch, torch.distributed as dist, torch.nn as nn\n\ndist.init_process_group(\"nccl\" if torch.cuda.is_available() else \"gloo\")\nrank = dist.get_rank()\ndevice = f\"cuda:{rank}\" if torch.cuda.is_available() else \"cpu\"\n\nmodel = nn.Linear(1024, 1024).to(device)\noptimizer = torch.optim.Adam(model.parameters())\n\nTOTAL_STEPS = 1000\nprint(f\"[rank {rank}] Starting training loop ({TOTAL_STEPS} steps)\")\n\nfor step in range(TOTAL_STEPS):\n    x = torch.randn(64, 1024, device=device)\n    loss = model(x).mean()\n    loss.backward()\n\n    # Simulate one rank dying partway through training\n    if rank == 1 and step == 5:\n        print(f\"[rank {rank}] Simulating process crash at step {step}\")\n        os._exit(1)  # Hard kill — skips Python cleanup, rank 0 will hang at next AllReduce\n\n    # AllReduce gradient for param 0 (represents DDP gradient sync)\n    grad = list(model.parameters())[0].grad\n    if grad is not None:\n        dist.all_reduce(grad)\n\n    optimizer.step()\n    optimizer.zero_grad()\n\n    if rank == 0 and step % 2 == 0:\n        print(f\"[rank {rank}] Step {step} complete  loss={loss.item():.4f}\")\n\ndist.destroy_process_group()\nEOF\n```\n\n## Fault Injection\n\nLaunch the training job. Rank 1 will hard-exit at step 5, leaving rank 0 hanging at the next `all_reduce`:\n\n```bash\ntorchrun --nproc_per_node=2 training_loop.py\n```\n\nYou will see output up to step 4, then rank 0 stops printing entirely. The process does not exit.\n\nExpected output before hang:\n```\n[rank 0] Starting training loop (1000 steps)\n[rank 1] Starting training loop (1000 steps)\n[rank 0] Step 0 complete  loss=0.0023\n[rank 0] Step 2 complete  loss=0.0021\n[rank 0] Step 4 complete  loss=0.0019\n[rank 1] Simulating process crash at step 5\n```\n\nThen silence. Rank 0 is now blocked in `dist.all_reduce()` waiting for rank 1, which no longer exists.\n\n**Leave this process running** in the first terminal. Open a second terminal for diagnosis.\n\n## Symptoms\n\nIn the second terminal, observe the symptoms:\n\n```bash\n# GPU utilization\nnvidia-smi\n\n# Expected: 0% SM utilization, non-zero memory (model is loaded)\n# +---------+-----------------------+----------------------+\n# | GPU  0  | ...                  |                      |\n# |   0%    22W | 2131MiB / 80GB    |     0%      Default |\n```\n\n```bash\n# Process is alive (rank 0 still running)\nps aux | grep training_loop | grep -v grep\n\n# Expected: one Python process alive (rank 0)\n# michaelhill  12345  99.0  0.1  python training_loop.py\n```\n\n```bash\n# Training has not advanced\n# (In a real job: check your metrics dashboard — loss curve flat, step counter frozen)\n```\n\nKey symptom pattern: **process alive, GPU utilization 0%, no output, no error**. This is the NCCL hang signature.\n\n## Investigation\n\n### Step 1: Confirm which rank is alive\n\n```bash\n# Count running training processes\nps aux | grep \"training_loop.py\" | grep -v grep | wc -l\n```\n\nExpected: `1` (only rank 0 alive; rank 1 has exited).\n\nIn a real multi-node cluster:\n```bash\n# SSH to each node and check\nfor node in node01 node02 node03 node04; do\n    echo \"=== $node ===\"\n    ssh $node \"ps aux | grep python | grep -v grep | wc -l\"\ndone\n```\n\n### Step 2: Check GPU utilization per rank\n\n```bash\nnvidia-smi --query-gpu=index,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits\n```\n\nExpected:\n```\n0, 0, 2131, 81920\n```\n\n0% SM utilization with memory allocated = process is alive but doing no compute. It is blocked on a collective.\n\nIn a real cluster: check all nodes. The node with `memory.used=0` (or missing entirely) is the dead rank.\n\n### Step 3: Identify the blocked collective with NCCL_DEBUG\n\nKill the hung process first, then relaunch with debug logging:\n\n```bash\n# Kill the hung process (Ctrl+C in first terminal, or:)\npkill -f training_loop.py\n\n# Relaunch with NCCL debug logging\nNCCL_DEBUG=INFO torchrun --nproc_per_node=2 training_loop.py 2>&1 | tee nccl_debug.log\n```\n\nWhile it's running, look for the collective it hangs on. After rank 1 exits, rank 0 will continue to the next `all_reduce` and block. In the debug log:\n\n```bash\ngrep -E \"NCCL INFO|all_reduce|Rank|hang\" nccl_debug.log | tail -30\n```\n\nExpected relevant lines before the hang:\n```\nNCCL INFO Comm 0x55a1b2c3d4e0 rank 0 nranks 2 cudaDev 0\nNCCL INFO AllReduce: opCount 5 sendbuff 0x...  count 1048576 datatype 0 op 0\n```\n\nAfter rank 1 dies, no further NCCL INFO lines appear for rank 0 — it is waiting for the peer.\n\n### Step 4: Check network connectivity (inter-node scenario)\n\nFor multi-node hangs, verify IB link health:\n\n```bash\n# InfiniBand port state (should be \"Active\")\nibstat | grep -A2 \"Port 1\"\n\n# Expected healthy:\n# Port 1:\n#     State: Active\n#     Physical state: LinkUp\n\n# Expected failed:\n# Port 1:\n#     State: Down\n#     Physical state: Polling\n```\n\n```bash\n# Check for IB errors (symbol errors, link-down events)\nperfquery 2>/dev/null || echo \"perfquery not available — use ibstat\"\n\n# High SymbolErrors or LinkDownedCounter indicates link instability\n```\n\n```bash\n# Check for TCP connectivity issues (if using IP-based NCCL transport)\nss -tnp | grep 12355   # MASTER_PORT\n\n# If NCCL fell back to TCP and the connection is stuck:\n# ESTABLISHED with no data moving = hung TCP collective\n```\n\n### Step 5: Check for OOM kill (rank killed by kernel)\n\n```bash\ndmesg | tail -50 | grep -E \"Killed|oom_kill|Out of memory\"\n\n# If a rank was OOM-killed:\n# [123456.789] Killed process 12346 (python) total-vm:12345678kB, ...\n```\n\nOOM kill is silent from the surviving rank's perspective — same hang symptoms.\n\n### Step 6: Verify NCCL timeout is not configured\n\n```bash\n# Check if NCCL_TIMEOUT is set\necho \"NCCL_TIMEOUT=${NCCL_TIMEOUT:-not set}\"\n\n# If not set: the job will hang forever.\n# If set to e.g. 1800: the job will abort after 30 minutes with:\n# NCCL WARN timeout in ncclAllReduceRing\n```\n\n## Resolution\n\n### Immediate: terminate the hung job\n\n```bash\npkill -f training_loop.py\n# Or on a cluster: scancel <job_id> / qdel <job_id>\n```\n\n### Remediation 1: Add NCCL timeout\n\nRelaunch with a timeout so future hangs self-terminate:\n\n```bash\nNCCL_TIMEOUT=300 torchrun --nproc_per_node=2 training_loop.py\n```\n\nWith timeout=300 (5 minutes), when rank 1 dies, rank 0 will abort after 5 minutes with:\n```\nNCCL WARN Timeout in ncclAllReduce\nterminate called after throwing an instance of 'std::runtime_error'\n  what(): NCCL error in: ../torch/csrc/distributed/c10d/ProcessGroupNCCL.cpp:1375,\n  unhandled system error (run with NCCL_DEBUG=INFO for details)\n```\n\nThis is far better than a silent hang: the job fails fast, the error is logged, and checkpoints can be validated for restart.\n\n### Remediation 2: Add a watchdog barrier check\n\n```bash\ncat > training_loop_hardened.py << 'EOF'\nimport os, time, threading, torch, torch.distributed as dist, torch.nn as nn\n\ndist.init_process_group(\"nccl\" if torch.cuda.is_available() else \"gloo\")\nrank = dist.get_rank()\ndevice = f\"cuda:{rank}\" if torch.cuda.is_available() else \"cpu\"\n\n# Watchdog: if no step completes within 60s, assume hang and exit\nlast_step_time = [time.time()]\nWATCHDOG_TIMEOUT = 60\n\ndef watchdog():\n    while True:\n        time.sleep(10)\n        if time.time() - last_step_time[0] > WATCHDOG_TIMEOUT:\n            print(f\"[rank {rank}] WATCHDOG: no step in {WATCHDOG_TIMEOUT}s, aborting\", flush=True)\n            os._exit(1)\n\nthreading.Thread(target=watchdog, daemon=True).start()\n\nmodel = nn.Linear(1024, 1024).to(device)\noptimizer = torch.optim.Adam(model.parameters())\n\nfor step in range(20):\n    x = torch.randn(64, 1024, device=device)\n    loss = model(x).mean()\n    loss.backward()\n\n    grad = list(model.parameters())[0].grad\n    if grad is not None:\n        dist.all_reduce(grad)\n\n    optimizer.step()\n    optimizer.zero_grad()\n    last_step_time[0] = time.time()\n\n    if rank == 0:\n        print(f\"[rank {rank}] Step {step} complete  loss={loss.item():.4f}\")\n\ndist.destroy_process_group()\nEOF\n\n# This version completes cleanly (no injected fault)\ntorchrun --nproc_per_node=2 training_loop_hardened.py\n```\n\n### Verify the fix\n\n```bash\n# Confirm NCCL timeout environment variable is propagated to all ranks\nNCCL_TIMEOUT=300 NCCL_DEBUG=WARN torchrun --nproc_per_node=2 training_loop.py 2>&1 | \\\n    grep -E \"NCCL WARN Timeout|Step|crash\"\n```\n\nExpected: rank 1 crashes at step 5, then after ~5 minutes rank 0 times out with `NCCL WARN Timeout` instead of hanging forever.\n\n## Post-Drill Review\n\n**What monitoring would have caught this earlier?**\n\n1. **Per-step heartbeat metric**: emit a counter increment after each successful training step. Alert if the counter has not incremented in > 2× the expected step time. This catches hangs within minutes rather than hours.\n\n2. **Per-rank GPU utilization**: alert if any rank drops to 0% SM utilization during expected training time. A brief dip is normal (data loading, checkpointing); sustained 0% is not.\n\n3. **Per-rank process health check**: a sidecar process that verifies all rank PIDs are alive every 30 seconds. If any rank is missing, alert and optionally kill the job.\n\n4. **NCCL barrier timing histogram**: log the time each rank spends blocked at the AllReduce barrier per step. A rank consistently at 0ms (never waiting) and another rank consistently at 50ms (always waiting) identifies the straggler before it becomes a hang.\n\n**What runbook entry would you write?**\n\n```\nSymptom: Training job frozen, GPU util 0%, no error, process alive\n1. Check process count per node (expected: ranks_per_node processes per node)\n2. Check `dmesg` for OOM kills on all nodes\n3. Check IB port state with `ibstat` on all nodes\n4. Kill job; relaunch with NCCL_TIMEOUT=1800 and NCCL_DEBUG=WARN\n5. On next hang: grep logs for \"NCCL WARN\" to identify failing rank\n6. File ticket for hardware inspection if IB errors > 0\n```\n\n**What automation would prevent manual intervention?**\n\n- Set `NCCL_TIMEOUT=1800` as a cluster-wide default in the job submission wrapper.\n- Add a Kubernetes Pod liveness probe that checks the heartbeat metric; automatically restart the job on failure.\n- Use a fault-tolerant training framework (TorchElastic / `torch.distributed.elastic`) that can restart individual failed ranks rather than aborting the whole job.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "prerequisites-and-setup",
+      "title": "Prerequisites and Setup",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "environment",
+      "title": "Environment",
+      "level": 3
+    },
+    {
+      "id": "fault-injection",
+      "title": "Fault Injection",
+      "level": 2
+    },
+    {
+      "id": "symptoms",
+      "title": "Symptoms",
+      "level": 2
+    },
+    {
+      "id": "investigation",
+      "title": "Investigation",
+      "level": 2
+    },
+    {
+      "id": "step-1-confirm-which-rank-is-alive",
+      "title": "Step 1: Confirm which rank is alive",
+      "level": 3
+    },
+    {
+      "id": "step-2-check-gpu-utilization-per-rank",
+      "title": "Step 2: Check GPU utilization per rank",
+      "level": 3
+    },
+    {
+      "id": "step-3-identify-the-blocked-collective-with-nccl_debug",
+      "title": "Step 3: Identify the blocked collective with NCCL_DEBUG",
+      "level": 3
+    },
+    {
+      "id": "step-4-check-network-connectivity-inter-node-scenario",
+      "title": "Step 4: Check network connectivity (inter-node scenario)",
+      "level": 3
+    },
+    {
+      "id": "step-5-check-for-oom-kill-rank-killed-by-kernel",
+      "title": "Step 5: Check for OOM kill (rank killed by kernel)",
+      "level": 3
+    },
+    {
+      "id": "step-6-verify-nccl-timeout-is-not-configured",
+      "title": "Step 6: Verify NCCL timeout is not configured",
+      "level": 3
+    },
+    {
+      "id": "resolution",
+      "title": "Resolution",
+      "level": 2
+    },
+    {
+      "id": "immediate-terminate-the-hung-job",
+      "title": "Immediate: terminate the hung job",
+      "level": 3
+    },
+    {
+      "id": "remediation-1-add-nccl-timeout",
+      "title": "Remediation 1: Add NCCL timeout",
+      "level": 3
+    },
+    {
+      "id": "remediation-2-add-a-watchdog-barrier-check",
+      "title": "Remediation 2: Add a watchdog barrier check",
+      "level": 3
+    },
+    {
+      "id": "verify-the-fix",
+      "title": "Verify the fix",
+      "level": 3
+    },
+    {
+      "id": "post-drill-review",
+      "title": "Post-Drill Review",
+      "level": 2
+    }
+  ]
+}

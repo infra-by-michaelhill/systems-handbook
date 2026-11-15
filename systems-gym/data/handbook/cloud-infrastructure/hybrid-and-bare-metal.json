@@ -1,0 +1,111 @@
+{
+  "id": "cloud-infrastructure/hybrid-and-bare-metal",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/hybrid-and-bare-metal",
+  "pagePath": "cloud-infrastructure/hybrid-and-bare-metal.md",
+  "title": "Hybrid and Bare Metal",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "cloud-infrastructure/foundations.md",
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "When should a platform keep workloads in cloud, move them to bare metal, or operate both?",
+    "What operational problems appear only in hybrid environments?",
+    "How do identity, networking, storage, and observability change when one fleet is cloud-managed and the other is not?",
+    "Why do GPU and HPC workloads often force bare-metal decisions earlier than ordinary services?",
+    "How should image, config, and secret management work across hybrid infrastructure?",
+    "What is the failure boundary between cloud control planes and self-managed cluster control planes?",
+    "Which capabilities are hardest to keep consistent across hybrid environments?",
+    "How do you avoid building two unrelated platforms by accident?"
+  ],
+  "rawMarkdown": "# Hybrid and Bare Metal\n\n## Key Questions\n1. When should a platform keep workloads in cloud, move them to bare metal, or operate both?\n2. What operational problems appear only in hybrid environments?\n3. How do identity, networking, storage, and observability change when one fleet is cloud-managed and the other is not?\n4. Why do GPU and HPC workloads often force bare-metal decisions earlier than ordinary services?\n5. How should image, config, and secret management work across hybrid infrastructure?\n6. What is the failure boundary between cloud control planes and self-managed cluster control planes?\n7. Which capabilities are hardest to keep consistent across hybrid environments?\n8. How do you avoid building two unrelated platforms by accident?\n\n## Mental Model\nHybrid infrastructure is one operating model stretched across different control boundaries. Cloud gives managed primitives and elastic capacity. Bare metal gives more control over topology, networking, and cost profile for steady high-performance workloads. The hard part is not deploying to two places. The hard part is keeping identity, config, observability, rollout, and capacity semantics coherent enough that operators can reason across them.\n\n## Control Flow / Architecture\nHybrid platform layers:\n\n1. common identity and trust model\n2. image and config distribution\n3. scheduling or placement policy\n4. network connectivity and service discovery\n5. telemetry and incident workflow\n\nA good hybrid design makes those layers look consistent even when the underlying infrastructure differs.\n\n## Internal Mechanics\n### Why bare metal matters\nDrivers:\n- predictable GPU or fabric topology\n- lower steady-state cost for long-running fleets\n- control over firmware and BIOS baseline\n- access to high-performance interconnects\n\n### Hybrid failure boundaries\nCloud failure modes:\n- managed service control-plane delay\n- quota and capacity shortages\n- service dependency behavior\n\nBare-metal failure modes:\n- lifecycle and provisioning drift\n- firmware and hardware instability\n- self-managed control-plane outages\n\nOperators need to know which failures are provider-bounded and which are fully self-owned.\n\n### Common consistency points\nMust align across environments:\n- identity and role model\n- artifact versioning\n- configuration schema\n- telemetry labels and dashboards\n- rollout and rollback semantics\n\nIf each environment evolves its own patterns, hybrid turns into two platforms.\n\n### Networking and data gravity\nHybrid designs must respect:\n- WAN latency between sites\n- checkpoint or dataset movement costs\n- service discovery boundaries\n- auth and secret distribution over separate trust domains\n\nMany hybrid mistakes come from assuming control-plane consistency without accounting for data-plane physics.\n\n## Operational Relevance\n- Hybrid is often the practical path for AI and HPC teams that need both elastic cloud access and high-performance dedicated clusters.\n- Platform consistency matters more than identical tooling; operators need the same decision model across both environments.\n- Bare-metal lifecycle discipline is a prerequisite for any hybrid strategy that aims to feel coherent rather than custom per cluster.\n\n## Debugging / Failure Scenarios\n### Scenario: workload succeeds in cloud but fails on bare metal\n- Check:\n  - identity or secret distribution\n  - driver/runtime boundary\n  - topology assumptions\n  - image drift\n\n### Scenario: hybrid failover plan exists but never works cleanly\n- Usually inconsistent control-plane semantics:\n  - different config propagation\n  - different service discovery\n  - different auth or storage assumptions\n\n### Scenario: observability is fragmented by environment\n- Treat as a platform design failure, not a dashboard inconvenience.\n\n## Observability\n- workload placement by environment\n- config and image version parity\n- identity/auth failures by environment\n- telemetry pipeline health across sites\n- cross-environment latency and transfer cost\n- capacity headroom in cloud versus bare metal\n\nHigh-signal views:\n- intended versus actual placement by environment\n- environment-specific incident causes\n- parity drift in config and artifacts\n\n## References\n- [cloud-infrastructure/aws-core.md](aws-core.md)\n- [compute-platforms/cluster-lifecycle-and-provisioning.md](../compute-platforms/cluster-lifecycle-and-provisioning.md)\n- [service-architecture/sharding-discovery-and-config.md](../service-architecture/sharding-discovery-and-config.md)\n- [release-engineering/gitops.md](../release-engineering/gitops.md)\n- [security/identity-and-access.md](../security/identity-and-access.md)\n\n## Labs\n- Design prompt: document one hybrid workload path you would trust in production, including identity, image source, config source, discovery, and rollback path across cloud and bare metal.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "why-bare-metal-matters",
+      "title": "Why bare metal matters",
+      "level": 3
+    },
+    {
+      "id": "hybrid-failure-boundaries",
+      "title": "Hybrid failure boundaries",
+      "level": 3
+    },
+    {
+      "id": "common-consistency-points",
+      "title": "Common consistency points",
+      "level": 3
+    },
+    {
+      "id": "networking-and-data-gravity",
+      "title": "Networking and data gravity",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-workload-succeeds-in-cloud-but-fails-on-bare-metal",
+      "title": "Scenario: workload succeeds in cloud but fails on bare metal",
+      "level": 3
+    },
+    {
+      "id": "scenario-hybrid-failover-plan-exists-but-never-works-cleanly",
+      "title": "Scenario: hybrid failover plan exists but never works cleanly",
+      "level": 3
+    },
+    {
+      "id": "scenario-observability-is-fragmented-by-environment",
+      "title": "Scenario: observability is fragmented by environment",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

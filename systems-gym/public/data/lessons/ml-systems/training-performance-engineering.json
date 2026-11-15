@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-training-performance-engineering",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/training-performance-engineering",
+  "pagePath": "ml-systems/training-performance-engineering.md",
+  "title": "Training Performance Engineering",
+  "estimatedDuration": "8m",
+  "script": "Training performance engineering starts with a discipline many teams skip: deciding what performance actually means. The answer is not high GPU utilization and it is not one attractive MFU number. The real objective is delivered useful training progress per unit time and cost.\n\nThat is why the first move is always decomposition. A step is a budget made of compute, communication, input wait, and nontrivial overhead such as checkpointing, logging, and restart loss. If you cannot say which fraction of the step belongs to which bucket, then every optimization is guesswork. Teams often tune kernels while the real cost sits in collectives, dataloader stalls, or restart churn.\n\nMFU is useful, but only inside that larger model. A run can have healthy device activity and still be economically bad because data loading is unstable, communication overlap is poor, one stage is imbalanced, or checkpoints interrupt the critical path too often. Large-scale jobs make this more obvious because one slow rank or one pipeline bubble wastes many otherwise healthy devices. The larger the run, the more the long tail dominates the bill.\n\nThat is why rank-level and stage-level breakdowns matter more than a single cluster average. You want one representative trace, one honest step-time decomposition, and one hypothesis about the dominant bottleneck. If scale-up made communication grow faster than compute shrank, the problem is not that the GPUs are slow. If the batch waits on input or checkpoint flush, the problem is not the fused kernel. Performance work becomes rational the moment each bucket can be priced.\n\nThe most important design lesson is that batch shape, accumulation, and parallelism strategy often matter more than low-level tuning. Those decisions change communication frequency, memory pressure, and overlap opportunity all at once. That is why staff-level performance work usually means redesigning the workload shape before tweaking one micro-kernel.\n\nOperationally, training performance is cost engineering with better measurement. The right question is not how to make one chart look impressive. It is how to make expensive hardware produce more trustworthy learning progress with less waste.",
+  "sections": [
+    {
+      "title": "Performance Means Useful Training Progress",
+      "text": "Good performance is delivered learning progress per unit time and cost, not simply high accelerator activity.",
+      "startPercent": 0
+    },
+    {
+      "title": "Step Time Must Be Decomposed First",
+      "text": "Compute, communication, input wait, and checkpoint or restart overhead form a budget that has to be measured before tuning starts.",
+      "startPercent": 25
+    },
+    {
+      "title": "Scale Makes Imbalance Expensive",
+      "text": "One slow rank, one weak stage, or one bad overlap assumption can waste many devices, which is why averages hide the real cost.",
+      "startPercent": 54
+    },
+    {
+      "title": "Workload Shape Often Beats Micro-Tuning",
+      "text": "Batch shape, accumulation, and parallelism strategy frequently change total economics more than any single kernel tweak.",
+      "startPercent": 80
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "id": "service-architecture/rate-limiting-and-overload",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/rate-limiting-and-overload",
+  "pagePath": "service-architecture/rate-limiting-and-overload.md",
+  "title": "Rate Limiting and Overload",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [
+    "What is the difference between healthy load shaping and emergency load shedding?",
+    "Which limits should be per-user, per-tenant, per-priority, or global?",
+    "When does concurrency limiting beat request-rate limiting?",
+    "How do you protect a critical dependency without causing a fleet-wide retry storm?",
+    "Why do some services fail gracefully under overload while others pinwheel at 100% CPU and time out everything?",
+    "How should overload policy differ for interactive APIs, batch controllers, and long-running training orchestration?",
+    "What metrics distinguish useful work from overloaded work?",
+    "How do you reopen capacity safely after an overload event?"
+  ],
+  "rawMarkdown": "# Rate Limiting and Overload\n\n## Key Questions\n1. What is the difference between healthy load shaping and emergency load shedding?\n2. Which limits should be per-user, per-tenant, per-priority, or global?\n3. When does concurrency limiting beat request-rate limiting?\n4. How do you protect a critical dependency without causing a fleet-wide retry storm?\n5. Why do some services fail gracefully under overload while others pinwheel at 100% CPU and time out everything?\n6. How should overload policy differ for interactive APIs, batch controllers, and long-running training orchestration?\n7. What metrics distinguish useful work from overloaded work?\n8. How do you reopen capacity safely after an overload event?\n\n## Mental Model\nOverload control is admission control under finite resources. Rate limiting shapes how much work may arrive over time. Concurrency limits shape how much work may be in flight at once. Load shedding decides which work to drop when the system can no longer honor latency or correctness expectations. The goal is not \"accept everything.\" The goal is to preserve useful work and bounded recovery.\n\n## Control Flow / Architecture\nHealthy overload loop:\n\n1. Measure saturation at the bottleneck resource.\n2. Admit work according to policy:\n   - token bucket or leaky bucket for rate\n   - semaphore or queue cap for concurrency\n   - priority or tenant fairness\n3. Reject or defer excess work quickly.\n4. Propagate clear retry-after or overload semantics. If clients are expected to back off, `429` or `503` should usually include a `Retry-After` value in seconds.\n5. Reopen gradually once latency and queues recover.\n\nLimit selection by workload:\n- **Interactive RPC**: concurrency limit plus small bounded queue.\n- **Batch submission API**: rate limit on submissions and per-tenant quotas.\n- **Long-running job controller**: strict control-plane concurrency and work reconciliation caps.\n- **Shared inference gateway**: per-model and per-tenant fairness, not only global QPS.\n\n## Internal Mechanics\n### Rate algorithms\n- token bucket:\n  - allows bursts up to bucket size\n  - common for API limits\n  - example: `rate=100 requests/second, burst=20` allows 20 immediate requests and then sustains about 100 per second\n- leaky bucket:\n  - smooths output rate\n  - simpler when fixed drain rate matters\n- sliding window:\n  - easier to explain externally\n  - coarser control at boundaries\n\n### Concurrency limiting\nConcurrency limits track active work rather than arrival rate. They are often better when service time is variable because p99 blowups are caused by too much in-flight work, not just high arrivals.\n\nDecision boundary: use request-rate limits when work cost is relatively uniform and cheap. Use concurrency limits when request cost varies widely or when long-tail service time is what collapses the system.\n\nSignals to tie limits to:\n- queue wait\n- request deadline miss rate\n- thread pool saturation\n- downstream connection pool wait\n\n### Fairness\nWithout fairness, overload controls often protect the largest tenant or noisiest caller because they consume tokens first. Useful fairness boundaries:\n- tenant\n- priority\n- model or shard\n- human-facing versus background work\n\n### Brownout and shed policy\nGraceful overload patterns:\n- drop optional work\n- serve cached or stale results\n- reduce precision or feature richness\n- reject low-priority work before core traffic\n\nA common starting priority order is: health checks, authentication, core reads, writes, then background work. The exact order is workload-specific, but the rule is that liveness and control traffic should not be shed after bulk jobs.\n\nBad overload patterns:\n- unlimited queue growth\n- retries on 429 or overload without jitter\n- reopening all traffic immediately after recovery\n\n### Recovery\nRecovery is a separate phase from mitigation. Once a service has shed load or limited concurrency, operators should:\n- confirm latency and queue recovery\n- ramp limits slowly, often with AIMD-style recovery rather than full reopen\n- watch downstream attempt rate, not only ingress rate\n\nIf reopening causes repeated overload, treat it as a control-loop problem. Oscillation on roughly 30-60 second intervals usually means reopen thresholds are too aggressive relative to warmup time, cache refill time, or queue drain time.\n\n## Operational Relevance\n- Overload control defines whether a high-traffic event becomes a controlled degradation or a full outage.\n- Concurrency limits are especially important for services with variable service time or expensive downstream fan-out.\n- AI and HPC control planes often require hard protection because the control path is low volume but highly amplified; one bad reconciliation loop can enqueue cluster-wide work quickly.\n- Fairness policy is often more important than raw capacity once multiple teams share a platform.\n\n## Debugging / Failure Scenarios\n### Scenario: CPU near 100%, throughput flat, latency rising\n- Classic overload without admission control.\n- Check:\n  - in-flight request count\n  - queue wait\n  - rejected versus accepted requests\n  - per-tenant skew\n\n### Scenario: service returns 429 but downstream still melts\n- Clients are retrying immediately or another layer has no overload awareness.\n- Inspect:\n  - rate-limit hit rate by client and endpoint\n  - retry-after propagation\n  - mesh or SDK retry defaults\n  - downstream attempt rate\n\n### Scenario: after mitigation, service flaps between healthy and overloaded\n- Recovery ramp too aggressive.\n- Validate:\n  - bucket refill or concurrency increase policy\n  - backlog still present\n  - cold caches or connection warmup after reopen\n\n## Observability\n- admitted, rejected, and shed request counts\n- in-flight requests\n- queue wait time\n- rate-limit hit rate by client and endpoint\n- per-tenant or per-priority usage\n- downstream attempt rate after 429/overload responses\n- latency during overload and recovery\n- retry-after compliance if measurable\n\nHigh-signal dashboards:\n- useful throughput vs attempted throughput\n- in-flight concurrency vs p99\n- rejection rate by tenant and priority\n- recovery ramp over time\n\n## References\n- [service-architecture/foundations.md](foundations.md)\n- [service-architecture/timeouts-retries-idempotency.md](timeouts-retries-idempotency.md)\n- [sre/capacity-planning.md](../sre/capacity-planning.md)\n- [observability/alerting.md](../observability/alerting.md)\n- [debugging/high-latency.md](../debugging/high-latency.md)\n\n## Labs\n- Hands-on extension: apply a local semaphore to [deadline-budget-lab.md](labs/deadline-budget-lab.md) and compare bounded concurrency against an unbounded thread pool.\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Design prompt: define one overload policy for your most important service that states exactly what is rejected first, what degrades second, and what must always stay admitted.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "rate-algorithms",
+      "title": "Rate algorithms",
+      "level": 3
+    },
+    {
+      "id": "concurrency-limiting",
+      "title": "Concurrency limiting",
+      "level": 3
+    },
+    {
+      "id": "fairness",
+      "title": "Fairness",
+      "level": 3
+    },
+    {
+      "id": "brownout-and-shed-policy",
+      "title": "Brownout and shed policy",
+      "level": 3
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-cpu-near-100-throughput-flat-latency-rising",
+      "title": "Scenario: CPU near 100%, throughput flat, latency rising",
+      "level": 3
+    },
+    {
+      "id": "scenario-service-returns-429-but-downstream-still-melts",
+      "title": "Scenario: service returns 429 but downstream still melts",
+      "level": 3
+    },
+    {
+      "id": "scenario-after-mitigation-service-flaps-between-healthy-and-overloaded",
+      "title": "Scenario: after mitigation, service flaps between healthy and overloaded",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

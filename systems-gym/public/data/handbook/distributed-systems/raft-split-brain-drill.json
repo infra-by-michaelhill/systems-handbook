@@ -1,0 +1,132 @@
+{
+  "id": "distributed-systems/labs/raft-split-brain-drill",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/labs/raft-split-brain-drill",
+  "pagePath": "distributed-systems/labs/raft-split-brain-drill.md",
+  "title": "Incident Drill: Raft Split-Brain",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "distributed-systems/consensus.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Raft Split-Brain\n\n**Type**: Incident Drill\n**Section**: distributed-systems/consensus.md\n**Time**: 45–60 min\n**Environment**: 5-node etcd cluster on localhost (Docker or native binaries)\n\n## Scenario\n\nA 5-node etcd cluster spanning two racks loses the cross-rack link. The cluster partitions into a 3-node majority group (rack A) and a 2-node minority group (rack B). The current leader is on rack B. Within one election timeout, rack A elects a new leader. Rack B's old leader continues to believe it is the leader for a brief window before stepping down.\n\nYou are the on-call engineer. Your objectives:\n1. Confirm which side has quorum and which does not\n2. Verify majority writes succeed and minority writes are rejected\n3. Heal the partition\n4. Confirm uncommitted minority-side entries are safely discarded\n\n**Production analog**: cross-zone or cross-datacenter network failures that split etcd clusters backing Kubernetes API servers, distributed locks, or service discovery. Understanding which writes are durable is critical for post-incident data integrity assessment.\n\n## Prerequisites and Setup\n\n### Software\n\n```bash\n# Option A: Docker Compose (recommended — easiest setup)\ndocker --version   # requires Docker\ndocker compose version\n\n# Option B: etcd binaries directly\n# Download from https://github.com/etcd-io/etcd/releases (v3.5.x)\netcd --version\netcdctl version\n```\n\n### Build the 5-node cluster\n\n```bash\nmkdir -p ~/labs/raft-drill && cd ~/labs/raft-drill\n\ncat > docker-compose.yml << 'EOF'\nversion: \"3.8\"\n\nx-etcd-common: &etcd-common\n  image: quay.io/coreos/etcd:v3.5.9\n  environment:\n    ETCDCTL_API: \"3\"\n\nservices:\n  etcd1:\n    <<: *etcd-common\n    hostname: etcd1\n    container_name: etcd1\n    networks:\n      rack_a:\n        ipv4_address: 172.20.0.11\n      cross_rack:\n        ipv4_address: 172.21.0.11\n    command: >\n      etcd --name etcd1\n      --data-dir /etcd-data\n      --listen-client-urls http://0.0.0.0:2379\n      --advertise-client-urls http://172.20.0.11:2379\n      --listen-peer-urls http://0.0.0.0:2380\n      --initial-advertise-peer-urls http://172.20.0.11:2380\n      --initial-cluster etcd1=http://172.20.0.11:2380,etcd2=http://172.20.0.12:2380,etcd3=http://172.20.0.13:2380,etcd4=http://172.21.0.14:2380,etcd5=http://172.21.0.15:2380\n      --initial-cluster-state new\n      --election-timeout 1000\n      --heartbeat-interval 100\n\n  etcd2:\n    <<: *etcd-common\n    hostname: etcd2\n    container_name: etcd2\n    networks:\n      rack_a:\n        ipv4_address: 172.20.0.12\n      cross_rack:\n        ipv4_address: 172.21.0.12\n    command: >\n      etcd --name etcd2\n      --data-dir /etcd-data\n      --listen-client-urls http://0.0.0.0:2379\n      --advertise-client-urls http://172.20.0.12:2379\n      --listen-peer-urls http://0.0.0.0:2380\n      --initial-advertise-peer-urls http://172.20.0.12:2380\n      --initial-cluster etcd1=http://172.20.0.11:2380,etcd2=http://172.20.0.12:2380,etcd3=http://172.20.0.13:2380,etcd4=http://172.21.0.14:2380,etcd5=http://172.21.0.15:2380\n      --initial-cluster-state new\n      --election-timeout 1000\n      --heartbeat-interval 100\n\n  etcd3:\n    <<: *etcd-common\n    hostname: etcd3\n    container_name: etcd3\n    networks:\n      rack_a:\n        ipv4_address: 172.20.0.13\n      cross_rack:\n        ipv4_address: 172.21.0.13\n    command: >\n      etcd --name etcd3\n      --data-dir /etcd-data\n      --listen-client-urls http://0.0.0.0:2379\n      --advertise-client-urls http://172.20.0.13:2379\n      --listen-peer-urls http://0.0.0.0:2380\n      --initial-advertise-peer-urls http://172.20.0.13:2380\n      --initial-cluster etcd1=http://172.20.0.11:2380,etcd2=http://172.20.0.12:2380,etcd3=http://172.20.0.13:2380,etcd4=http://172.21.0.14:2380,etcd5=http://172.21.0.15:2380\n      --initial-cluster-state new\n      --election-timeout 1000\n      --heartbeat-interval 100\n\n  etcd4:\n    <<: *etcd-common\n    hostname: etcd4\n    container_name: etcd4\n    networks:\n      rack_b:\n        ipv4_address: 172.22.0.14\n      cross_rack:\n        ipv4_address: 172.21.0.14\n    command: >\n      etcd --name etcd4\n      --data-dir /etcd-data\n      --listen-client-urls http://0.0.0.0:2379\n      --advertise-client-urls http://172.22.0.14:2379\n      --listen-peer-urls http://0.0.0.0:2380\n      --initial-advertise-peer-urls http://172.21.0.14:2380\n      --initial-cluster etcd1=http://172.20.0.11:2380,etcd2=http://172.20.0.12:2380,etcd3=http://172.20.0.13:2380,etcd4=http://172.21.0.14:2380,etcd5=http://172.21.0.15:2380\n      --initial-cluster-state new\n      --election-timeout 1000\n      --heartbeat-interval 100\n\n  etcd5:\n    <<: *etcd-common\n    hostname: etcd5\n    container_name: etcd5\n    networks:\n      rack_b:\n        ipv4_address: 172.22.0.15\n      cross_rack:\n        ipv4_address: 172.21.0.15\n    command: >\n      etcd --name etcd5\n      --data-dir /etcd-data\n      --listen-client-urls http://0.0.0.0:2379\n      --advertise-client-urls http://172.22.0.15:2379\n      --listen-peer-urls http://0.0.0.0:2380\n      --initial-advertise-peer-urls http://172.21.0.15:2380\n      --initial-cluster etcd1=http://172.20.0.11:2380,etcd2=http://172.20.0.12:2380,etcd3=http://172.20.0.13:2380,etcd4=http://172.21.0.14:2380,etcd5=http://172.21.0.15:2380\n      --initial-cluster-state new\n      --election-timeout 1000\n      --heartbeat-interval 100\n\nnetworks:\n  rack_a:\n    driver: bridge\n    ipam:\n      config:\n        - subnet: 172.20.0.0/24\n  rack_b:\n    driver: bridge\n    ipam:\n      config:\n        - subnet: 172.22.0.0/24\n  cross_rack:\n    driver: bridge\n    ipam:\n      config:\n        - subnet: 172.21.0.0/24\nEOF\n\ndocker compose up -d\nsleep 5\n```\n\nVerify all 5 members are healthy:\n\n```bash\ndocker exec etcd1 etcdctl \\\n  --endpoints=http://172.20.0.11:2379,http://172.20.0.12:2379,http://172.20.0.13:2379,http://172.21.0.14:2380,http://172.21.0.15:2380 \\\n  member list -w table\n```\n\nExpected:\n```\n+------------------+---------+-------+---------------------------+---------------------------+------------+\n|        ID        | STATUS  | NAME  |        PEER ADDRS         |       CLIENT ADDRS        | IS LEARNER |\n+------------------+---------+-------+---------------------------+---------------------------+------------+\n| 1a2b3c4d5e6f7a8b | started | etcd1 | http://172.20.0.11:2380   | http://172.20.0.11:2379   |      false |\n| 2b3c4d5e6f7a8b9c | started | etcd2 | http://172.20.0.12:2380   | http://172.20.0.12:2379   |      false |\n| 3c4d5e6f7a8b9c0d | started | etcd3 | http://172.20.0.13:2380   | http://172.20.0.13:2379   |      false |\n| 4d5e6f7a8b9c0d1e | started | etcd4 | http://172.21.0.14:2380   | http://172.22.0.14:2379   |      false |\n| 5e6f7a8b9c0d1e2f | started | etcd5 | http://172.21.0.15:2380   | http://172.22.0.15:2379   |      false |\n+------------------+---------+-------+---------------------------+---------------------------+------------+\n```\n\nWrite baseline data before the partition:\n\n```bash\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  put /before-partition \"this was written before the split\"\n\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  put /counter \"0\"\n\necho \"Baseline writes complete\"\n```\n\n## Fault Injection\n\nInject the network partition by disconnecting the `cross_rack` network from etcd4 and etcd5. This isolates them from etcd1, etcd2, and etcd3.\n\n```bash\n# Disconnect etcd4 and etcd5 from the cross-rack network\n# They can still talk to each other via rack_b, but not to rack_a\ndocker network disconnect raft-drill_cross_rack etcd4\ndocker network disconnect raft-drill_cross_rack etcd5\n\necho \"Partition injected: etcd1/2/3 (rack A) isolated from etcd4/5 (rack B)\"\necho \"Waiting for election timeout (~2 seconds)...\"\nsleep 4\n```\n\nThe cluster is now split:\n- **Majority partition** (rack A): etcd1, etcd2, etcd3 — can form quorum (3 of 5)\n- **Minority partition** (rack B): etcd4, etcd5 — cannot form quorum (2 of 5)\n\n## Symptoms\n\n### What rack A observes\n\n```bash\n# Check rack A endpoint health\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 endpoint health\n```\n\nExpected:\n```\nhttp://172.20.0.11:2379 is healthy: successfully committed proposal: took = 1.2ms\n```\n\n```bash\n# Check who the leader is on rack A\ndocker exec etcd1 etcdctl \\\n  --endpoints=http://172.20.0.11:2379,http://172.20.0.12:2379,http://172.20.0.13:2379 \\\n  endpoint status -w table\n```\n\nExpected:\n```\n+---------------------------+------------------+---------+---------+-----------+------------+\n|         ENDPOINT          |        ID        | VERSION | DB SIZE | IS LEADER | IS LEARNER |\n+---------------------------+------------------+---------+---------+-----------+------------+\n| http://172.20.0.11:2379   | 1a2b3c4d5e6f7a8b |  3.5.9  |   25 kB |     true  |      false |\n| http://172.20.0.12:2379   | 2b3c4d5e6f7a8b9c |  3.5.9  |   25 kB |    false  |      false |\n| http://172.20.0.13:2379   | 3c4d5e6f7a8b9c0d |  3.5.9  |   25 kB |    false  |      false |\n+---------------------------+------------------+---------+---------+-----------+------------+\n```\n\netcd1 (or whichever rack-A node won the election) is the new leader. The majority side is healthy.\n\n### What rack B observes\n\n```bash\n# Check rack B endpoint — it will not have a leader\ndocker exec etcd4 etcdctl \\\n  --endpoints=http://172.22.0.14:2379,http://172.22.0.15:2379 \\\n  endpoint status -w table 2>&1\n```\n\nExpected:\n```\n+---------------------------+------------------+---------+---------+-----------+------------+\n|         ENDPOINT          |        ID        | VERSION | DB SIZE | IS LEADER | IS LEARNER |\n+---------------------------+------------------+---------+---------+-----------+------------+\n| http://172.22.0.14:2379   | 4d5e6f7a8b9c0d1e |  3.5.9  |   25 kB |    false  |      false |\n| http://172.22.0.15:2379   | 5e6f7a8b9c0d1e2f |  3.5.9  |   25 kB |    false  |      false |\n+---------------------------+------------------+---------+---------+-----------+------------+\n```\n\nNeither rack-B node is the leader. They are both followers with no leader to contact. etcd4 and etcd5 will repeatedly time out trying to elect a leader (they need 3 votes; they can only get 2).\n\n## Investigation\n\n### Step 1: Verify majority writes succeed\n\n```bash\n# Write to rack A (majority) — should succeed\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  put /majority-write-1 \"written after partition to majority\"\necho \"Exit code: $?\"\n\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  put /majority-write-2 \"second majority write\"\necho \"Exit code: $?\"\n```\n\nExpected: both exit code 0, writes committed immediately.\n\n```bash\n# Read back from rack A — confirms quorum is intact\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  get /majority-write-1\n```\n\nExpected:\n```\n/majority-write-1\nwritten after partition to majority\n```\n\n### Step 2: Verify minority writes are rejected\n\n```bash\n# Attempt to write to rack B (minority) — should fail or hang\ndocker exec etcd4 etcdctl \\\n  --endpoints=http://172.22.0.14:2379 \\\n  --dial-timeout=3s \\\n  --command-timeout=3s \\\n  put /minority-write \"this should fail\"\necho \"Exit code: $?\"\n```\n\nExpected:\n```\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"clientv3/retry_interceptor.go:62\",\"msg\":\"retrying of unary invoker failed\",\"target\":\"endpoint://...\",\"attempt\":0,\"error\":\"rpc error: code = DeadlineExceeded desc = context deadline exceeded\"}\nError: context deadline exceeded\nExit code: 1\n```\n\nThe minority side cannot commit writes because it cannot achieve quorum. The `put` times out after 3 seconds.\n\n**This is the safety guarantee**: Raft never allows the minority partition to commit entries that could diverge from the majority. Linearizability is preserved.\n\n### Step 3: Attempt a read from the minority side\n\n```bash\n# Linearizable read (default) from rack B — also fails (needs quorum)\ndocker exec etcd4 etcdctl \\\n  --endpoints=http://172.22.0.14:2379 \\\n  --dial-timeout=3s \\\n  --command-timeout=3s \\\n  get /before-partition\necho \"Linearizable read exit: $?\"\n\n# Serializable read (stale ok) from rack B — succeeds\ndocker exec etcd4 etcdctl \\\n  --endpoints=http://172.22.0.14:2379 \\\n  --command-timeout=3s \\\n  get /before-partition --consistency=s\necho \"Serializable read exit: $?\"\n```\n\nExpected:\n- Linearizable read: `context deadline exceeded` (needs quorum to confirm no newer write)\n- Serializable read: returns `/before-partition: this was written before the split` (reads local state, may be stale)\n\n**Key insight**: etcd's default read mode is linearizable — it requires quorum even for reads. Serializable reads are stale but available during a partition. Applications that can tolerate stale reads survive minority partitions; applications requiring linearizability do not.\n\n### Step 4: Inspect Raft term numbers\n\n```bash\n# Rack A: new election means higher term\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 endpoint status -w json \\\n  | python3 -c \"import json,sys; d=json.load(sys.stdin); print('Raft term:', d[0]['Status']['header']['raft_term'])\"\n\n# Rack B: stuck at old term, no new leader elected\ndocker exec etcd4 etcdctl --endpoints=http://172.22.0.14:2379 endpoint status -w json \\\n  | python3 -c \"import json,sys; d=json.load(sys.stdin); print('Raft term:', d[0]['Status']['header']['raft_term'])\"\n```\n\nExpected:\n```\nRaft term: 4    ← rack A completed a new election (term incremented)\nRaft term: 2    ← rack B stuck at pre-partition term (or slightly higher from failed elections)\n```\n\nRack B will have attempted elections (incrementing its term with each candidate timeout), but failed to win. Its term may be slightly higher than before the partition but lower than rack A's post-election term.\n\n### Step 5: Check etcd logs for partition evidence\n\n```bash\n# Rack A logs: should show leader election\ndocker logs etcd1 2>&1 | grep -E \"became leader|lost leader|election\" | tail -5\n\n# Rack B logs: should show repeated election timeouts\ndocker logs etcd4 2>&1 | grep -E \"timed out|election|leader\" | tail -10\n```\n\nExpected rack B logs:\n```\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"rafthttp/peer.go:...\",\"msg\":\"dropped internal Raft message since...\"}\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"etcdserver/server.go:...\",\"msg\":\"failed to send out heartbeat on time\"}\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"raft/raft.go:...\",\"msg\":\"...is starting a new election at term 3\"}\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"raft/raft.go:...\",\"msg\":\"...election timeout, sending MsgVote\"}\n{\"level\":\"warn\",\"ts\":\"...\",\"caller\":\"raft/raft.go:...\",\"msg\":\"...election timeout\"}\n```\n\netcd4 and etcd5 are trying to elect a leader, incrementing the term each timeout, but never getting 3 votes.\n\n## Resolution\n\n### Heal the partition\n\n```bash\n# Reconnect etcd4 and etcd5 to the cross-rack network\ndocker network connect raft-drill_cross_rack etcd4 --ip 172.21.0.14\ndocker network connect raft-drill_cross_rack etcd5 --ip 172.21.0.15\n\necho \"Partition healed. Waiting for cluster to converge...\"\nsleep 3\n```\n\n### Verify cluster convergence\n\n```bash\n# All 5 members should now agree on one leader\ndocker exec etcd1 etcdctl \\\n  --endpoints=http://172.20.0.11:2379,http://172.20.0.12:2379,http://172.20.0.13:2379,http://172.22.0.14:2379,http://172.22.0.15:2379 \\\n  endpoint status -w table\n```\n\nExpected: exactly one `IS LEADER = true` across all 5 endpoints.\n\n### Verify minority-side entries are discarded\n\n```bash\n# The minority write attempt failed (exit code 1), so nothing was committed.\n# But verify explicitly: the key should not exist\ndocker exec etcd1 etcdctl --endpoints=http://172.20.0.11:2379 \\\n  get /minority-write\n```\n\nExpected: empty response — the key does not exist. The minority write never achieved quorum and was never committed.\n\n### Verify majority writes survived\n\n```bash\ndocker exec etcd4 etcdctl --endpoints=http://172.22.0.14:2379 \\\n  get /majority-write-1\n```\n\nExpected:\n```\n/majority-write-1\nwritten after partition to majority\n```\n\nAfter healing, etcd4 and etcd5 receive the majority's log entries via the AppendEntries RPC and apply them. Their local state is now identical to the rest of the cluster. Any log entries they had that were not committed (from failed election attempts) are truncated and replaced with the majority's log.\n\n### Verify term alignment\n\n```bash\ndocker exec etcd1 etcdctl \\\n  --endpoints=http://172.20.0.11:2379,http://172.20.0.12:2379,http://172.20.0.13:2379,http://172.22.0.14:2379,http://172.22.0.15:2379 \\\n  endpoint status -w json | python3 -c \"\nimport json, sys\ndata = json.load(sys.stdin)\nfor d in data:\n    ep = d['Endpoint']\n    term = d['Status']['header']['raft_term']\n    leader = d['Status']['leader']\n    print(f'{ep:30s}  term={term}  leader={leader}')\n\"\n```\n\nExpected: all 5 nodes report the same `leader` ID and same `raft_term`.\n\n## Teardown\n\n```bash\ndocker compose down -v\ncd ~\nrm -rf ~/labs/raft-drill\n```\n\n## Post-Drill Review\n\n**What monitoring would have caught this earlier?**\n\n1. **etcd cluster health metric**: `etcd_server_has_leader` (Prometheus gauge, 0 = no leader). Alert when any member reports 0 for > 2× the election timeout. This fires within seconds of the minority side losing its leader.\n\n2. **Raft term divergence**: if `etcd_server_current_term` differs across members by more than 1–2, a partition may be in progress or just resolved. Alert on term divergence > 3.\n\n3. **Write latency spike**: majority-side clients see no latency increase, but minority-side clients see all writes time out. If you track write latency per endpoint, minority-side timeouts create a visible spike. Alert on p99 write latency > 2× election timeout.\n\n4. **Network topology monitoring**: if cross-rack links have a dedicated monitor (ping, LLDP, or switch port state), a link failure alert should precede the etcd alert. Network alerts should page on-call before the distributed system alert fires.\n\n**What monitoring gap does this expose?**\n\nThe most dangerous gap: **client-side awareness of partition-side affinity**. If a load balancer routes write requests to etcd4 or etcd5 (minority) after the partition, those clients see timeouts without knowing why. A well-instrumented client tracks which etcd endpoint each write goes to and whether it succeeded. Without this, diagnosing the incident requires correlating client errors with etcd member status — a slow process under pressure.\n\n**What runbook entry would you write?**\n\n```\nSymptom: etcd write timeouts on subset of nodes; cluster health shows 2 members without leader\n\n1. Run: etcdctl endpoint status -w table (all endpoints)\n   → Identify how many members show IS LEADER=false with no reachable leader\n   → If minority count < majority count: network partition suspected\n\n2. Identify partition boundary:\n   → ping between all member IPs from each node\n   → Members that cannot ping the majority are isolated\n\n3. Verify majority is writable:\n   → etcdctl put /test-write \"$(date)\" on majority endpoint\n   → If successful: cluster is functioning; only minority clients are affected\n\n4. Remediate: restore network connectivity between partitioned nodes\n   → After reconnect: wait 2× election timeout for convergence\n   → Verify all members agree on leader: etcdctl endpoint status\n\n5. Audit client errors during partition window:\n   → Any writes that returned timeout from minority endpoints did NOT commit\n   → Applications must retry these writes after healing\n```\n\n**Why is the minority side safe to ignore?**\n\nThe temptation in a partition is to treat both sides as functional and merge writes after healing. Raft explicitly prevents this: the minority side will not commit any writes (no quorum). When the partition heals, the minority-side log is truncated to match the majority's committed log. There is no \"merge\" — there is only one authoritative log. This is the safety guarantee that makes Raft useful for coordination: you never have two diverged committed histories to reconcile.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "prerequisites-and-setup",
+      "title": "Prerequisites and Setup",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "build-the-5-node-cluster",
+      "title": "Build the 5-node cluster",
+      "level": 3
+    },
+    {
+      "id": "fault-injection",
+      "title": "Fault Injection",
+      "level": 2
+    },
+    {
+      "id": "symptoms",
+      "title": "Symptoms",
+      "level": 2
+    },
+    {
+      "id": "what-rack-a-observes",
+      "title": "What rack A observes",
+      "level": 3
+    },
+    {
+      "id": "what-rack-b-observes",
+      "title": "What rack B observes",
+      "level": 3
+    },
+    {
+      "id": "investigation",
+      "title": "Investigation",
+      "level": 2
+    },
+    {
+      "id": "step-1-verify-majority-writes-succeed",
+      "title": "Step 1: Verify majority writes succeed",
+      "level": 3
+    },
+    {
+      "id": "step-2-verify-minority-writes-are-rejected",
+      "title": "Step 2: Verify minority writes are rejected",
+      "level": 3
+    },
+    {
+      "id": "step-3-attempt-a-read-from-the-minority-side",
+      "title": "Step 3: Attempt a read from the minority side",
+      "level": 3
+    },
+    {
+      "id": "step-4-inspect-raft-term-numbers",
+      "title": "Step 4: Inspect Raft term numbers",
+      "level": 3
+    },
+    {
+      "id": "step-5-check-etcd-logs-for-partition-evidence",
+      "title": "Step 5: Check etcd logs for partition evidence",
+      "level": 3
+    },
+    {
+      "id": "resolution",
+      "title": "Resolution",
+      "level": 2
+    },
+    {
+      "id": "heal-the-partition",
+      "title": "Heal the partition",
+      "level": 3
+    },
+    {
+      "id": "verify-cluster-convergence",
+      "title": "Verify cluster convergence",
+      "level": 3
+    },
+    {
+      "id": "verify-minority-side-entries-are-discarded",
+      "title": "Verify minority-side entries are discarded",
+      "level": 3
+    },
+    {
+      "id": "verify-majority-writes-survived",
+      "title": "Verify majority writes survived",
+      "level": 3
+    },
+    {
+      "id": "verify-term-alignment",
+      "title": "Verify term alignment",
+      "level": 3
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "post-drill-review",
+      "title": "Post-Drill Review",
+      "level": 2
+    }
+  ]
+}

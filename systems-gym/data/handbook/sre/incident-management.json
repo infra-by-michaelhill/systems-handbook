@@ -1,0 +1,171 @@
+{
+  "id": "sre/incident-management",
+  "topic": "sre",
+  "pageId": "sre/incident-management",
+  "pagePath": "sre/incident-management.md",
+  "title": "Incident Management",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [
+    "An on-call engineer is deep in debugging a network failure when a second unrelated service starts failing. How do you handle this operationally?",
+    "The IC wants to roll back a deployment but the engineering lead insists the deployment is not the cause. How does the IC make the decision?",
+    "A customer reports an outage before any internal alert fires. What does this tell you about your monitoring?",
+    "An S1 incident is resolved at 2am. How do you handle the immediate post-incident period to ensure nothing is missed before the team sleeps?"
+  ],
+  "rawMarkdown": "# Incident Management\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An on-call engineer is deep in debugging a network failure when a second unrelated service starts failing. How do you handle this operationally?\n2. The IC wants to roll back a deployment but the engineering lead insists the deployment is not the cause. How does the IC make the decision?\n3. A customer reports an outage before any internal alert fires. What does this tell you about your monitoring?\n4. An S1 incident is resolved at 2am. How do you handle the immediate post-incident period to ensure nothing is missed before the team sleeps?\n\n## Mental Model\n\nAn incident is a time-compressed decision-making process under uncertainty. The primary failure mode is not that engineers lack technical knowledge — it is that the **process breaks down**: hypotheses are pursued in parallel without coordination, decisions are made without being communicated, and critical information is not recorded.\n\nThe Incident Commander pattern exists to solve this. The IC owns the process; the technical responders own the technical problem. When both roles are held by the same person, the process degrades — engineers dive into debugging and lose track of time, communications, and parallel threads.\n\n## Control Flow / Architecture\n\n### Incident severity framework\n\n| Severity | Condition | Response | Comms cadence |\n|---|---|---|---|\n| S1 | Total outage; all users affected or revenue at risk | All hands; IC required; VP notified | Every 15 min |\n| S2 | Major degradation; >20% of users affected or critical path broken | On-call + secondary; IC required | Every 30 min |\n| S3 | Partial degradation; <20% of users affected; workaround exists | On-call; no IC required | Every 60 min |\n| S4 | Minor issue; no user impact | On-call; async tracking | Next business day |\n\nSeverity is assessed by the on-call engineer at the start of the incident and can be upgraded or downgraded as new information arrives. **Always upgrade aggressively; it is cheap to downgrade but expensive to under-resource an S1.**\n\nUseful starting targets:\n- S1 mean time to detect: `< 5 minutes`\n- S1 mean time to resolve: `< 1 hour`\n- S2 mean time to resolve: `< 4 hours`\n\nThese are operating targets, not guarantees. If your current process cannot approach them, the gap is usually in alerting, ownership, or rollback discipline rather than in raw debugging skill.\n\n### Roles\n\n```\nIncident Commander (IC)\n  ├── Technical Lead (TL): leads the technical investigation\n  ├── Communications Lead (CL): owns external and internal status updates\n  └── Scribe: records the timeline and key decisions in real time\n```\n\nFor S3/S4 incidents: the on-call engineer plays all roles. For S1/S2: roles must be explicitly assigned and named in the incident channel within the first 15 minutes.\n\n## Internal Mechanics\n\n### 1. Incident Commander responsibilities\n\nThe IC's job is to run the process, not to solve the technical problem. Specific responsibilities:\n\n**First 5 minutes**:\n- Declare the severity level.\n- Open the incident channel (`#inc-YYYY-MM-DD-brief-description`).\n- Page the technical lead if different from the on-call.\n- Start the incident doc (template should be pre-created in a runbook).\n\n**During the incident**:\n- Maintain the running timeline in the incident doc.\n- Every 15–30 minutes: ask the TL \"what is the current leading hypothesis, what have you ruled out, and what is the next action?\"\n- Manage escalation: if the TL has been pursuing the same hypothesis for > 30 minutes without progress, call for a hypothesis reset.\n- Ensure someone is handling external communications (status page, customer notifications) independently of the technical investigation.\n\n**IC decision authority**: the IC can order a rollback, page additional teams, and escalate severity. These decisions do not require consensus from the technical team. The IC listens to technical input but makes the process call. If the engineering lead says \"it's not the deployment\" and the IC has no data to the contrary, the IC may still order a rollback as a risk mitigation while investigation continues — because rollback is usually reversible and investigation takes time.\n\nDecision boundary:\n- roll back now when the incident started close to a reversible change and rollback is low-risk\n- investigate first when rollback is itself dangerous, slow, or cannot undo the likely failure mode cleanly\n\n### 2. Two simultaneous incidents (the parallel incident scenario)\n\nWhen a second unrelated service starts failing while the on-call engineer is debugging the first:\n\n1. **Escalate the first incident**: page the secondary on-call to take over the original investigation. Do not attempt to debug two incidents simultaneously.\n2. **Assess severity of the second incident**: if S1/S2, page additional responders for the second incident independently.\n3. **Check for common cause**: are these actually two symptoms of one underlying failure? (e.g., both services depend on the same database, network segment, or auth service). If yes, merge into one incident.\n4. **Communication**: post an update in both incident channels noting the parallel incident and that resources are split.\n\nThe rule: **one engineer should own one incident**. Split attention degrades both investigations.\n\n### 3. Communication cadence and channels\n\n**Internal channel** (Slack #inc-* or equivalent):\n- Real-time stream of consciousness: commands run, outputs observed, hypotheses formed, actions taken.\n- The scribe owns this; technical responders can post but the scribe maintains the structured timeline.\n- Never delete or edit messages in the incident channel. The record must be accurate.\n\n**Status page** (external-facing):\n- Update at the start of the incident: \"We are investigating reports of [symptom]. Impact: [description]. Next update: [time].\"\n- Update every status-page cadence (S1: 15 min, S2: 30 min) whether or not there is new information: \"We continue to investigate. No update on root cause. Next update: [time].\"\n- Update at resolution: \"This incident has been resolved. [Brief description of what happened]. We will publish a postmortem within 5 business days.\"\n\n**Customer notifications**: for paying customers, direct email/in-product notifications are separate from the status page. These should not be sent until the incident is confirmed (not just suspected), and the comms lead owns this decision.\n\n**What \"customer reports before internal alert\" means**: if a customer reports an outage before any internal alert fires, the monitoring system missed the failure. This is a monitoring gap. Action items from the postmortem must include: (1) identify why the alert didn't fire — wrong threshold, wrong metric, SLI window too wide, alert muted; (2) add a canary alert or synthetic monitoring that would have caught this.\n\n### 4. Timeline and hypothesis tracking\n\nThe timeline is the most important artifact produced during an incident. It is the foundation of the postmortem.\n\n**Format**:\n```\n| Time (UTC) | Event | Source | Actor |\n|---|---|---|---|\n| 14:00:12 | Error rate on inference-api spikes to 45% | Grafana alert | Auto-page |\n| 14:01:30 | On-call acknowledges; opens incident | PagerDuty | @engineer |\n| 14:02:00 | S2 declared; IC role assumed; TL paged | Incident channel | @ic |\n| 14:04:00 | Hypothesis 1: recent deployment (14:00 deploy of v2.4.1) | Investigation | @tl |\n| 14:08:00 | H1 ruled out: v2.4.1 rollback complete, errors persist | Investigation | @tl |\n| 14:10:00 | Hypothesis 2: upstream database; DB latency spiked at 13:58 | Investigation | @tl |\n| 14:22:00 | DB connection pool exhausted; root cause identified | Investigation | @tl |\n| 14:35:00 | Connection pool limit increased; error rate returns to baseline | Mitigation | @tl |\n| 14:40:00 | Incident resolved; monitoring for 30 min before closing | Incident channel | @ic |\n```\n\nEach hypothesis must be written with its conclusion. A hypothesis that is never recorded and never ruled out is an investigation loop that will be repeated.\n\n### 5. Mitigation vs root cause\n\n**Mitigation priority**: stop the user impact first. Root cause analysis happens after. A rollback that resolves the incident in 5 minutes is correct even if it takes another 2 hours to identify why the deployment caused the problem.\n\nThis is the IC's primary responsibility: keep the team focused on mitigation, not on understanding. Understanding is for postmortems.\n\n**Common failure mode**: a technically excellent engineer refuses to roll back because they \"know\" the deployment is not the cause. This may be correct — but the cost of being wrong (user impact continues) is higher than the cost of rolling back unnecessarily (5 minutes of disruption). The IC's rule: when in doubt, revert.\n\n### 6. Multi-hour incident handoffs\n\nFor incidents lasting more than 4–6 hours, explicit handoffs prevent:\n- Responders fatiguing and making poor decisions.\n- The next responder missing critical context.\n- Investigation loops where already-ruled-out hypotheses are re-pursued.\n\n**Handoff document** (written by the outgoing IC, verbally briefed to incoming IC):\n```\n## Handoff: [Incident Name] at [UTC time]\n\n### Current Status\nService is [stable/degraded/actively failing]. User impact: [description].\n\n### Active Mitigations\n- [Mitigation 1] applied at [time]; [current effect]\n- [Mitigation 2] applied at [time]; [current effect]\n\n### Confirmed Root Cause / Leading Hypothesis\n[What we believe is causing this and what evidence supports it]\n\n### Ruled Out\n- [Hypothesis 1]: ruled out because [evidence]\n- [Hypothesis 2]: ruled out because [evidence]\n\n### Open Questions\n- [Question 1]: who is investigating, what is the approach\n- [Question 2]: blocked on [resource/team/information]\n\n### Next Steps\n- [Action 1]: assigned to [person], expected by [time]\n- [Action 2]: waiting on [team/resource]\n\n### Outgoing IC Contact\n[Name] available on [channel] until [time] for questions.\n```\n\n### 7. Post-incident immediate period (2am resolution)\n\nWhen an S1 incident resolves at 2am:\n\n1. **Confirm the service is stable**: watch metrics for 30 minutes before declaring resolution. An incident that \"resolves\" but re-triggers 10 minutes later is not resolved.\n2. **Update the status page**: mark the incident as resolved with a brief description.\n3. **Close the incident channel**: post a final message with the resolution summary and postmortem timeline.\n4. **Write a brief incident summary** (< 5 minutes): the on-call engineer writes 3–5 bullet points capturing the key facts. This prevents memory loss by morning and makes the postmortem easier to write.\n5. **Do not write the postmortem at 2am**: the postmortem requires accurate memory and clear thinking. Schedule it for the following day with at least 8 hours of sleep between.\n6. **Check for operational cleanup**: any lingering manual mitigations that need to be reversed? Any monitoring that was muted during the incident that needs to be unmuted?\n7. **Check in**: is the on-call engineer in a state to continue their shift? For a major S1, explicitly offering a recovery day is the right management response.\n\n## Operational Relevance\n\n- **Practice the IC role before an S1.** Run tabletop exercises for your team quarterly. An engineer who has never played IC in a low-stakes scenario will be ineffective in an S1 at 3am.\n- **Incident channel hygiene**: create a new channel for every incident, even S4s. This makes searchability possible and prevents important incident information from being lost in general channels.\n- **The status page is a product feature.** A status page that is never updated during incidents destroys customer trust faster than the outage itself. Commit to a cadence and keep it.\n\n## Debugging / Failure Scenarios\n\n### Scenario: IC orders rollback, TL refuses\n\nThe IC has decision authority on process. The TL has decision authority on technical approach. Rollback is a process decision (risk mitigation), not a technical determination (root cause).\n\nThe correct response: \"I hear you that you believe the deployment is not the cause. I'm ordering the rollback as a precaution while we continue investigating. If errors persist after rollback, that data supports your hypothesis.\"\n\nIf the TL continues to refuse: escalate to the engineering manager. An incident where the IC cannot act is a more serious failure than a mistaken rollback.\n\n### Scenario: Alert fires but team is confused about severity\n\nClassic miscalibration: the alert threshold is set to \"something is wrong\" rather than \"user impact is occurring.\" Result: the on-call spends 10 minutes trying to determine if this is an S1 or a minor blip.\n\nFix: every alert should have a severity pre-defined in its documentation. \"This alert means X% of users are experiencing Y. Default severity: S2.\" This eliminates the severity determination step during an incident.\n\n### Scenario: incident declared resolved, then reopens within 24 hours\nThis usually means the team mitigated a symptom, not the causal path.\n\nCheck:\n- whether the rollback or mitigation actually changed the failing dependency path\n- whether manual mitigations were reverted too early\n- whether the \"resolved\" period included enough observation time to catch recurrence\n\n## Observability\n\n- **Mean time to acknowledge (MTTA)**: time from alert firing to on-call acknowledgment. Target: < 5 minutes. Alert if > 15 minutes.\n- **Mean time to detect (MTTD)**: time from incident start to alert firing. Measured as the gap between the earliest data point showing degradation and the first alert. High MTTD means monitoring has blind spots.\n- **Mean time to resolve (MTTR)**: time from incident start to user impact ending. The primary reliability metric.\n- **Escalation rate**: fraction of incidents that require paging a second team. High rates indicate poor documentation or unclear ownership.\n- **Reopen rate**: fraction of incidents that recur shortly after closure. A high reopen rate means teams are closing on mitigation success, not on stability evidence.\n\n## References\n- Beyer et al. \"Site Reliability Engineering\". Chapters 11–14 (being on-call, incident management).\n- Limoncelli, Chalup, Hogan. \"The Practice of Cloud System Administration\". Chapter 7.\n- PagerDuty \"Incident Response Operational Guide\" (response.pagerduty.com).\n- Schnepp, Vidal, Andersen. \"Incident Management for Operations\". O'Reilly.\n\n## Labs\n- [fast-burn-rollout-drill.md](labs/fast-burn-rollout-drill.md)\n- [postmortem-writing-lab.md](labs/postmortem-writing-lab.md)\n- [production-readiness-review-lab.md](labs/production-readiness-review-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "incident-severity-framework",
+      "title": "Incident severity framework",
+      "level": 3
+    },
+    {
+      "id": "roles",
+      "title": "Roles",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-incident-commander-responsibilities",
+      "title": "1. Incident Commander responsibilities",
+      "level": 3
+    },
+    {
+      "id": "2-two-simultaneous-incidents-the-parallel-incident-scenario",
+      "title": "2. Two simultaneous incidents (the parallel incident scenario)",
+      "level": 3
+    },
+    {
+      "id": "3-communication-cadence-and-channels",
+      "title": "3. Communication cadence and channels",
+      "level": 3
+    },
+    {
+      "id": "4-timeline-and-hypothesis-tracking",
+      "title": "4. Timeline and hypothesis tracking",
+      "level": 3
+    },
+    {
+      "id": "5-mitigation-vs-root-cause",
+      "title": "5. Mitigation vs root cause",
+      "level": 3
+    },
+    {
+      "id": "6-multi-hour-incident-handoffs",
+      "title": "6. Multi-hour incident handoffs",
+      "level": 3
+    },
+    {
+      "id": "handoff-incident-name-at-utc-time",
+      "title": "Handoff: [Incident Name] at [UTC time]",
+      "level": 2
+    },
+    {
+      "id": "current-status",
+      "title": "Current Status",
+      "level": 3
+    },
+    {
+      "id": "active-mitigations",
+      "title": "Active Mitigations",
+      "level": 3
+    },
+    {
+      "id": "confirmed-root-cause-leading-hypothesis",
+      "title": "Confirmed Root Cause / Leading Hypothesis",
+      "level": 3
+    },
+    {
+      "id": "ruled-out",
+      "title": "Ruled Out",
+      "level": 3
+    },
+    {
+      "id": "open-questions",
+      "title": "Open Questions",
+      "level": 3
+    },
+    {
+      "id": "next-steps",
+      "title": "Next Steps",
+      "level": 3
+    },
+    {
+      "id": "outgoing-ic-contact",
+      "title": "Outgoing IC Contact",
+      "level": 3
+    },
+    {
+      "id": "7-post-incident-immediate-period-2am-resolution",
+      "title": "7. Post-incident immediate period (2am resolution)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-ic-orders-rollback-tl-refuses",
+      "title": "Scenario: IC orders rollback, TL refuses",
+      "level": 3
+    },
+    {
+      "id": "scenario-alert-fires-but-team-is-confused-about-severity",
+      "title": "Scenario: Alert fires but team is confused about severity",
+      "level": 3
+    },
+    {
+      "id": "scenario-incident-declared-resolved-then-reopens-within-24-hours",
+      "title": "Scenario: incident declared resolved, then reopens within 24 hours",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

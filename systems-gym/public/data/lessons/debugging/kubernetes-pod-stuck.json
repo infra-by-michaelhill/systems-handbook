@@ -1,0 +1,26 @@
+{
+  "id": "debugging-kubernetes-pod-stuck",
+  "topic": "debugging",
+  "pageId": "debugging/kubernetes-pod-stuck",
+  "pagePath": "debugging/kubernetes-pod-stuck.md",
+  "title": "Kubernetes Pod Stuck",
+  "estimatedDuration": "7m",
+  "script": "A stuck pod is a control-loop diagnosis problem. The phase tells you which controller boundary is failing: scheduling, image pull, storage attach, network setup, termination, or application startup. The fastest way to get lost is to treat Pending, ContainerCreating, Terminating, and CrashLoopBackOff as one generic Kubernetes issue.\n\nStart with the exact reason and recent events. If the scheduler says resources or affinity do not match, stay on the scheduling branch. If image pull is failing, check registry access and credentials. If volume mount or attachment is failing, inspect the PVC and CSI path. If networking is blocked, shift immediately to CNI and node readiness. If the pod is terminating forever, check finalizers and shutdown behavior before force deleting anything.\n\nCrash loops are different again. They are often application startup, config, dependency, or OOM problems that just happen to be visible through Kubernetes. That is why previous logs, exit codes, and node context matter. Exit one thirty seven, for example, suggests kill semantics that push you toward memory rather than syntax errors.\n\nThe useful lesson is to let the control plane narrow the branch for you. Kubernetes events are often more valuable than generic pod descriptions. Once the failing branch is known, you can move from orchestration symptoms to the right layer without guessing.",
+  "sections": [
+    {
+      "title": "Read The Phase Correctly",
+      "text": "Pod phase and event reason usually identify which control-loop branch is failing, so do not flatten all stuck states into one problem.",
+      "startPercent": 0
+    },
+    {
+      "title": "Follow The Right Branch",
+      "text": "Scheduling, image pulls, volumes, networking, termination, and crash loops all require different evidence and different owning teams.",
+      "startPercent": 36
+    },
+    {
+      "title": "Use Control-Plane Clues",
+      "text": "Events and exit reasons are often the fastest path from generic orchestration symptoms to the actual failing subsystem.",
+      "startPercent": 72
+    }
+  ]
+}

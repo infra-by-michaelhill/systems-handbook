@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-replication",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/replication",
+  "pagePath": "distributed-systems/replication.md",
+  "title": "Replication",
+  "estimatedDuration": "8m",
+  "script": "Replication is the art of turning one logical write into multiple physical writes while preserving enough order and convergence for the application to stay correct. The main design question is where you pay: write latency, stale-read risk, conflict handling, or temporary unavailability.\n\nSingle-leader replication centralizes ordering. That makes writes simpler to reason about, but it creates lag on replicas and makes failover semantics extremely important. Synchronous replication improves durability but reduces availability when replica paths slow down. Asynchronous replication preserves latency and availability better, but acknowledged writes may be lost on failover if they never reached the new primary.\n\nMulti-leader and leaderless models change the problem from lag to conflict and reconciliation. Multi-leader systems need a merge policy when regions write concurrently. Leaderless systems use read and write quorums, read repair, and anti-entropy to converge, but quorum overlap alone does not eliminate anomalies. Session guarantees still fail if clients bounce across replicas without version awareness.\n\nThe useful operator habit is to trace the lifecycle of a write. Where is it ordered? When is it acknowledged? How does it reach other replicas? What read path can still miss it? And how is divergence repaired? Once you can answer those questions, replication incidents stop sounding like vague inconsistency and start looking like specific lag, failover, or merge-policy failures.",
+  "sections": [
+    {
+      "title": "One Write Becomes Many",
+      "text": "Replication is really about how a logical write is ordered, acknowledged, propagated, and later reconciled across imperfect replicas.",
+      "startPercent": 0
+    },
+    {
+      "title": "Each Model Pays Differently",
+      "text": "Single-leader, multi-leader, and leaderless systems trade between lag, conflict complexity, and partition-time behavior rather than solving the same problem equally well.",
+      "startPercent": 35
+    },
+    {
+      "title": "Trace The Write Path",
+      "text": "The fastest way to debug replication is to follow where a write becomes durable, where reads may still miss it, and how disagreement is repaired afterward.",
+      "startPercent": 71
+    }
+  ]
+}

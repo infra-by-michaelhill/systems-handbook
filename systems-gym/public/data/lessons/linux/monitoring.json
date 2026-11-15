@@ -1,0 +1,26 @@
+{
+  "id": "linux-monitoring",
+  "topic": "linux",
+  "pageId": "linux/monitoring",
+  "pagePath": "linux/monitoring.md",
+  "title": "Monitoring",
+  "estimatedDuration": "6m",
+  "script": "Linux monitoring is about seeing the host as a set of subsystems with their own saturation and error modes. Host metrics are useful only when they help you narrow which subsystem is pacing the workload.\n\nA good Linux monitoring stack combines process metrics, scheduler and CPU signals, memory pressure, I O and filesystem data, network counters, and service lifecycle context. Average utilization alone is rarely enough. Queue depth, drops, reclaim activity, throttling, and restart behavior often carry more diagnostic value.\n\nThe point is not more dashboards. It is fast branch reduction. A host view should tell you whether to suspect CPU, memory, storage, network, cgroup limits, or process behavior before you start deeper tracing.\n\nThe strongest host monitoring therefore connects Linux internals to application impact. That is what turns host graphs into operational evidence instead of background noise.",
+  "sections": [
+    {
+      "title": "Host Metrics Need A Decision Purpose",
+      "text": "Linux monitoring is valuable when it helps you isolate the failing subsystem rather than simply showing that a machine is active.",
+      "startPercent": 0
+    },
+    {
+      "title": "Queues And Errors Beat Averages",
+      "text": "Pressure metrics, drops, reclaim, throttling, and restart context often explain incidents better than average utilization does.",
+      "startPercent": 36
+    },
+    {
+      "title": "Connect Host And Service Behavior",
+      "text": "The best host observability ties kernel-level signals to application impact so operators can move from symptom to subsystem quickly.",
+      "startPercent": 72
+    }
+  ]
+}

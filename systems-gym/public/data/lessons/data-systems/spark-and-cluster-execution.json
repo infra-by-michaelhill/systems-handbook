@@ -1,0 +1,31 @@
+{
+  "id": "data-systems-spark-and-cluster-execution",
+  "topic": "data-systems",
+  "pageId": "data-systems/spark-and-cluster-execution",
+  "pagePath": "data-systems/spark-and-cluster-execution.md",
+  "title": "Spark and Cluster Execution",
+  "estimatedDuration": "9m",
+  "script": "Spark is easiest to reason about if you treat it as a distributed execution control loop, not as a generic \"big data engine.\" The driver turns logical work into jobs, stages, and tasks. Executors run those tasks on worker nodes. That hierarchy matters because many Spark incidents are really planning, scheduling, or data-shape problems rather than raw compute problems.\n\nThe first mental model is that shuffle boundaries define where Spark has to stop pretending the work is local. Once data must be repartitioned, Spark pays in network movement, disk I O, retry cost, and coordination overhead. That is why shuffle dominates so many jobs. It is the point where data shape and cluster shape have to agree. If they do not, the engine spends more effort moving and buffering data than transforming it.\n\nThe second mental model is skew. Spark parallelism only helps if partitions are balanced enough that most tasks finish in roughly the same time. One oversized partition is enough to create the classic long tail: most executors go idle while one task or a small cohort keeps running. From the outside, the job looks \"almost done forever.\" From the inside, the cluster is synchronized to the slowest partition, not to the average one.\n\nThen there is spill. Spill is not just an implementation detail. It is Spark telling you that the workload shape and the memory budget disagree. The job may still finish, but now task time includes extra disk I O, memory churn, and garbage collection. Teams often add executors or cores before recognizing that the real issue is the amount of intermediate state per task, or the shape of the shuffle, not the absence of raw cluster capacity.\n\nExecutor sizing and dynamic allocation sit on top of those dynamics. Large executors reduce some coordination overhead but create larger failure domains and can make memory contention worse. Small executors improve granularity but increase scheduling and communication cost. Dynamic allocation can help bursty workloads, but it also changes cold-start behavior and can destabilize jobs that depend on steady executor presence for shuffle-heavy stages or cache reuse. So Spark sizing is not just resource arithmetic. It is a workload-shape decision.\n\nFile layout matters for exactly the same reason. Spark does not run against abstract data. It runs against objects, files, partitions, catalogs, and sinks. Too many tiny files increase planning and task overhead before compute even begins. Poor partition layout turns balanced-looking SQL into pathological task shape. Slow object storage or a weak sink can make the job look compute-bound when it is really waiting on external systems.\n\nThe staff-level habit is to reduce slow Spark jobs into a few questions. Is the pain mostly shuffle, skew, or spill? Is the driver or cluster manager under pressure? Is the external system, such as object storage, the catalog, or the sink, actually the slow component? Once you answer those, Spark tuning becomes much less magical and much more mechanical.",
+  "sections": [
+    {
+      "title": "Spark Is A Driver-Owned Control Loop",
+      "text": "The driver, stages, tasks, and executors explain where planning happens and where distributed work actually runs.",
+      "startPercent": 0
+    },
+    {
+      "title": "Shuffle Skew And Spill Explain Most Pain",
+      "text": "Most distributed-job slowdowns reduce to expensive data movement, uneven partition shape, or memory pressure that forces state onto disk.",
+      "startPercent": 28
+    },
+    {
+      "title": "Resource Sizing Changes Failure Shape",
+      "text": "Executor sizing and dynamic allocation change startup behavior, failure domains, memory pressure, and how shuffle-heavy jobs stabilize under load.",
+      "startPercent": 58
+    },
+    {
+      "title": "Tune The Whole Execution Path",
+      "text": "Spark behavior depends on file layout, cluster policy, and external systems as much as on Spark configuration itself.",
+      "startPercent": 84
+    }
+  ]
+}

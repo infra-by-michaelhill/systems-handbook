@@ -1,0 +1,63 @@
+{
+  "id": "service-architecture/labs/cascading-timeout-synthesis-drill",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/labs/cascading-timeout-synthesis-drill",
+  "pagePath": "service-architecture/labs/cascading-timeout-synthesis-drill.md",
+  "title": "Incident Drill: Cascading Timeout Synthesis",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "service-architecture/timeouts-retries-idempotency.md",
+    "service-architecture/caching-queues-and-backpressure.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Cascading Timeout Synthesis\n\n**Type**: Incident Drill\n**Section**: service-architecture/timeouts-retries-idempotency.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAn API tier times out broadly after a downstream cache maintenance event. CPU is not saturated, but thread pools are full and retry counts explode. The visible outage is user-facing, but the right mitigation depends on understanding deadline budgets, queueing, and retry amplification together.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/service-architecture/cascading-timeout\ncd ~/labs/service-architecture/cascading-timeout\ncat > evidence.txt <<'EOF'\ningress qps steady\napi p99: 140ms -> 4.2s\napi worker threads: saturated\ncache maintenance started 6 minutes before incident\ncache miss rate: 5% -> 68%\ndb qps: 2x baseline\napi retry count: 0 -> 3.1k/s\ncpu moderate on api and db\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the failure loop\nState the most likely dominant loop:\n- local compute saturation\n- retry amplification after cache miss burst\n- network partition\n\n### Exercise 2: Choose the first mitigation\nPick one:\n- disable or sharply reduce retries and shed optional work\n- raise API timeout to 10s\n- add more app threads\n- increase database connection pool first\n\n### Exercise 3: Write the one-paragraph operator summary\nExplain the chain from cache event to user-visible timeout in six sentences or fewer.\n\n## Validation\n- you should conclude the incident is a cascading timeout and retry-amplification problem triggered by cache-path disruption\n- raising timeouts first should be recognized as likely harmful\n\n## Discussion\nThis drill is about synthesis under pressure: deadline budgets, queueing, cache misses, and retries are one system whether teams organize around them that way or not.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-failure-loop",
+      "title": "Exercise 1: Classify the failure loop",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-choose-the-first-mitigation",
+      "title": "Exercise 2: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-write-the-one-paragraph-operator-summary",
+      "title": "Exercise 3: Write the one-paragraph operator summary",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

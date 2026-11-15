@@ -1,0 +1,67 @@
+{
+  "id": "networking/labs/tcp-retransmit-lab",
+  "topic": "networking",
+  "pageId": "networking/labs/tcp-retransmit-lab",
+  "pagePath": "networking/labs/tcp-retransmit-lab.md",
+  "title": "Lab: TCP Retransmit Observation",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "networking/tcp-internals.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: TCP Retransmit Observation\n\n**Type**: Hands-on Lab\n**Section**: networking/tcp-internals.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Linux host with `ss` and `tc`\n\n## Objective\n\nIntroduce packet loss on loopback or a test interface and observe TCP retransmits directly with `ss`.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/networking/tcp-retransmit\ncd ~/labs/networking/tcp-retransmit\npython3 -m http.server 18080 >/tmp/tcp-retransmit-server.log 2>&1 &\nSERVER_PID=$!\n```\n\n## Exercises\n\n### Exercise 1: Baseline\n\n```bash\ncurl -s http://127.0.0.1:18080 >/dev/null\nss -tin '( dport = :18080 or sport = :18080 )'\n```\n\n### Exercise 2: Add packet loss\n\n```bash\nsudo tc qdisc add dev lo root netem loss 20%\nfor i in $(seq 1 5); do curl -s http://127.0.0.1:18080 >/dev/null || true; done\nss -tin '( dport = :18080 or sport = :18080 )'\n```\n\nLook for retransmit-related fields increasing.\n\n### Exercise 3: Remove impairment\n\n```bash\nsudo tc qdisc del dev lo root\n```\n\n## Validation\n- baseline should show clean TCP state\n- impaired run should show retransmit evidence or failed requests under induced loss\n\n## Teardown\n\n```bash\nkill \"$SERVER_PID\"\nrm -rf ~/labs/networking/tcp-retransmit\n```\n\n## Discussion\nThis lab keeps the mechanism visible: retransmits are not abstract counters, they are the protocol’s direct response to missing delivery.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-baseline",
+      "title": "Exercise 1: Baseline",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-packet-loss",
+      "title": "Exercise 2: Add packet loss",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-remove-impairment",
+      "title": "Exercise 3: Remove impairment",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

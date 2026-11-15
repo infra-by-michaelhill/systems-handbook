@@ -1,0 +1,31 @@
+{
+  "id": "hardware-cuda-execution-and-memory-model",
+  "topic": "hardware",
+  "pageId": "hardware/cuda-execution-and-memory-model",
+  "pagePath": "hardware/cuda-execution-and-memory-model.md",
+  "title": "CUDA Execution and Memory Model",
+  "estimatedDuration": "9m",
+  "script": "CUDA is easiest to understand if you stop thinking about it as magical GPU execution and start thinking about it as a host-driven queueing system. The CPU allocates memory, submits copies and kernels into streams, and creates the ordering rules that determine what the GPU can do next. Most production problems happen at those boundaries. Work that should overlap becomes serialized. Data that should stay on device gets staged through host memory. Kernels look fine in isolation while the real bottleneck lives in the queue around them.\n\nThat is why streams matter so much. A stream is not just a convenience API. It is an ordering domain. Operations in one stream execute in order, and operations in different streams only overlap if the runtime, engines, and dependencies actually allow it. The default stream deserves special suspicion because it can introduce implicit synchronization that quietly collapses parallel work into a single lane. When teams say \"the GPU is underutilized even though kernels are healthy,\" the first useful question is often whether stream structure matches the intended concurrency model.\n\nLaunch overhead is the next mental model. Kernel launch is not free, and tiny kernels can make the host submit path the bottleneck. In that world, the GPU is not compute-limited. It is waiting on a CPU thread to feed it work or on synchronization boundaries between fragments that were never big enough to amortize the overhead. This is why some inference loops and preprocessing pipelines look busy without making much forward progress. The problem is not a slow kernel. The problem is that the work was cut into pieces too small to keep the device efficiently occupied.\n\nMemory type is the other half of the model. Pageable host memory, pinned host memory, device memory, peer memory, and managed memory all imply different movement costs and different failure modes. Pinned memory exists so DMA can move data predictably, which is why it usually improves transfer performance. But pinned memory is not free. It consumes a host resource the kernel cannot easily reclaim, so aggressive pinning can create pressure elsewhere in the system. Managed memory simplifies programming, but it shifts the burden into page migration decisions. If migration happens in the hot path, the visible symptom is jitter, low effective bandwidth, or latency spikes that look mysterious unless you remember that memory ownership is moving at runtime.\n\nThis is why hidden host staging is so damaging. A design that assumes direct GPU-to-GPU or GPU-to-NIC movement can still appear functional while quietly bouncing data through host memory. The job still runs, but throughput collapses and CPU overhead climbs. Operators often focus on the compute kernels because that is where the framework points them. The better question is whether the real data path matches the intended one.\n\nA lot of CUDA debugging becomes easier once you ask what is forcing synchronization. A device-wide sync, a blocking copy, a host read before a stream completes, pageable-memory transfers, or a library call that waits for outstanding work can all turn an asynchronous design into a serialized one. The symptom may be GPU busy time with poor useful work, or idle gaps between kernels that should have overlapped. The cause is usually some ordering boundary the team forgot it had introduced.\n\nThe staff-level lesson is that CUDA performance is a systems property, not just a kernel property. Stream design, launch granularity, memory type, staging path, and synchronization rules all interact. If you can explain what should overlap, what should stay on device, and what should never block the submit path, you can usually find the first real bottleneck much faster.",
+  "sections": [
+    {
+      "title": "CUDA Is A Queueing System",
+      "text": "Host code enqueues copies and kernels onto streams, so ordering and synchronization boundaries determine whether work can overlap at all.",
+      "startPercent": 0
+    },
+    {
+      "title": "Streams And Launches Shape Useful Concurrency",
+      "text": "Default-stream semantics, launch overhead, and fragmented work can make a healthy GPU spend large stretches waiting for the host or for hidden dependencies.",
+      "startPercent": 27
+    },
+    {
+      "title": "Memory Type Defines The Data Path",
+      "text": "Pageable, pinned, device, peer, and managed memory create different transfer costs and different failure signatures when the path is wrong.",
+      "startPercent": 55
+    },
+    {
+      "title": "Debug The Synchronization Boundary",
+      "text": "Many CUDA incidents become tractable once you ask what forced synchronization or host staging into a design that was supposed to stay asynchronous.",
+      "startPercent": 82
+    }
+  ]
+}

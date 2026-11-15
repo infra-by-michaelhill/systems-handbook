@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-rate-limiting-and-overload",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/rate-limiting-and-overload",
+  "pagePath": "service-architecture/rate-limiting-and-overload.md",
+  "title": "Rate Limiting and Overload",
+  "estimatedDuration": "8m",
+  "script": "Overload control is admission control under finite resources. Rate limits shape how much work may arrive over time. Concurrency limits shape how much work may be active at once. Load shedding decides what to drop when the system cannot keep latency or correctness promises anymore. The goal is not to accept everything. The goal is to preserve useful work and keep recovery bounded.\n\nDifferent workloads need different controls. Interactive APIs often benefit most from concurrency limits and very short queues. Batch submission endpoints need tenant quotas and slower draining. Long-running controllers need strict limits on in-flight reconcile work. Without fairness, overload controls protect the noisiest caller rather than the most valuable work.\n\nThe deeper lesson is that reopening capacity is part of overload control. If you slam the gate open after an incident, queued retries and eager clients can trigger a second failure immediately. Strong systems recover gradually, measure bottleneck health directly, and shed work before useless work consumes the whole fleet.",
+  "sections": [
+    {
+      "title": "Admission Is The Safety Mechanism",
+      "text": "Rate limits, concurrency limits, and load shedding exist to preserve useful work under saturation rather than to maximize accepted traffic blindly.",
+      "startPercent": 0
+    },
+    {
+      "title": "Match Limits To Work Shape",
+      "text": "Interactive RPC, batch submission, and long-running controllers each need different overload policy because the bottleneck and user value differ.",
+      "startPercent": 36
+    },
+    {
+      "title": "Recovery Must Be Gradual",
+      "text": "A healthy overload design controls not only what is dropped during failure but also how capacity is reopened without triggering another storm.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "hardware-index",
+  "topic": "hardware",
+  "pageId": "hardware/index",
+  "pagePath": "hardware/index.md",
+  "title": "Hardware Index",
+  "estimatedDuration": "4m",
+  "script": "This page is the map for the hardware section. Its job is to show how the pieces fit together so you know where to go next when a workload is compute-bound, memory-bound, thermally limited, or topology-constrained.\n\nStart with foundations if you need the global performance model. Then move outward by bottleneck class. CPU, memory, and NUMA pages explain host-side execution and locality. PCIe, network hardware, and GPU architecture explain accelerator and fabric behavior. Storage hardware and power and thermal pages explain the stateful parts of the platform that often determine long-run throughput and reliability.\n\nUse the index as a navigation page, not a reading destination. The right move is to identify the dominant constraint and then go directly to the mechanism page that explains it.",
+  "sections": [
+    {
+      "title": "Use This As A Map",
+      "text": "The hardware index exists to route you toward the mechanism page that matches the bottleneck or failure class you are investigating.",
+      "startPercent": 0
+    },
+    {
+      "title": "Start With The Constraint",
+      "text": "Choose the next page based on whether the problem is compute, locality, interconnect, storage, or thermal and power related.",
+      "startPercent": 51
+    }
+  ]
+}

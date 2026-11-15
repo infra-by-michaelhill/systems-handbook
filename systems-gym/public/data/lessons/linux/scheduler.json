@@ -1,0 +1,26 @@
+{
+  "id": "linux-scheduler",
+  "topic": "linux",
+  "pageId": "linux/scheduler",
+  "pagePath": "linux/scheduler.md",
+  "title": "Scheduler",
+  "estimatedDuration": "8m",
+  "script": "The Linux scheduler decides which runnable task gets CPU time, on which core, and when. That makes it central to both throughput and latency behavior.\n\nThe useful distinction is between utilization and runnable pressure. A system can have high CPU utilization without long queues, which may be healthy, or it can have modest utilization with significant scheduling delay because tasks are blocked by affinity, throttling, or unfair competition. Per-CPU run queues, cgroup quotas, wakeup behavior, and NUMA or SMT placement all influence that outcome.\n\nScheduling also interacts with application design. Too many threads can increase contention and context-switch cost. Affinity that looks sensible can produce imbalance. Real-time and best-effort work can interfere in surprising ways. That is why scheduler debugging requires both system counters and awareness of workload shape.\n\nOperationally, the scheduler is often the hidden amplifier behind p99 problems. If tasks are ready but not running, the issue may not be code speed at all. It may be scheduling policy, quota, placement, or interference.",
+  "sections": [
+    {
+      "title": "Ready Versus Running",
+      "text": "The scheduler problem is not only how busy CPUs are, but how long runnable work waits before getting actual execution time.",
+      "startPercent": 0
+    },
+    {
+      "title": "Policy And Placement Interact",
+      "text": "Cgroups, affinity, NUMA, SMT, and workload thread shape all influence whether scheduling is fair, efficient, or latency-friendly.",
+      "startPercent": 36
+    },
+    {
+      "title": "Many P99 Problems Are Scheduling Problems",
+      "text": "When tasks are ready but not making progress, the right branch is often scheduler delay or quota behavior rather than raw compute shortage.",
+      "startPercent": 72
+    }
+  ]
+}

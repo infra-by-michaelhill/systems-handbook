@@ -1,0 +1,26 @@
+{
+  "id": "hardware-cpu-architecture",
+  "topic": "hardware",
+  "pageId": "hardware/cpu-architecture",
+  "pagePath": "hardware/cpu-architecture.md",
+  "title": "Cpu Architecture",
+  "estimatedDuration": "8m",
+  "script": "CPU performance is about useful work retired, not just clock speed or utilization. Modern server CPUs are three interacting systems at once: a frontend that fetches and decodes instructions, a backend that schedules and executes them, and a memory hierarchy that tries to keep data close enough to avoid long stalls.\n\nOut-of-order execution helps by letting the core work around some latency, but it does not remove the need for data. Cache misses, branch mispredictions, dependency chains, and coherence traffic still create bubbles that limit retirement. That is why low IPC with high utilization often means the core is busy waiting on memory or control-flow uncertainty rather than doing productive arithmetic.\n\nSMT makes this more interesting. Two threads can improve average throughput by filling unused execution slots, but they can also worsen tail latency because they compete for cache, scheduler entries, and port bandwidth. Huge pages, branch predictability, data layout, and false sharing all matter because they change how often the CPU can stay on the fast path.\n\nOperationally, the right question is rarely \"is the CPU busy?\" It is \"what kind of stall is dominating?\" If branches are unpredictable, fix control flow. If LLC misses dominate, fix locality. If system-call-heavy paths slowed down after mitigations, inspect kernel-entry cost. CPU architecture matters because it tells you which form of busy is actually useful.",
+  "sections": [
+    {
+      "title": "Useful Work Versus Busy Work",
+      "text": "CPU utilization only becomes meaningful when you also understand whether retirement is limited by compute, branches, dependencies, or memory stalls.",
+      "startPercent": 0
+    },
+    {
+      "title": "Three Interacting Subsystems",
+      "text": "Frontend delivery, backend execution, and the memory hierarchy all have to stay fed for modern cores to approach peak throughput.",
+      "startPercent": 35
+    },
+    {
+      "title": "Debug By Stall Class",
+      "text": "Branch misses, cache misses, false sharing, mitigation overhead, and SMT contention all look different once you focus on why progress stopped.",
+      "startPercent": 71
+    }
+  ]
+}

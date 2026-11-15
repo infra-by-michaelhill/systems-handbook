@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-ci-pipelines",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/ci-pipelines",
+  "pagePath": "release-engineering/ci-pipelines.md",
+  "title": "CI Pipelines",
+  "estimatedDuration": "8m",
+  "script": "A CI pipeline is a reproducibility machine. Given the same source, it should produce the same artifact and the same test outcome. When that stops being true, the pipeline becomes noise instead of signal. That is why hermeticity matters. Undeclared inputs, unstable dependencies, and environment-specific behavior turn clean code changes into random delivery failures.\n\nModern CI is usually a directed acyclic graph. Jobs run in parallel, but the critical path still sets delivery speed. That means engineering effort should go toward the longest trustworthy path, not just any path. Docker layer caching is useful, but it is not true hermeticity. Runner instability, flaky external services, and static long-lived credentials create a second class of problem: the pipeline itself becomes a fragile production system.\n\nThe operator mindset is to debug CI with the same rigor as any other distributed system. Separate flaky tests from flaky runners. Separate cache misses from slow builds. Replace static credentials with short-lived identity exchange. A healthy pipeline makes good changes easy to ship and bad changes obvious to reject.",
+  "sections": [
+    {
+      "title": "Reproducibility First",
+      "text": "The main job of CI is to produce repeatable artifacts and test results from declared inputs, not just to run some automation.",
+      "startPercent": 0
+    },
+    {
+      "title": "Critical Path And Fragility",
+      "text": "Parallelism helps, but runner quality, dependency pinning, and build hermeticity determine whether the pipeline is fast and trustworthy.",
+      "startPercent": 36
+    },
+    {
+      "title": "Operate CI Like Production",
+      "text": "Treat flaky jobs, unstable runners, and weak credential handling as real reliability defects, not as background inconvenience.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,220 @@
+{
+  "id": "foundational-texts/papers-systems-performance",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-systems-performance",
+  "pagePath": "foundational-texts/papers-systems-performance.md",
+  "title": "Papers: Systems Performance",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Papers: Systems Performance\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Reference\n\n## Williams et al. (2009) — Roofline: An Insightful Visual Performance Model\n### What It Is\nA CACM 2009 paper that introduced the Roofline model as a compact way to reason about achievable performance on modern processors. It is essential because it turns \"why is this kernel slow?\" into a bounded model using only arithmetic intensity and hardware ceilings.\n\n### The Core Claim\nApplication performance is bounded by the minimum of two ceilings: compute throughput and memory bandwidth throughput, with arithmetic intensity (FLOPs per byte moved) determining which bound dominates.\n\n### Key Ideas to Extract\n1. **Arithmetic intensity (AI)**: `FLOPs / bytes moved from the measured memory level` is the x-axis; it encodes how much computation you do per unit of data movement.\n2. **Bandwidth roof (memory-bound region)**: achievable performance scales as `AI * bandwidth` until it hits compute limits.\n3. **Compute roof (compute-bound region)**: once AI is high enough, peak FLOP/s (plus instruction-level ceilings like SIMD/FMA utilization) becomes the hard cap.\n4. **Knee point**: the crossover at `peak_flops / peak_bandwidth` tells you how much AI is required to escape memory-bound behavior.\n5. **Hierarchical/cache rooflines**: adding L1/L2/L3/HBM roofs explains why the same kernel can be cache-bound in one regime and DRAM-bound in another.\n6. **Optimization directionality**: when memory-bound, spend effort reducing bytes moved and increasing locality; when compute-bound, increase vectorization/FMA occupancy and reduce pipeline stalls.\n7. **Production implication**: Roofline is a triage model, not a profiler replacement; it tells you which class of bottleneck can matter before you tune micro-details.\n\n### Conditions and Limits\n- Roofline is an upper-bound model; it does not predict exact achieved performance.\n- AI must be measured at a specific memory boundary (for example DRAM vs HBM vs LLC), or conclusions can be wrong.\n- Control divergence, synchronization, and dependency stalls can keep kernels far below the \"active\" roof even with correct AI classification.\n- Multi-tenant contention can lower effective roofs dramatically versus isolated benchmark conditions.\n\n### Common Misreadings\n- **Misreading**: \"If my point is below the roofline, my implementation is bad.\"  \n  **Correction**: the roofline is a theoretical limit. You can be near the relevant roof and still be constrained by unavoidable algorithmic or synchronization costs.\n- **Misreading**: \"Roofline proves memory bandwidth is the only bottleneck for low-AI kernels.\"  \n  **Correction**: it highlights the dominant upper bound; secondary bottlenecks (TLB misses, poor prefetch, issue limits) still matter.\n\n### Where This Applies\n- [foundations.md](../hardware/foundations.md)\n- [gpu-clusters.md](../compute-platforms/gpu-clusters.md)\n\n### Reading Guidance\nRead the model construction, the arithmetic-intensity definition, and the examples that move kernels horizontally (higher AI) versus vertically (higher utilization). Skim historical multicore context once you can derive the knee point for your own hardware.\n\n### Citation\nWilliams, S., Waterman, A., Patterson, D. \"Roofline: An Insightful Visual Performance Model for Multicore Architectures.\" *Communications of the ACM* 52(4), 2009.  \nDOI: https://doi.org/10.1145/1498765.1498785  \nPreprint: https://digicoll.lib.berkeley.edu/record/136692/files/EECS-2008-134.pdf\n\n## Amdahl (1967) — Validity of the Single Processor Approach to Achieving Large-Scale Computing Capabilities\n### What It Is\nGene Amdahl's classic 1967 argument on the limits of parallel speedup under a fixed-size workload. It remains foundational because it gives an explicit upper bound that forces engineering focus on serial bottlenecks.\n\n### The Core Claim\nFor a fixed problem size, speedup from parallelization is capped by the serial fraction: `S(N) = 1 / (s + (1 - s)/N)`, so even infinite processors cannot exceed `1/s`.\n\n### Key Ideas to Extract\n1. **Hard speedup bound**: with `s = 0.05`, maximum speedup is `20x` no matter how many cores/GPUs are added.\n2. **Serial fraction dominates at scale**: tiny sequential phases (global sync, metadata work, launch overhead) become the throughput ceiling.\n3. **Strong-scaling context**: Amdahl assumes fixed total work; it is the right model for \"finish this exact job faster.\"\n4. **Cost of coordination**: communication and synchronization overhead effectively increase `s` as system size rises.\n5. **Gustafson complement**: under weak scaling (problem grows with resources), practical speedups can remain high despite Amdahl's strong-scaling cap.\n6. **Operational implication**: \"add accelerators\" does little if data staging, serialization points, or control-plane coordination dominate wall-clock time.\n7. **Benchmark interpretation**: always report whether a result is strong-scaled or weak-scaled; mixing them hides real limits.\n\n### Conditions and Limits\n- Amdahl's bound assumes fixed workload size and a well-defined serial portion.\n- Real systems often have non-constant overhead terms (network contention, queueing, lock contention) that worsen with node count.\n- It does not invalidate parallel computing; it constrains naive extrapolation from small-cluster measurements.\n\n### Common Misreadings\n- **Misreading**: \"Amdahl proves parallel systems are pointless.\"  \n  **Correction**: it bounds strong scaling; many HPC/AI workloads scale problem size (weak scaling), where Gustafson-style reasoning is more appropriate.\n- **Misreading**: \"Serial fraction is an algorithm property only.\"  \n  **Correction**: implementation artifacts (barriers, I/O serialization, launch overhead) also contribute to effective serial time.\n\n### Where This Applies\n- [foundations.md](../hardware/foundations.md)\n- [gpu-clusters.md](../compute-platforms/gpu-clusters.md)\n\n### Reading Guidance\nRead the speedup derivation and re-derive the bound yourself for two or three serial fractions you see in production. Pair with Gustafson immediately after so you can separate strong-scaling and weak-scaling arguments during design reviews.\n\n### Citation\nAmdahl, G. M. \"Validity of the Single Processor Approach to Achieving Large-Scale Computing Capabilities.\" *AFIPS Conference Proceedings*, 1967.  \nDOI: https://doi.org/10.1145/1465482.1465560\n\n## Wulf & McKee (1995) — Hitting the Memory Wall: Implications of the Obvious\n### What It Is\nA short but influential 1995 paper that formalized the widening performance gap between processor execution speed and memory system progress. It is foundational because it reframed performance engineering around data movement, not arithmetic throughput.\n\n### The Core Claim\nProcessor improvements outpace memory-latency and memory-bandwidth improvements, so memory access cost increasingly dominates end-to-end performance.\n\n### Key Ideas to Extract\n1. **Memory wall framing**: compute gets cheaper faster than data access, making movement and locality primary optimization targets.\n2. **Latency vs bandwidth split**: high peak bandwidth does not remove stall penalties for latency-sensitive or irregular access patterns.\n3. **Cache limits**: cache hierarchies mitigate but do not eliminate the wall for large/irregular working sets.\n4. **Working-set behavior matters**: locality quality determines whether hardware can amortize memory cost.\n5. **Queueing effects**: under load, contention at memory controllers/interconnects amplifies apparent memory latency.\n6. **NUMA as partial mitigation**: locality-aware placement helps, but remote accesses still create steep penalties in multisocket systems.\n7. **Production implication**: performance regressions often come from increased data movement (layout change, allocator behavior), even when instruction count is unchanged.\n\n### Conditions and Limits\n- The original argument predates current memory technologies, but the structural imbalance remains relevant.\n- Absolute ratios changed by era; the mechanism-level claim (data movement dominates) still holds in modern CPUs/GPUs.\n- Some kernels remain compute-bound, but memory-bound behavior is common enough that ignoring locality is usually a design error.\n\n### Common Misreadings\n- **Misreading**: \"The memory wall means CPU optimization no longer matters.\"  \n  **Correction**: compute efficiency still matters in compute-bound regions; the paper says memory effects dominate many realistic workloads.\n- **Misreading**: \"More cache always fixes the problem.\"  \n  **Correction**: capacity, conflict, and access-pattern pathologies can still force expensive off-chip access.\n\n### Where This Applies\n- [memory-architecture.md](../hardware/memory-architecture.md)\n- [foundations.md](../hardware/foundations.md)\n\n### Reading Guidance\nRead this as a model-shaping paper, not a benchmark paper. Focus on the argument structure and assumptions, then map it onto your current platform with real memory-latency/bandwidth counters.\n\n### Citation\nWulf, W. A., McKee, S. A. \"Hitting the Memory Wall: Implications of the Obvious.\" *ACM SIGARCH Computer Architecture News* 23(1), 1995.  \nLink: https://www.researchgate.net/publication/2429866_Hitting_the_Memory_Wall_Implications_of_the_Obvious\n\n## Meijer & Bierman (2011) and Operational NUMA Performance Literature\n### What It Is\nThis slot is best treated as the \"NUMA operations canon\": Meijer & Bierman (2011) as listed in the plan, plus the operational papers and kernel guidance that made NUMA locality a first-class production concern in multisocket systems.\n\n### The Core Claim\nNUMA is a performance property, not a hardware footnote: memory placement and thread placement decisions can dominate throughput and tail latency on multisocket hosts, with first-touch and scheduler policy materially changing outcomes.\n\n### Key Ideas to Extract\n1. **First-touch allocation**: pages are typically allocated on the NUMA node of the CPU that faults them first; initialization placement can decide steady-state performance.\n2. **Remote-access cliff**: a workload can look healthy in aggregate while paying a large per-access penalty on cross-socket memory paths.\n3. **Thread affinity and memory affinity coupling**: pinning threads without controlling memory placement often locks in a bad topology.\n4. **Interconnect saturation effects**: heavy remote access can consume UPI/Infinity Fabric bandwidth and degrade unrelated workloads.\n5. **NUMA-aware data structure design**: shard ownership, per-node allocators, and locality-preserving queues reduce cross-node traffic.\n6. **Phase changes**: workloads can transition from local to remote-heavy behavior after rebalancing, GC, or container rescheduling.\n7. **Observability requirement**: node-local vs remote fault rates and memory-controller counters are mandatory for diagnosis; CPU-only telemetry is insufficient.\n8. **Production implication**: capacity plans that ignore NUMA topology can overestimate usable performance by a large margin.\n\n### Conditions and Limits\n- NUMA tuning gains are workload-specific; some low-footprint workloads fit in local caches and see minimal impact.\n- Over-constraining affinity can hurt scheduler flexibility and increase imbalance under bursty traffic.\n- First-touch policies interact with runtime allocators, page migration, huge pages, and container orchestration behavior.\n\n### Common Misreadings\n- **Misreading**: \"NUMA only matters for HPC benchmarks.\"  \n  **Correction**: data stores, inference servers, packet processing, and JVM/GC-heavy services all show real NUMA sensitivity.\n- **Misreading**: \"CPU pinning alone solves NUMA.\"  \n  **Correction**: you need coordinated CPU and memory placement; otherwise pinned threads repeatedly fetch remote pages.\n\n### Where This Applies\n- [numa-and-topology.md](../hardware/numa-and-topology.md)\n- [memory-management.md](../linux/memory-management.md)\n\n### Reading Guidance\nRead with `numactl`, `perf`, and memory-topology tools open on a real dual-socket host. The important outcome is not memorizing policy names; it is learning to predict when first-touch and remote-access amplification will dominate p95/p99 behavior.\n\n### Citation\nMeijer & Bierman (2011), as referenced in this handbook plan, plus representative operational NUMA references:  \n- Dashti, M., et al. \"Traffic Management: A Holistic Approach to Memory Placement on NUMA Systems.\" *ASPLOS*, 2013. https://doi.org/10.1145/2451116.2451146  \n- Blagodurov, S., Zhuravlev, S., Fedorova, A. \"A Case for NUMA-aware Contention Management on Multicore Systems.\" *USENIX ATC*, 2011. https://www.usenix.org/events/atc11/tech/final_files/Blagodurov.pdf  \n- `numactl(8)` and Linux NUMA policy documentation (kernel `numa_memory_policy` docs).\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "williams-et-al-2009-roofline-an-insightful-visual-performance-model",
+      "title": "Williams et al. (2009) — Roofline: An Insightful Visual Performance Model",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "amdahl-1967-validity-of-the-single-processor-approach-to-achieving-large-scale-computing-capabilities",
+      "title": "Amdahl (1967) — Validity of the Single Processor Approach to Achieving Large-Scale Computing Capabilities",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "wulf-mckee-1995-hitting-the-memory-wall-implications-of-the-obvious",
+      "title": "Wulf & McKee (1995) — Hitting the Memory Wall: Implications of the Obvious",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "meijer-bierman-2011-and-operational-numa-performance-literature",
+      "title": "Meijer & Bierman (2011) and Operational NUMA Performance Literature",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

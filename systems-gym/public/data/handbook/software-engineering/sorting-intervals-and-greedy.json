@@ -1,0 +1,122 @@
+{
+  "id": "software-engineering/sorting-intervals-and-greedy",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/sorting-intervals-and-greedy",
+  "pagePath": "software-engineering/sorting-intervals-and-greedy.md",
+  "title": "Sorting, Intervals, and Greedy",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md",
+    "software-engineering/runtime-analysis-and-complexity.md"
+  ],
+  "keyQuestions": [
+    "When does sorting simplify a problem enough to justify `O(n log n)` work?",
+    "Why do interval problems often collapse after choosing the right sort key?",
+    "What makes a greedy choice defensible instead of wishful?",
+    "How does Python's stable sort help compose decisions?",
+    "When should you sort records versus maintaining a heap or queue online?",
+    "What bugs usually come from unclear interval boundaries?",
+    "How do sweep-style ideas show up in overlap counting?",
+    "What real systems tasks map to these patterns?"
+  ],
+  "rawMarkdown": "# Sorting, Intervals, and Greedy\n\n## Key Questions\n1. When does sorting simplify a problem enough to justify `O(n log n)` work?\n2. Why do interval problems often collapse after choosing the right sort key?\n3. What makes a greedy choice defensible instead of wishful?\n4. How does Python's stable sort help compose decisions?\n5. When should you sort records versus maintaining a heap or queue online?\n6. What bugs usually come from unclear interval boundaries?\n7. How do sweep-style ideas show up in overlap counting?\n8. What real systems tasks map to these patterns?\n\n## Mental Model\nSorting is a normalization move. It changes a messy input into an order where local comparisons become meaningful.\n\nOnce the order is right:\n\n- intervals can be merged linearly\n- overlaps become easy to count\n- greedy choices become explainable\n- custom priorities become explicit instead of implicit\n\nGreedy algorithms only work when the local choice preserves global optimality. If you cannot state why that is true, the solution is not ready.\n\n## Control Flow / Architecture\n### Common workflow\n1. Pick the ordering that exposes the real structure.\n2. Scan once while maintaining the smallest possible state.\n3. Decide whether the problem is merge, count, or select.\n4. Explain the invariant that justifies each decision.\n\n### Pattern families\n- merge overlapping intervals\n- count concurrent intervals\n- schedule non-overlapping work\n- sort records by a compound key and process adjacent relationships\n\n## Internal Mechanics\n### Python sorting\nPython's sort is stable, which means records with equal keys preserve relative order. It is Timsort, with `O(n log n)` worst-case behavior and strong performance on partially ordered real-world data.\n\nUseful habits:\n\n- use `key=` explicitly\n- precompute expensive keys once if needed\n- sort tuples when lexicographic ordering matches the problem\n\n### Interval merge\nThe usual pattern:\n\n1. sort by start\n2. keep the current merged interval\n3. extend it when the next interval overlaps\n4. emit it when a gap appears\n\nThe tricky part is boundary definition. Decide early whether touching endpoints count as overlap.\n\nCommon bug boundary: is `[1, 2]` overlapping with `[2, 3]` in your problem, or does the second interval begin after the first ends? Pick the rule before writing the scan.\n\n### Overlap counting\nFor meeting-room or concurrency-count style problems:\n\n- sort starts and ends separately, or\n- sort interval boundaries with an event-type tiebreaker\n\nThis is often the clearest way to reason about peak parallelism.\n\n### Greedy selection\nGreedy works best when an early choice maximizes future flexibility.\n\nClassic example:\n\n- for interval scheduling, pick the interval with the earliest finishing time among the eligible choices\n\nThe real work is the proof idea, not the code.\n\nDecision boundary:\n- sort by start time for merging overlaps\n- sort by end time for maximum count of non-overlapping intervals\n- switch to DP when the local greedy choice cannot be justified cleanly\n\n## Operational Relevance\n- Sorting and interval logic show up in deployment windows, maintenance scheduling, overlap analysis, and log-range processing.\n- Greedy thinking appears in capacity allocation, admission control, and eviction or compaction heuristics.\n- Stable ordering reduces nondeterminism in tooling output and incident analysis.\n\n## Debugging / Failure Scenarios\n### Scenario: interval merge misses edge cases\nCheck:\n\n- whether the input is sorted by the correct key\n- whether adjacent boundaries are treated consistently\n- whether the final active interval is emitted after the loop\n\n### Scenario: greedy solution fails on a counterexample\nCheck whether the greedy invariant was ever written down. If not, the problem may need DP or a different sort order.\n\n### Scenario: output ordering is unstable\nCheck whether a secondary key is required for deterministic behavior.\n\n## Observability\nUseful signals for interval-heavy tooling:\n\n- total intervals processed\n- merged interval count\n- peak overlap\n- rejected or skipped intervals by reason\n- sort time versus scan time\n\n## References\n- Python documentation: `sorted`, list sort stability\n- Kleinberg and Tardos, \"Algorithm Design\"\n- Standard texts covering greedy proofs and interval scheduling\n\n## Labs\n- [Sorting, Intervals, and Greedy](./labs/sorting-intervals-greedy-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "common-workflow",
+      "title": "Common workflow",
+      "level": 3
+    },
+    {
+      "id": "pattern-families",
+      "title": "Pattern families",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "python-sorting",
+      "title": "Python sorting",
+      "level": 3
+    },
+    {
+      "id": "interval-merge",
+      "title": "Interval merge",
+      "level": 3
+    },
+    {
+      "id": "overlap-counting",
+      "title": "Overlap counting",
+      "level": 3
+    },
+    {
+      "id": "greedy-selection",
+      "title": "Greedy selection",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-interval-merge-misses-edge-cases",
+      "title": "Scenario: interval merge misses edge cases",
+      "level": 3
+    },
+    {
+      "id": "scenario-greedy-solution-fails-on-a-counterexample",
+      "title": "Scenario: greedy solution fails on a counterexample",
+      "level": 3
+    },
+    {
+      "id": "scenario-output-ordering-is-unstable",
+      "title": "Scenario: output ordering is unstable",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

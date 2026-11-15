@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-concurrency-primitives",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/concurrency-primitives",
+  "pagePath": "systems-programming/concurrency-primitives.md",
+  "title": "Concurrency Primitives",
+  "estimatedDuration": "10m",
+  "script": "The strong mental model for concurrency primitives is that correctness comes from happens-before, not from atomics alone. Atomicity answers whether one operation tears. Ordering answers when another thread can observe the effects. Reclamation answers when old memory is actually safe to reuse. If any one of those layers is weak, lock-free code becomes fragile very quickly.\n\nThe important anchors explain why small mistakes get expensive. Uncontended mutex lock and unlock is usually on the order of tens of nanoseconds. Uncontended CAS is often a few to low tens of nanoseconds. Once contention triggers a futex-style sleep or scheduler handoff, the cost jumps into the microsecond range. Cache lines are typically 64 B, so two hot atomics on one line can behave like one shared lock. Those numbers are why a tiny amount of contention or false sharing can dominate the design.\n\nFailure usually looks like code that passes on x86 and breaks on ARM, a lock-free queue that corrupts memory because reclamation was bolted on later, or 100 percent CPU with no forward progress because the system is stuck in deadlock, livelock, or a spin loop. The first diagnostic move is to see whether the system is blocked or thrashing. Capture a thread dump or stack sample, use `perf top` or `perf record` to confirm whether time is burning in spin or retry paths, and run TSAN or the Go race detector on the closest reproducible test. If scaling falls apart as core count rises, use `perf c2c` to check for false sharing before rewriting the algorithm.\n\nDecision guidance is practical. Prefer mutexes or channels when critical sections are short and the correctness surface matters more than shaving a few microseconds. Reach for lock-free structures only when contention or tail-latency goals justify the reclamation and testing burden. Spinlocks make sense only when expected hold time is shorter than a sleep-wake round trip. Good concurrent design starts by choosing the simplest primitive that still gives the required progress and latency behavior.",
+  "sections": [
+    {
+      "title": "Build Happens-Before Deliberately",
+      "text": "Ordering, visibility, and reclamation define real concurrency correctness, so atomic read and write alone are never the whole story.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Contention Regimes",
+      "text": "Tens-of-nanoseconds fast paths, microsecond sleep-wake penalties, and 64 B cache-line sharing explain why a little contention can become the whole bottleneck.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "ARM-only correctness bugs, CAS retry storms, deadlocks, and lock-free memory corruption all point to missing ordering or reclamation discipline.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Decide whether threads are blocked or thrashing, then use stack samples, race detectors, and `perf c2c` to separate deadlock, livelock, and false-sharing cases.",
+      "startPercent": 80
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-security",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-security",
+  "pagePath": "orchestration/kubernetes-security.md",
+  "title": "Kubernetes Security",
+  "estimatedDuration": "8m",
+  "script": "Kubernetes security is layered control over identity, policy, runtime confinement, and traffic flow. No single feature solves it. RBAC limits what a principal can ask the API to do. Admission policy limits what objects can enter cluster state. Runtime settings limit what a process can do after it starts. Network and secret controls limit where data and credentials can move.\n\nThis layered model matters because one weak layer can cancel the rest. A tightly confined pod with broad service account permissions is still dangerous. Encryption at rest protects stolen disks, not a cluster admin reading secrets through the API. NetworkPolicy helps only if the chosen CNI actually enforces the semantics you assume. Wildcard ClusterRoleBindings remain one of the fastest ways to create privilege escalation.\n\nThe operator habit is to reason about compromise paths, not boxes checked. If a pod is compromised, what can it read, where can it move, what policy would have blocked the configuration, and what runtime settings limit damage after the fact? That is the level where Kubernetes security becomes operational rather than ceremonial.",
+  "sections": [
+    {
+      "title": "Layered Security Model",
+      "text": "Identity, admission, runtime confinement, and network or secret controls each enforce security at a different stage of system behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Common False Comforts",
+      "text": "Encrypted secrets, container isolation, and a policy object in the repo do not help much if RBAC, CNI enforcement, or runtime policy are weak in practice.",
+      "startPercent": 36
+    },
+    {
+      "title": "Think In Compromise Paths",
+      "text": "Model what a compromised workload can read, do, and reach so security decisions stay grounded in real lateral movement risk.",
+      "startPercent": 73
+    }
+  ]
+}

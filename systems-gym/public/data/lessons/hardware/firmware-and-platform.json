@@ -1,0 +1,26 @@
+{
+  "id": "hardware-firmware-and-platform",
+  "topic": "hardware",
+  "pageId": "hardware/firmware-and-platform",
+  "pagePath": "hardware/firmware-and-platform.md",
+  "title": "Firmware and Platform",
+  "estimatedDuration": "8m",
+  "script": "Firmware is the control plane beneath the operating system. UEFI, ACPI, BMC functions, and trust-chain settings decide what hardware the OS believes exists, how the machine boots, and what you can still control when the host is down.\n\nThat is why firmware settings are not just provisioning trivia. NUMA mode, PCIe generation, SR-IOV, IOMMU, C-state policy, and memory training can all materially change the topology and performance the operating system sees. Bad ACPI tables can make CPUs disappear, distort NUMA layout, or break power behavior. A broken boot entry can make a host look dead even when the BMC is perfectly healthy and the hardware is fine.\n\nThe out-of-band path matters because it is how you separate host failure from platform failure. IPMI or Redfish, sensor telemetry, serial console, and remote power control let you recover from states where SSH and the OS are no longer available. Secure Boot and measured boot add a second dimension: not only whether the host boots, but whether it is booting trusted software in a provable state.\n\nOperationally, treat firmware like any other fleet control plane. Roll it out carefully, verify topology after change, and use BMC access to reduce uncertainty before declaring a node dead.",
+  "sections": [
+    {
+      "title": "Below The OS Is Another Control Plane",
+      "text": "Firmware, ACPI, and BMC behavior determine boot policy, topology discovery, and recovery options even when the operating system is unavailable.",
+      "startPercent": 0
+    },
+    {
+      "title": "Settings Change Real Performance",
+      "text": "NUMA, PCIe, power-state, and security settings can change throughput, latency, and even device visibility by double-digit amounts.",
+      "startPercent": 36
+    },
+    {
+      "title": "Operate Firmware Like Infrastructure",
+      "text": "Use out-of-band access, staged rollouts, and post-change validation so firmware updates do not become silent fleet-wide topology regressions.",
+      "startPercent": 72
+    }
+  ]
+}

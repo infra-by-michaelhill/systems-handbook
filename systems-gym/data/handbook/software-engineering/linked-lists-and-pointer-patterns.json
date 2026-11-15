@@ -1,0 +1,131 @@
+{
+  "id": "software-engineering/linked-lists-and-pointer-patterns",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/linked-lists-and-pointer-patterns",
+  "pagePath": "software-engineering/linked-lists-and-pointer-patterns.md",
+  "title": "Linked Lists and Pointer Patterns",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why are linked lists still worth learning even though Python rarely uses them directly in production?",
+    "What invariant keeps pointer rewrites correct during reversal and merging?",
+    "When should a dummy node replace special-case head logic?",
+    "Why is slow/fast pointer logic so reusable?",
+    "How does cycle detection work without extra memory?",
+    "Which bugs come from losing the remainder of the list?",
+    "What is the connection between pointer discipline and debugging discipline?",
+    "When should linked-list logic be rewritten as ordinary Python container logic in real tools?"
+  ],
+  "rawMarkdown": "# Linked Lists and Pointer Patterns\n\n## Key Questions\n1. Why are linked lists still worth learning even though Python rarely uses them directly in production?\n2. What invariant keeps pointer rewrites correct during reversal and merging?\n3. When should a dummy node replace special-case head logic?\n4. Why is slow/fast pointer logic so reusable?\n5. How does cycle detection work without extra memory?\n6. Which bugs come from losing the remainder of the list?\n7. What is the connection between pointer discipline and debugging discipline?\n8. When should linked-list logic be rewritten as ordinary Python container logic in real tools?\n\n## Mental Model\nLinked-list problems are mostly pointer-state problems:\n\n- which node do I hold now?\n- which node do I need next?\n- what references have I already rewritten?\n\nPython hides raw pointers, but the reasoning still matters. Linked lists are a compact way to learn aliasing, local invariants, and safe in-place state updates.\n\nThe performance trade is equally important: random access is `O(n)`, while insert/delete at a known node is `O(1)`. In practice, linked structures are cache-unfriendly compared with arrays because each pointer chase may cost on the order of DRAM latency, roughly `~100 ns`, instead of riding sequential cache-friendly memory.\n\n## Control Flow / Architecture\n### Common pointer shapes\n1. single-pass traversal with `current`\n2. in-place rewrite with `prev`, `current`, `next_node`\n3. dummy-node build pattern for merges and partitions\n4. slow/fast two-pointer scans for middle or cycle detection\n\nDecision boundary:\n- use linked-list techniques when in-place rewiring is the point of the problem\n- use ordinary Python containers when random access, locality, or simpler invariants matter more\n\n### Safe rewrite discipline\n1. save the next node\n2. rewrite the current link\n3. advance the state variables\n\nIf you rewrite the link before saving the remainder, you usually lose the rest of the list.\n\n## Internal Mechanics\n### Node model\n```python\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Node:\n    value: int\n    next: \"Node | None\" = None\n```\n\n### Reversal\nThe invariant during reversal is:\n\n- `prev` points to the already-reversed prefix\n- `current` points to the unreversed remainder\n\n```python\ndef reverse(head: Node | None) -> Node | None:\n    prev = None\n    current = head\n    while current is not None:\n        next_node = current.next\n        current.next = prev\n        prev = current\n        current = next_node\n    return prev\n```\n\n### Dummy nodes\nDummy nodes eliminate messy \"is this the first node?\" branching.\n\nUse them for:\n\n- merge operations\n- partitioning\n- filtered rebuilds\n\n### Slow and fast pointers\nSlow/fast patterns solve:\n\n- middle-node detection\n- cycle detection\n- split-point discovery\n\nFloyd cycle detection works because a faster pointer eventually laps a slower pointer inside a cycle.\n\nThis pattern also gives a cheap middle-node find: move `slow` one hop and `fast` two hops until `fast` ends.\n\n### Two-pointer discipline\nTwo pointers are not only for arrays. On linked structures they often mean:\n\n- a trailing pointer and a leader\n- a write pointer and a scan pointer\n- a slow pointer and a fast pointer\n\n## Operational Relevance\n- Linked lists teach local state invariants better than most toy problems.\n- Dummy-node and two-pointer discipline transfers directly to streaming transforms, queue internals, and buffer logic.\n- Knowing when not to use linked lists in Python is also useful engineering judgment.\n\n## Debugging / Failure Scenarios\n### Scenario: the list is truncated after a rewrite\nCheck whether the next node was saved before changing `current.next`.\n\n### Scenario: cycle detection never terminates\nCheck:\n\n- pointer advancement order\n- whether `fast` moves two steps\n- whether null termination is handled before dereferencing\n\n### Scenario: deletion or partition logic drops nodes\nCheck whether:\n- the empty-list case was handled explicitly\n- the next node was saved before rewiring\n- the tail of the rebuilt list was terminated cleanly\n\n### Scenario: merge logic has too many edge cases\nThat usually means a dummy node should have been introduced earlier.\n\n## Observability\nUseful signals when validating pointer-heavy code:\n\n- number of nodes visited\n- whether node count before and after rewrite matches expectation\n- whether a guard iteration limit trips unexpectedly\n- explicit detection of repeated node identity in debug builds\n\n## References\n- Skiena, \"The Algorithm Design Manual\"\n- Python documentation: `dataclasses`\n- Standard data-structures texts covering linked lists and pointer invariants\n\n## Labs\n- [Linked Lists and Pointer Patterns](./labs/linked-list-pointer-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "common-pointer-shapes",
+      "title": "Common pointer shapes",
+      "level": 3
+    },
+    {
+      "id": "safe-rewrite-discipline",
+      "title": "Safe rewrite discipline",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "node-model",
+      "title": "Node model",
+      "level": 3
+    },
+    {
+      "id": "reversal",
+      "title": "Reversal",
+      "level": 3
+    },
+    {
+      "id": "dummy-nodes",
+      "title": "Dummy nodes",
+      "level": 3
+    },
+    {
+      "id": "slow-and-fast-pointers",
+      "title": "Slow and fast pointers",
+      "level": 3
+    },
+    {
+      "id": "two-pointer-discipline",
+      "title": "Two-pointer discipline",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-the-list-is-truncated-after-a-rewrite",
+      "title": "Scenario: the list is truncated after a rewrite",
+      "level": 3
+    },
+    {
+      "id": "scenario-cycle-detection-never-terminates",
+      "title": "Scenario: cycle detection never terminates",
+      "level": 3
+    },
+    {
+      "id": "scenario-deletion-or-partition-logic-drops-nodes",
+      "title": "Scenario: deletion or partition logic drops nodes",
+      "level": 3
+    },
+    {
+      "id": "scenario-merge-logic-has-too-many-edge-cases",
+      "title": "Scenario: merge logic has too many edge cases",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

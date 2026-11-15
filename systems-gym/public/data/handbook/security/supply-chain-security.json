@@ -1,0 +1,122 @@
+{
+  "id": "security/supply-chain-security",
+  "topic": "security",
+  "pageId": "security/supply-chain-security",
+  "pagePath": "security/supply-chain-security.md",
+  "title": "Supply Chain Security",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "security/foundations.md"
+  ],
+  "keyQuestions": [
+    "A critical CVE is published for a library. How do you determine within 1 hour which of your 50 services are affected?",
+    "A container image is tagged `latest`. What is the security risk and what is the fix?",
+    "How do you verify that a container running in production was built from the exact commit in your git repository?",
+    "The `xz` backdoor (CVE-2024-3094) was introduced in a dependency not directly imported by the affected systems. What does this imply about your vulnerability scanning strategy?"
+  ],
+  "rawMarkdown": "# Supply Chain Security\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A critical CVE is published for a library. How do you determine within 1 hour which of your 50 services are affected?\n2. A container image is tagged `latest`. What is the security risk and what is the fix?\n3. How do you verify that a container running in production was built from the exact commit in your git repository?\n4. The `xz` backdoor (CVE-2024-3094) was introduced in a dependency not directly imported by the affected systems. What does this imply about your vulnerability scanning strategy?\n\n## Mental Model\n\nA software supply chain is every step from source code to a running workload: the code you write, the dependencies you import, the build system that compiles it, the CI pipeline that runs tests, the registry that stores the artifact, and the deployment system that runs it. Each step is a potential injection point for malicious or vulnerable code.\n\nThe SolarWinds attack injected malicious code into a build system. The XZ utils attack modified a library's build scripts to backdoor the compiled binary. Both bypassed conventional defenses (code review, vulnerability scanning) because the attack happened at a layer below what was reviewed.\n\n**The supply chain security posture**: know what is in your software (SBOM), verify where it came from (provenance), and enforce that production only runs verified artifacts (admission control).\n\n## Control Flow / Architecture\n\n### SLSA trust hierarchy\n\n```\nLevel 1: Provenance exists (build metadata is generated)\n    ↓\nLevel 2: Provenance is signed (tamper-evident)\n    ↓\nLevel 3: Build platform is hardened (isolated builds, auditable)\n    ↓\nLevel 4: Hermetic + two-party review (reproducible builds, two humans review every change)\n```\n\nMost infrastructure should target SLSA Level 2–3. Level 4 is appropriate for the most sensitive components (inference kernel, model weight integrity tooling).\n\n### Artifact verification pipeline\n\n```\ngit commit → CI build → sign image (cosign) → push to registry\n                                                    │\n                               OCI registry stores: │\n                               ├── image manifest   │\n                               ├── .sig (signature) │\n                               └── .att (attestation SBOM + provenance)\n                                                    │\n                               Kubernetes admission: │\n                               └── Kyverno/OPA verify signature before scheduling\n```\n\n## Internal Mechanics\n\n### 1. SolarWinds and XZ attack archetypes\n\n**SolarWinds (2020)**: attackers compromised the Orion build system. A malicious DLL was injected into the legitimate build pipeline and signed with SolarWinds' own code-signing certificate. 18,000 organizations installed the backdoored update. The attack was undetectable by signature verification because the signature was genuine.\n\n**Defense implication**: signature verification is not sufficient. You must also verify that the signing key was used by the expected build system and that the build was triggered by the expected source commit (provenance).\n\n**XZ utils (CVE-2024-3094, 2024)**: a maintainer who had built trust over two years introduced malicious code into the `xz` compression library's build scripts (`m4/build-to-host.m4`). The backdoor targeted `sshd` on specific Linux distributions. The malicious code was in build-time scripts, not in the C source — it would not appear in a source code audit of the `.c` files.\n\n**Defense implication**: scanning only direct dependencies is insufficient. Transitive dependencies (and their build scripts) are also attack surface. An SBOM must include transitive dependencies. Vulnerability scanning must cover the full dependency tree.\n\n### 2. SBOM generation with Syft\n\nA Software Bill of Materials (SBOM) is a machine-readable inventory of all software components: libraries, their versions, their licenses, and their relationships.\n\n```bash\n# Install Syft\ncurl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin\n\n# Generate SBOM in SPDX JSON format\nsyft inference-service:v1.2.3 -o spdx-json > inference-service-v1.2.3.spdx.json\n\n# Generate SBOM in CycloneDX format\nsyft inference-service:v1.2.3 -o cyclonedx-json > inference-service-v1.2.3.cdx.json\n\n# Inspect what's in the SBOM\ncat inference-service-v1.2.3.spdx.json | jq '.packages[] | {name: .name, version: .versionInfo, purl: .externalRefs[]?.referenceLocator}' | head -30\n```\n\n**Answering \"which services are affected by CVE-X\"**:\n```bash\n# Using Grype to scan against vulnerability databases\ngrype sbom:inference-service-v1.2.3.spdx.json\n\n# For 50 services: scan all SBOMs and filter for the specific CVE\nfor sbom in sboms/*.spdx.json; do\n  service=$(basename \"$sbom\" .spdx.json)\n  result=$(grype sbom:\"$sbom\" --only-fixed 2>/dev/null | grep \"CVE-2024-XXXXX\")\n  if [ -n \"$result\" ]; then\n    echo \"AFFECTED: $service\"\n    echo \"$result\"\n  fi\ndone\n```\n\n**SBOM for transitive dependencies**: by default, Syft includes all layers of a container image, which includes transitive dependencies installed by `pip`, `npm`, `apt`, etc. This is why SBOM scanning catches XZ-style transitive attacks that source code review misses.\n\n### 3. Container image hygiene\n\n**Minimal base images**:\n```dockerfile\n# Bad: full Debian image (700+ packages, large attack surface)\nFROM python:3.12\n\n# Better: slim variant\nFROM python:3.12-slim\n\n# Best for compiled binaries: distroless (no shell, no package manager)\nFROM gcr.io/distroless/python3-debian12\n```\n\n**Pin by digest, not tag**:\n```dockerfile\n# Bad: tag can be overwritten silently\nFROM python:3.12-slim\n\n# Correct: digest is immutable\nFROM python:3.12-slim@sha256:abc123...\n\n# Pin base images in CI with digest pinning tools\n# Example: crane digest python:3.12-slim\n```\n\n**Never run as root**:\n```dockerfile\nFROM python:3.12-slim@sha256:abc123...\n# Create and use non-root user\nRUN groupadd -r appuser && useradd -r -g appuser appuser\nUSER appuser\nWORKDIR /app\nCOPY --chown=appuser:appuser requirements.txt .\nRUN pip install --user -r requirements.txt\nCOPY --chown=appuser:appuser . .\nCMD [\"python\", \"serve.py\"]\n```\n\n**Multi-stage builds** separate the build environment (with compilers and build tools) from the runtime image:\n```dockerfile\n# Build stage: has all build tools\nFROM python:3.12 AS builder\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --prefix=/install -r requirements.txt\n\n# Runtime stage: minimal\nFROM gcr.io/distroless/python3-debian12\nCOPY --from=builder /install /usr/local\nCOPY . /app\nCMD [\"/app/serve.py\"]\n```\n\n### 4. Signing container images with cosign\n\nCosign (part of Sigstore) signs container images. The signature is stored in the OCI registry alongside the image.\n\n```bash\n# Generate a signing key pair (or use keyless with OIDC)\ncosign generate-key-pair\n\n# Sign an image after pushing\ncosign sign --key cosign.key inference-service:v1.2.3\n\n# Verify a signature before pulling\ncosign verify --key cosign.pub inference-service:v1.2.3\n\n# Keyless signing (in CI, uses OIDC identity — no key management)\n# GitHub Actions example:\ncosign sign \\\n  --identity-token=\"$(cat $ACTIONS_ID_TOKEN_REQUEST_TOKEN)\" \\\n  inference-service:v1.2.3\n\n# Attach SBOM as attestation\ncosign attest --predicate inference-service-v1.2.3.spdx.json \\\n  --type spdxjson \\\n  --key cosign.key \\\n  inference-service:v1.2.3\n```\n\n**OCI storage layout**: cosign stores signatures and attestations in the same OCI registry:\n```\nregistry.example.com/inference-service:v1.2.3          ← image\nregistry.example.com/inference-service:sha256-abc123.sig  ← signature\nregistry.example.com/inference-service:sha256-abc123.att  ← attestation (SBOM)\n```\n\n**Verify provenance (commit → image)**:\n```bash\n# Inspect attestation to see which commit built this image\ncosign verify-attestation --key cosign.pub \\\n  --type slsaprovenance inference-service:v1.2.3 | \\\n  jq '.payload | @base64d | fromjson | .predicate.materials'\n# Shows: {uri: \"git+https://github.com/org/repo\", digest: {sha1: \"abc123...\"}}\n```\n\n### 5. Admission control enforcement with Kyverno\n\nKyverno enforces image policies at admission time — pods with unsigned or unverified images are rejected before they schedule.\n\n```yaml\napiVersion: kyverno.io/v1\nkind: ClusterPolicy\nmetadata:\n  name: require-signed-images\nspec:\n  validationFailureAction: Enforce\n  background: false\n  rules:\n  - name: verify-image-signature\n    match:\n      any:\n      - resources:\n          kinds: [\"Pod\"]\n          namespaces: [\"inference\", \"training\"]\n    verifyImages:\n    - imageReferences:\n      - \"registry.example.com/inference-service:*\"\n      - \"registry.example.com/training-job:*\"\n      attestors:\n      - count: 1\n        entries:\n        - keys:\n            publicKeys: |-\n              -----BEGIN PUBLIC KEY-----\n              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...\n              -----END PUBLIC KEY-----\n```\n\n**Test the policy**:\n```bash\n# Should be allowed (signed image)\nkubectl run signed-test --image=registry.example.com/inference-service:v1.2.3 \\\n  --dry-run=server\n\n# Should be rejected (unsigned image)\nkubectl run unsigned-test --image=ubuntu:22.04 --dry-run=server\n# Error: admission webhook denied: image signature verification failed\n```\n\n### 6. Dependency pinning and automated updates\n\n**Pin dependencies exactly** in lock files:\n```\n# Python: requirements.txt with hashes\ntorch==2.2.0 \\\n  --hash=sha256:abc123... \\\n  --hash=sha256:def456...  # multiple hashes for different platform wheels\n\n# Node: package-lock.json with integrity field (auto-generated by npm)\n# Go: go.sum file with module hashes (auto-generated by go mod)\n```\n\n**Automated updates with review** (Dependabot / Renovate):\n```yaml\n# .github/dependabot.yml\nversion: 2\nupdates:\n- package-ecosystem: \"pip\"\n  directory: \"/\"\n  schedule:\n    interval: \"weekly\"\n  groups:\n    security-updates:\n      applies-to: security-updates\n      update-types: [\"patch\"]\n  # Auto-merge patch security updates after CI passes\n  # Major/minor updates require human review\n```\n\n**The tradeoff**: pinned dependencies prevent surprise breakage but create stale dependencies that accumulate CVEs. Automated update bots with CI enforcement are the right balance.\n\n### 7. Build provenance with SLSA\n\nSLSA (Supply-chain Levels for Software Artifacts) provenance is a signed statement: \"this artifact was built from commit X, by pipeline Y, on date Z.\"\n\n```bash\n# GitHub Actions: use SLSA GitHub Generator for SLSA Level 3 provenance\n# .github/workflows/release.yml\njobs:\n  build:\n    steps:\n    - uses: slsa-framework/slsa-github-generator/.github/workflows/container_workflow.yml@v1\n      with:\n        image: registry.example.com/inference-service\n\n# This generates a signed provenance attestation and uploads it to the registry\n# Verify provenance:\nslsa-verifier verify-image registry.example.com/inference-service:v1.2.3 \\\n  --source-uri github.com/org/inference-service \\\n  --builder-id https://github.com/slsa-framework/slsa-github-generator/.github/workflows/container_workflow.yml@refs/tags/v1\n```\n\n## Operational Relevance\n\n- **CVE response time is measured in hours, not weeks.** Services with outdated, unscanned images have unknown CVE exposure. An SBOM-based scanning workflow gives a 1-hour answer to \"what is affected.\"\n- **Supply chain controls belong in CI, not just staging.** An admission controller that enforces image signing is only valuable if the CI pipeline that produces signed images is reliable. If CI is bypassed (a manual `docker push`), the signing chain is broken.\n- **The `latest` tag is an operational hazard.** Not only does it drift (different versions in different environments), but it makes rollback impossible (you cannot identify what version is running). Tag every image with the git commit SHA and a semantic version.\n\n## Debugging / Failure Scenarios\n\n### Scenario: Kyverno blocks a deployment after signing CI step fails\n\n1. Check the pod admission error: `kubectl describe pod <name>` → Event shows `admission webhook denied`.\n2. Check if the image is signed: `cosign verify --key cosign.pub <image>`. If this fails, CI did not run the signing step.\n3. Identify why signing failed in CI: check the signing step in the CI pipeline logs for the git ref that produced the image.\n4. Short-term: if the pod must deploy urgently and the image is known-safe, add a Kyverno exception (PolicyException) for the specific workload with a time-bound audit trail.\n5. Root cause: CI pipeline skipped the signing step — usually because the step runs only on protected branches and someone deployed from a feature branch.\n\n## Observability\n\n- **CVE severity distribution by service**: track Critical/High CVEs per service over time. An increasing trend indicates the dependency update process is not working.\n- **Image age in production**: how old (in days) is the oldest image version running in each namespace. Old images accumulate CVEs.\n- **Admission denial rate**: Kyverno/OPA denials per namespace per day. A non-zero rate indicates unsigned or unverified images are being attempted.\n- **SBOM coverage**: fraction of running images that have an attached SBOM attestation. Target: 100% for production namespaces.\n\n## References\n- Sigstore documentation (docs.sigstore.dev).\n- SLSA framework specification (slsa.dev/spec).\n- Syft and Grype documentation (github.com/anchore/syft, github.com/anchore/grype).\n- NIST SP 800-218: Secure Software Development Framework.\n- Kyverno documentation (kyverno.io/docs).\n- CVE-2024-3094 analysis: openwall.com/lists/oss-security/2024/03/29/4.\n\n## Labs\n- [stride-threat-model-lab.md](labs/stride-threat-model-lab.md)\n- [rbac-scope-lab.md](labs/rbac-scope-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "slsa-trust-hierarchy",
+      "title": "SLSA trust hierarchy",
+      "level": 3
+    },
+    {
+      "id": "artifact-verification-pipeline",
+      "title": "Artifact verification pipeline",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-solarwinds-and-xz-attack-archetypes",
+      "title": "1. SolarWinds and XZ attack archetypes",
+      "level": 3
+    },
+    {
+      "id": "2-sbom-generation-with-syft",
+      "title": "2. SBOM generation with Syft",
+      "level": 3
+    },
+    {
+      "id": "3-container-image-hygiene",
+      "title": "3. Container image hygiene",
+      "level": 3
+    },
+    {
+      "id": "4-signing-container-images-with-cosign",
+      "title": "4. Signing container images with cosign",
+      "level": 3
+    },
+    {
+      "id": "5-admission-control-enforcement-with-kyverno",
+      "title": "5. Admission control enforcement with Kyverno",
+      "level": 3
+    },
+    {
+      "id": "6-dependency-pinning-and-automated-updates",
+      "title": "6. Dependency pinning and automated updates",
+      "level": 3
+    },
+    {
+      "id": "7-build-provenance-with-slsa",
+      "title": "7. Build provenance with SLSA",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-kyverno-blocks-a-deployment-after-signing-ci-step-fails",
+      "title": "Scenario: Kyverno blocks a deployment after signing CI step fails",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

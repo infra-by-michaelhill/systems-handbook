@@ -1,0 +1,51 @@
+{
+  "id": "debugging-oom-and-memory",
+  "topic": "debugging",
+  "pageId": "debugging/oom-and-memory",
+  "pagePath": "debugging/oom-and-memory.md",
+  "title": "Oom and Memory",
+  "estimatedDuration": "14m",
+  "script": "A Kubernetes pod keeps getting killed with exit code 137. The team increases the memory limit from 2 GB to 4 GB. The pod runs longer but eventually gets killed again. They increase to 8 GB. Same result, just takes more time. They are treating a symptom — the OOM kill — without understanding the cause. The process has a memory leak. It will consume whatever limit you give it and eventually die. Doubling the limit only doubles the time to failure. The right response was not to increase the limit. It was to capture a heap profile while the process was still alive and identify the allocation site that was growing monotonically.\n\nMemory incidents get easier the moment you stop calling every growth curve a leak. The right mental model is to establish accounting boundaries first and cause second. The first split is between global OOM and cgroup OOM. A global OOM means the entire node ran out of memory and the kernel chose a victim from all processes using the oom_score_adj mechanism. A cgroup OOM means a container or control group exceeded its own memory limit — memory.max in cgroup v2 — and the kernel killed a process within that group. These are different incidents with different implications. A global OOM suggests node-level memory pressure that may affect multiple workloads. A cgroup OOM means one workload exceeded its budget, and the fix is either adjusting the budget or fixing the workload.\n\nThe victim selection matters because the process that died is not always the process that caused the problem. The oom_score_adj ranges from -1000, which strongly protects a process from being killed, to +1000, which makes it the first candidate for killing. On Kubernetes nodes, system-critical processes often have negative scores while application pods have higher scores. So the OOM killer may choose a relatively innocent process because the actual memory consumer has a protected score. Before concluding that the killed process had a leak, check whether it was selected by policy rather than by being the largest consumer.\n\nThe memory accounting tools each tell a different story, and using the wrong one leads to misdiagnosis. RSS — resident set size — counts all resident pages including shared pages counted at full size in every process that maps them. This means RSS overstates unique memory ownership for processes that share libraries or mapped files. PSS — proportional set size — apportions shared pages across all processes that map them, giving the fairest view of each process's actual memory contribution. USS — unique set size — counts only private resident pages that would disappear if the process exited. In most memory investigations, PSS is the right metric for understanding how much memory a process is actually responsible for. Use smaps_rollup and pmap -x to get accurate PSS and USS numbers rather than relying on top's RSS column.\n\nThe next split is between leak and plateau. Sample the suspect process's memory over time with /proc/<pid>/status — specifically VmRSS and VmSize. If memory grows monotonically without bound, you have a leak candidate. If it steps up and then stabilizes at a new plateau, you likely have cache growth, a workload shape change, or a one-time allocation that is not a leak. This distinction matters because the remediation is completely different. A leak requires a code fix. A plateau may require a limit adjustment, a cache cap, or simply recognition that the workload's steady-state memory needs changed.\n\nWhen you suspect a leak, the next step is runtime-specific heap profiling. For Go, use go tool pprof against the /debug/pprof/heap endpoint. For the JVM, use jmap -heap or jcmd GC.heap_info. For C/C++ with glibc, inspect malloc_info() output or use tools like valgrind or address sanitizer in a development environment. If a specific allocation site dominates and grows monotonically across samples, the leak is confirmed. The heap profile is the definitive evidence — without it, you are guessing about whether the growth is intentional cache behavior or an actual allocation that is never freed.\n\nIntentional cache growth is one of the most common false-leak diagnoses. Check cgroup memory.stat to see the breakdown between anon — heap and stack allocations — and file — page cache from buffered I/O. If file-backed memory dominates, the pressure is coming from I/O cache behavior, not from an application heap leak. Heavy buffered I/O workloads will naturally fill available memory with page cache, and the kernel will reclaim it under pressure. This is expected behavior, but when cgroup limits are tight, it means the page cache competes with the application heap for the same budget, and the application may get OOM-killed even though it has no leak.\n\nAnonymous mappings and mmap behavior create another class of false-leak signal. Check /proc/<pid>/maps and smaps for large anonymous mappings. These may represent allocator arenas, JIT compilation heaps, or memory-mapped regions that are not traditional heap allocations. Fragmentation can also inflate RSS above the live data size — the allocator retains freed memory for reuse rather than returning it to the OS, making the process appear to hold more memory than it is actively using.\n\nKernel slab growth is the final category, and it is the one most likely to require escalation. Check slabtop and /proc/slabinfo for unusual growth in specific slab caches — dcache, inode, skbuff, and similar. If slab objects grow abnormally, the cause is usually a kernel or driver behavior triggered by the workload — heavy file system operations, many short-lived network connections, or other patterns that create kernel objects faster than they are reclaimed. Slab pressure is a node-level concern, not an application-level one.\n\nThe mitigation decision follows directly from the accounting evidence. If the cgroup limit is too low for the workload's legitimate steady-state memory needs, raise the limit — but only after confirming that the live set actually justifies the increase. If you have confirmed a leak through heap profiling, roll back or restart the leaking build while preserving diagnostic evidence, and fix the allocation path in the code. If page cache pressure is the issue, tune cache and writeback behavior or use O_DIRECT where appropriate. If kernel slab is growing abnormally, reduce the triggering workload pattern and escalate for kernel or driver remediation.\n\nThe staff-level lesson is that memory debugging is really about proving who owns the bytes and which limit boundary killed the process. Every OOM incident has three facts to establish: what killed the process — global OOM, cgroup limit, or application crash? Who consumed the memory — which process, which allocation site, which memory category? And is the growth a bug or a feature — leak versus cache versus workload shape change? Without those three answers, every mitigation is a guess. The team from the opening skipped all three questions and went straight to increase the limit, which is why they solved nothing. A 5-minute heap profile would have shown the leak, pointed to the offending code, and prevented weeks of limit escalation.",
+  "sections": [
+    {
+      "title": "Every Growth Curve Is Not A Leak",
+      "text": "Memory incidents require accounting first and cause second. Global OOM, cgroup OOM, leaks, plateaus, cache growth, and fragmentation are different problem classes with different fixes.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Killed Process May Not Be The Cause",
+      "text": "oom_score_adj from -1000 to +1000 determines victim selection. The OOM killer may choose an innocent process because the actual consumer has a protected score.",
+      "startPercent": 10
+    },
+    {
+      "title": "RSS Lies About Ownership",
+      "text": "RSS overcounts shared pages. PSS gives fair-share accounting. USS shows private resident memory. Use smaps_rollup and pmap -x for accurate numbers instead of top's RSS column.",
+      "startPercent": 20
+    },
+    {
+      "title": "Separate Leak From Plateau",
+      "text": "Sample VmRSS over time. Monotonic unbounded growth is a leak candidate. Step-up then stable plateau is cache, workload change, or one-time allocation. The remediation is completely different.",
+      "startPercent": 32
+    },
+    {
+      "title": "Heap Profiles Confirm Leaks",
+      "text": "Go pprof, JVM jmap, or glibc malloc_info identify the growing allocation site. Without a heap profile, the difference between an intentional cache and a real leak is invisible.",
+      "startPercent": 44
+    },
+    {
+      "title": "Page Cache Competes With The Heap",
+      "text": "memory.stat shows anon versus file breakdown. Heavy buffered I/O fills page cache naturally, and under tight cgroup limits, cache pressure can OOM-kill the application even without a leak.",
+      "startPercent": 56
+    },
+    {
+      "title": "Fragmentation And Slab Are Not Application Leaks",
+      "text": "Allocator fragmentation inflates RSS above live data. Kernel slab growth from workload patterns is a node-level concern. Both produce OOM symptoms without application heap bugs.",
+      "startPercent": 70
+    },
+    {
+      "title": "Prove Who Owns The Bytes",
+      "text": "Three facts close every OOM investigation: what killed the process, which allocation site consumed memory, and whether the growth is a bug or a feature. Without all three, every mitigation is a guess.",
+      "startPercent": 84
+    }
+  ]
+}

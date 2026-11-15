@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-aws-core",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/aws-core",
+  "pagePath": "cloud-infrastructure/aws-core.md",
+  "title": "AWS Core",
+  "estimatedDuration": "8m",
+  "script": "This lesson covers the AWS primitives that drive most real incidents: identity, network reachability, compute shape, and managed control planes. The fastest operators debug in that order.\n\nStart with identity. If the workload is not allowed to do the action, nothing else matters. Instance profiles, IRSA, OIDC trust, and `iam:PassRole` mistakes explain a large fraction of failed deploys and broken service integrations. Temporary credentials should be the default, and static keys should be treated as a design smell.\n\nThen move to the network path. Can packets reach the destination and return? Private subnet with NAT is different from private subnet with VPC endpoints. Security groups are usually the first policy surface to inspect because they are stateful and attached to workload interfaces. NACLs matter, but they are rarely the fastest first move unless subnet-level policy is already known to be in play.\n\nThen look at compute shape and placement. For AI workloads, raw GPU count is rarely the whole answer. Placement groups, EFA support, region capacity, and interruption handling often matter more than the accelerator label on the instance. The same rule applies in EKS. EKS manages the control plane. You still own nodes, CNI scaling, policy, observability, and cost discipline.\n\nA good AWS operator reasons in planes. Identity plane. Network plane. Compute plane. Service control plane. That keeps debugging structured instead of reactive.",
+  "sections": [
+    {
+      "title": "Debugging Order",
+      "text": "Most AWS failures become simpler when you separate identity, network, compute, and managed control-plane issues instead of mixing them together.",
+      "startPercent": 0
+    },
+    {
+      "title": "Identity And Reachability",
+      "text": "Instance profiles, IRSA, IMDSv2, route tables, VPC endpoints, and security groups usually explain more incidents than the underlying service itself.",
+      "startPercent": 36
+    },
+    {
+      "title": "Compute And EKS Reality",
+      "text": "For EC2 and EKS, instance shape, placement, and node management often dominate success more than the fact that the control plane is managed.",
+      "startPercent": 71
+    }
+  ]
+}

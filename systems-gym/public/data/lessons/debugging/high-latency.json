@@ -1,0 +1,26 @@
+{
+  "id": "debugging-high-latency",
+  "topic": "debugging",
+  "pageId": "debugging/high-latency",
+  "pagePath": "debugging/high-latency.md",
+  "title": "High Latency",
+  "estimatedDuration": "7m",
+  "script": "Tail latency incidents are won by decomposition. Before you chase causes, confirm that the signal is real. Quantiles can lie when volume is tiny, buckets are missing, or telemetry is broken. Once the signal is trustworthy, narrow the blast radius by route, instance, region, or tenant.\n\nThe next split is local versus downstream. Traces are valuable because they show whether time is spent inside the service or waiting on a child dependency. Local self-time points you toward CPU, memory pressure, lock contention, queues, or runtime pauses. Child-span dominance points you toward databases, network paths, or shared infrastructure.\n\nQueueing is the hidden amplifier in many latency incidents. Thread pools, connection pools, accept backlogs, and retry storms can create high p99 even when average CPU looks fine. That is why latency debugging combines RED signals with USE-style host checks. You need both demand shape and bottleneck shape.\n\nThe response pattern is simple. Verify the metric, scope the impact, decompose the latency, and only then choose mitigation. Scale or shed load for local saturation, fail over or degrade features for dependency slowdowns, and fix queueing policies when the tail is self-inflicted. The deeper lesson is that p99 is usually an interaction between service behavior and waiting behavior, not just a slow function.",
+  "sections": [
+    {
+      "title": "Verify And Scope",
+      "text": "Confirm the latency signal is trustworthy, then narrow it by route, region, instance, or tenant before digging into causes.",
+      "startPercent": 0
+    },
+    {
+      "title": "Local Versus Downstream",
+      "text": "Use traces and host signals to separate self-time from dependency wait time, because those branches lead to very different fixes.",
+      "startPercent": 36
+    },
+    {
+      "title": "Queueing Drives The Tail",
+      "text": "Connection pools, worker queues, and retries often turn small slowdowns into p99 incidents even when average utilization looks acceptable.",
+      "startPercent": 72
+    }
+  ]
+}

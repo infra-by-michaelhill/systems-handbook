@@ -1,0 +1,127 @@
+{
+  "id": "software-engineering/failure-aware-python",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/failure-aware-python",
+  "pagePath": "software-engineering/failure-aware-python.md",
+  "title": "Failure-Aware Python",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md",
+    "software-engineering/cli-scripting.md"
+  ],
+  "keyQuestions": [
+    "What implementation habits make a Python tool survivable under partial failure?",
+    "When should an action be made idempotent before retries are added?",
+    "How do retries, deadlines, and budgets fit together?",
+    "Why do staged workflows need explicit state transitions?",
+    "How should long-running tools checkpoint progress?",
+    "What cleanup must happen on exceptions and cancellations?",
+    "Why are structured logs more useful than ad hoc prints in failure handling?",
+    "How do file and network boundaries stay safe under interruption?"
+  ],
+  "rawMarkdown": "# Failure-Aware Python\n\n## Key Questions\n1. What implementation habits make a Python tool survivable under partial failure?\n2. When should an action be made idempotent before retries are added?\n3. How do retries, deadlines, and budgets fit together?\n4. Why do staged workflows need explicit state transitions?\n5. How should long-running tools checkpoint progress?\n6. What cleanup must happen on exceptions and cancellations?\n7. Why are structured logs more useful than ad hoc prints in failure handling?\n8. How do file and network boundaries stay safe under interruption?\n\n## Mental Model\nFailure-aware Python is ordinary Python with explicit recovery boundaries.\n\nThe questions are:\n\n- what work may be retried?\n- what state must survive a crash?\n- what side effects must be atomic or idempotent?\n- what cleanup is mandatory if the process stops midway?\n\n## Control Flow / Architecture\n### Failure-aware workflow\n1. Validate inputs early.\n2. Separate planning from side effects.\n3. Execute one explicit stage at a time.\n4. Record progress at stable boundaries.\n5. Make retries bounded and intentional.\n6. Clean up or resume predictably after failure.\n\n### Implementation pillars\n- idempotent actions\n- bounded retries with deadlines\n- structured logs\n- checkpointed progress\n- atomic writes where possible\n- explicit state transitions\n\n## Internal Mechanics\n### Idempotence first\nRetries are safe only when the underlying action is idempotent or the side effect is protected with a unique key, staged write, or existence check.\n\n### Retry budgets\nRetries need:\n\n- a maximum attempt count\n- a deadline or overall budget\n- backoff\n- clear classification of retryable versus terminal errors\n\nRetries without budgets are just loops that hide failure.\n\n### State machines and phases\nLong-running tooling gets clearer when phases are explicit:\n\n- discover\n- plan\n- apply\n- verify\n- finalize\n\nThis also makes checkpointing and resumption much easier to reason about.\n\n### Checkpointing and atomicity\nCheckpoint progress after durable boundaries, not after every tiny step.\n\nUseful patterns:\n\n- write temp file then rename\n- persist last successful item or batch\n- keep structured result records for resumable work\n\n### Cleanup\nCleanup should be boring and reliable:\n\n- close files and subprocess handles\n- release temp resources\n- record partial failure before exiting\n\nContext managers and `try/finally` exist for this reason.\n\n## Operational Relevance\n- Infrastructure code rarely fails all at once. It fails halfway through.\n- Idempotence, cleanup, and staged state are what make reruns safe after interruption.\n- Structured failure handling is the difference between \"rerun it and hope\" and repeatable operational tooling.\n\n## Debugging / Failure Scenarios\n### Scenario: rerunning the tool makes things worse\nCheck whether the action is truly idempotent or whether retry logic was added before state boundaries were made safe.\n\n### Scenario: partial output exists after failure\nCheck whether writes are atomic and whether checkpoint files represent completed work or merely attempted work.\n\n### Scenario: retries hide the real bug\nCheck whether terminal errors are being retried blindly and whether timeout budgets are too large to surface the problem promptly.\n\n## Observability\nUseful signals for failure-aware tooling:\n\n- attempt count\n- retryable versus terminal failure count\n- stage-transition log entries\n- checkpoint count and checkpoint age\n- time spent in each phase\n\n## References\n- Python documentation: `logging`, `contextlib`, `tempfile`, `pathlib`\n- SRE literature on retries, idempotence, and rollback safety\n\n## Labs\n- [CLI Regression Drill](./labs/cli-regression-drill.md)\n- [Subprocess Supervisor](./labs/subprocess-supervisor-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "failure-aware-workflow",
+      "title": "Failure-aware workflow",
+      "level": 3
+    },
+    {
+      "id": "implementation-pillars",
+      "title": "Implementation pillars",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "idempotence-first",
+      "title": "Idempotence first",
+      "level": 3
+    },
+    {
+      "id": "retry-budgets",
+      "title": "Retry budgets",
+      "level": 3
+    },
+    {
+      "id": "state-machines-and-phases",
+      "title": "State machines and phases",
+      "level": 3
+    },
+    {
+      "id": "checkpointing-and-atomicity",
+      "title": "Checkpointing and atomicity",
+      "level": 3
+    },
+    {
+      "id": "cleanup",
+      "title": "Cleanup",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-rerunning-the-tool-makes-things-worse",
+      "title": "Scenario: rerunning the tool makes things worse",
+      "level": 3
+    },
+    {
+      "id": "scenario-partial-output-exists-after-failure",
+      "title": "Scenario: partial output exists after failure",
+      "level": 3
+    },
+    {
+      "id": "scenario-retries-hide-the-real-bug",
+      "title": "Scenario: retries hide the real bug",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,461 @@
+{
+  "topic": "sre",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "sre-scenario-01",
+      "topic": "sre",
+      "title": "Growing Error Rate During a Rollout",
+      "context": "A canary deployment for a revenue-critical service starts showing a rising 5xx rate and elevated p99 latency at 10 percent traffic. The rollout also coincides with a dependency that has shown mild background error noise all morning, and the canary cohort happens to be in one region with slightly different traffic shape. Leadership wants a fast continue, pause, or rollback decision, while the platform team wants to avoid teaching the canary system to rollback on every noisy blip. You need to decide whether the canary is exposing a real release regression, what automated rollback criteria should have fired already, and how the rollout system should distinguish deploy-caused failure from coincidental background instability.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/change-management.md",
+        "sre/incident-management.md",
+        "observability/slo-and-error-budgets.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "incident",
+        "rollback",
+        "canary",
+        "blast-radius"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-01-f1",
+          "question": "What is the first decision frame you apply here when the canary signal and background noise both moved at the same time?",
+          "answer": "Start by separating causal confidence from blast-radius policy. The first question is not 'are we certain the deploy caused it?' but 'has the canary crossed a predeclared risk boundary where additional exposure is no longer justified.' Then compare canary-to-baseline deltas, region and cohort effects, new error-class appearance, and dependency-only control signals to determine whether the release is the most likely amplifier. A strong canary system makes rollback a policy decision under bounded uncertainty, not a courtroom standard of proof.",
+          "answerChecklist": [
+            "separate causal certainty from rollout risk policy",
+            "compare canary deltas against baseline and dependency controls",
+            "bound user harm before chasing perfect attribution"
+          ]
+        },
+        {
+          "id": "sre-scenario-01-f2",
+          "question": "What evidence matters before deciding whether to abort immediately or hold the canary briefly for more signal?",
+          "answer": "You need evidence that helps classify the regression, not just more time. That means absolute and relative error change, whether the canary introduced new error classes, whether dependent-service metrics moved for all cohorts or only canary traffic, whether p99 shifted in the same user journeys, and whether the regression is monotonic over several windows. If the signal is isolated to the canary and grows with exposure, the deploy is the leading suspect even if the dependency is also noisy. If the dependency is failing broadly across old and new versions, rollback may not solve the incident and the canary decision should be made accordingly.",
+          "answerChecklist": [
+            "use error class, latency, and cohort comparison instead of only raw error rate",
+            "separate release-local symptoms from dependency-wide background failure",
+            "decide whether more canary time adds information or only increases user harm"
+          ],
+          "expectedSignals": [
+            "canary versus baseline error and latency comparison",
+            "new versus existing error-class distribution",
+            "trend over consecutive windows",
+            "dependency metrics split by canary and non-canary traffic"
+          ]
+        },
+        {
+          "id": "sre-scenario-01-f3",
+          "question": "How would you design the canary analysis and rollback system itself so this decision is faster and less subjective next time?",
+          "answer": "Design the system around explicit hypotheses, not generic health checks. Define a small set of guarded metrics tied to user impact, compare canary to a matched baseline cohort, require both statistical and operational significance, and incorporate dependency-aware controls so the canary is not blamed for unrelated fleet-wide noise. Then make rollback policy tiered: auto-pause on weak-but-concerning regression, auto-rollback on strong user-harm signals, and require human approval only in the ambiguous middle. The failure mode of a bad canary system is either rollback-happy instability or human-dependent indecision, so the design must say how it avoids both.",
+          "answerChecklist": [
+            "use matched baseline comparisons and user-impact metrics",
+            "include dependency-aware controls to avoid blaming broad background noise on the canary",
+            "define tiered actions such as continue, pause, and rollback with explicit thresholds",
+            "design against both false rollback churn and subjective human hesitation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-02",
+      "topic": "sre",
+      "title": "On-Call Rotation Is Being Buried by Repeating Noise",
+      "context": "A service has started paging the on-call engineer several times a night for alerts that often auto-resolve or require the same short manual action. Some alerts are noisy thresholds, some reflect chronic low-grade service instability, and some escalate to humans only because there is no automation or clear ownership boundary. Morale is declining, escalations are becoming inconsistent, and real incidents are now taking longer to recognize because responders do not trust the channel. You need to design a systematic noise-reduction program: how to measure alert quality, how to model cognitive load on the rotation, how to separate toil from true paging, and how escalation policy should change once the signal is known to be low-quality.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/on-call-design.md",
+        "observability/alerting.md",
+        "sre/incident-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "on-call",
+        "toil",
+        "alerts",
+        "noise"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-02-f1",
+          "question": "What is the right framing when pages repeatedly auto-resolve or need the same shallow manual action?",
+          "answer": "Treat it as a combined signal-quality and human-systems problem, not merely as annoying alert tuning. Repeating shallow pages mean the system is using scarce human interrupt budget for work that should be automated, demoted, or removed at the source. The correct first step is to classify the alert population: false positives, low-value true positives, toil-generating operational gaps, and real early warnings. Until that taxonomy exists, the team will keep arguing from anecdotes instead of improving the rotation as a system.",
+          "answerChecklist": [
+            "frame the problem as both alert-quality debt and human interrupt-budget misuse",
+            "classify pages into false positives, low-value truths, toil, and real early warnings",
+            "protect paging as a scarce human-control channel"
+          ]
+        },
+        {
+          "id": "sre-scenario-02-f2",
+          "question": "How do you measure alert quality and on-call cognitive load well enough to drive systematic noise reduction instead of one-off tuning?",
+          "answer": "Measure the channel the way you would measure any overloaded control surface. Track pages per shift, repeat-page clusters, percent actionable, auto-resolve rate, manual minutes per page, escalation quality, sleep interruption frequency, and time-to-recognize-real-incident. Then use those metrics to rank alert classes for removal, automation, threshold redesign, or policy demotion. Without explicit alert-quality metrics, teams optimize whatever complaint was loudest this week and never improve the overall rotation design.",
+          "answerChecklist": [
+            "measure page volume, actionability, repeat rate, and human-cost signals explicitly",
+            "treat alert quality as an observable system property",
+            "use those metrics to prioritize structural fixes instead of ad hoc tuning"
+          ],
+          "expectedSignals": [
+            "repeat page count by alert class",
+            "minutes spent per alert type",
+            "sleep-disturbing page frequency and recurrence",
+            "auto-resolve and escalation-quality rates"
+          ]
+        },
+        {
+          "id": "sre-scenario-02-f3",
+          "question": "How would you design the escalation policy and noise-reduction framework itself so the rotation stays healthy as the service grows?",
+          "answer": "Build a tiered model where pages are reserved for symptom-level user harm or time-critical intervention, while repetitive or low-confidence signals route to tickets, dashboards, or daylight review. Pair that with an error-budget style noise program: every alert class has an owner, a target actionability score, and a remediation path such as automation, threshold redesign, deduplication, or service hardening. The failure mode of a weak design is either bureaucratic dashboards no one uses or a paging channel that quietly returns to noise because no one owns the metrics. A staff-level answer should define ownership, review cadence, and what happens when an alert repeatedly fails its quality bar.",
+          "answerChecklist": [
+            "reserve paging for high-confidence user-impact or time-critical intervention",
+            "assign ownership and quality targets to alert classes",
+            "define remediation paths such as automation, dedupe, demotion, or service fixes",
+            "state the failure mode of the alert-governance design and how it is detected"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-03",
+      "topic": "sre",
+      "title": "Critical Service Launches Without Full Production Readiness",
+      "context": "A team wants to launch a new service in two weeks with one engineer and argues that a full production-readiness review is unrealistic. The service has basic dashboards and can deploy, but rollback, dependency failure behavior, and restore testing are all incomplete. Leadership is pushing for the launch date. You need to decide what the minimum acceptable bar is and which missing pieces are true blockers rather than nice-to-haves.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/production-readiness.md",
+        "sre/change-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "prr",
+        "launch",
+        "readiness",
+        "rollback"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-03-f1",
+          "question": "What is the correct way to think about a reduced-scope PRR under time pressure?",
+          "answer": "Treat it as explicit risk acceptance, not as a normal PRR that happens to be incomplete. Some controls can be deferred, but the service still needs a minimum operating spine: at least one real SLI, an alert that actually fires when the service is broken, a tested rollback path, and a clear escalation path. The team can choose to launch with known gaps, but those gaps must be named and owned.\n\nThe important discipline is honesty: do not label a partially ready system 'production ready' just because the date is politically fixed.",
+          "answerChecklist": [
+            "frame reduced PRR as explicit risk acceptance, not hidden completeness",
+            "insist on minimum operating controls before launch"
+          ]
+        },
+        {
+          "id": "sre-scenario-03-f2",
+          "question": "Which missing controls are most likely to turn a launch problem into a real operations incident?",
+          "answer": "Rollback gaps, untested dependency failure behavior, and restore or recovery unknowns are especially dangerous because they remove your escape paths once the service is under real traffic. Nice dashboards without those controls do not make the service operable. The issue is not checklist aesthetics. It is whether the on-call team will have a viable action when the first serious failure happens.\n\nA PRR should bias toward survivability under failure, not just visibility under normal operation.",
+          "answerChecklist": [
+            "prioritize rollback, dependency failure handling, and recovery tests over cosmetic completeness",
+            "judge readiness by operability under failure, not just observability under success"
+          ],
+          "expectedSignals": [
+            "tested alert behavior",
+            "rollback timing and proof",
+            "documented dependency and recovery paths"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-04",
+      "topic": "sre",
+      "title": "Capacity Is Tight but Product Wants to Delay Procurement",
+      "context": "A critical fleet is running near its planned utilization ceiling and a known launch will increase demand materially within the procurement lead time. Product wants to wait for more certainty before ordering capacity. Some engineers argue that average utilization is still below 100 percent, so the risk is acceptable. You need to decide whether this is normal efficiency or a predictable reliability failure in progress.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/capacity-planning.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "capacity",
+        "headroom",
+        "procurement",
+        "queueing"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-04-f1",
+          "question": "What is the right frame when utilization looks acceptable today but lead time exceeds the remaining headroom window?",
+          "answer": "Treat it as a predictive reliability problem, not a point-in-time efficiency question. Capacity planning is about whether the system will still have safe headroom when the new demand arrives, not whether it avoided failure this week. If lead time is longer than the time to headroom breach, waiting for certainty is operationally equivalent to deciding to run out of capacity later.\n\nThe SRE job is to turn that future constraint into a present decision before the system is forced into reactive failure management.",
+          "answerChecklist": [
+            "frame capacity as a predictive reliability discipline",
+            "compare headroom depletion window against procurement lead time"
+          ]
+        },
+        {
+          "id": "sre-scenario-04-f2",
+          "question": "Why is average utilization alone a poor argument that the fleet is safe?",
+          "answer": "Because average utilization hides queueing sensitivity, variance, fragmentation, and burst behavior. A system can look efficiently used on average while already operating with too little latency or scheduling headroom for launches and spikes. The practical question is not 'are we below 100 percent' but 'can this fleet absorb the next demand shape without breaching its service objective.'\n\nGood capacity decisions require demand model, headroom policy, and lead time, not only today's average.",
+          "answerChecklist": [
+            "average utilization hides queueing and headroom risk",
+            "safe capacity decisions require future demand and lead-time context"
+          ],
+          "expectedSignals": [
+            "current utilization versus headroom policy",
+            "demand-growth projection",
+            "provisioning or procurement lead time"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-05",
+      "topic": "sre",
+      "title": "Postmortem Draft Blames Human Error",
+      "context": "An incident review draft lists the root cause as an engineer making a production mistake during a stressful response. The service was restored, but the draft offers little beyond 'be more careful next time.' Leadership wants the postmortem closed quickly. You need to decide whether the draft is acceptable or whether the incident still lacks a usable systems-level explanation.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/postmortems.md",
+        "sre/on-call-design.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "postmortem",
+        "human-error",
+        "learning",
+        "action-items"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-05-f1",
+          "question": "Why is 'human error' usually an unacceptable final root cause?",
+          "answer": "Because it produces almost no durable engineering action. Saying the responder made a mistake describes the last visible event in the chain, but it does not explain what guardrail, tooling, confirmation step, or environment design failed to catch the mistake before it mattered. A postmortem should change the system, not merely describe a person under pressure.\n\nThe real question is what conditions made the mistake easy, dangerous, and unsurprising.",
+          "answerChecklist": [
+            "human error is usually a stopping point, not a useful root cause",
+            "reframe toward the missing system guardrails or ambiguity that enabled the mistake"
+          ]
+        },
+        {
+          "id": "sre-scenario-05-f2",
+          "question": "What makes a postmortem actually valuable after the meeting ends?",
+          "answer": "Clear action items with named owners, due dates, and success criteria that reduce recurrence risk or blast radius. A well-written document with no concrete follow-through has little value. The postmortem is only successful if it produces changes in detection, prevention, response, or blast-radius control that are actually completed.\n\nIn other words, the quality bar is not how persuasive the narrative sounds. It is whether the system becomes harder to break the same way again.",
+          "answerChecklist": [
+            "value comes from tracked, concrete action items",
+            "judge the postmortem by recurrence reduction, not writing quality alone"
+          ],
+          "expectedSignals": [
+            "timeline grounded in reliable sources",
+            "systemic contributing factors",
+            "named and measurable action items"
+          ]
+        },
+        {
+          "id": "sre-scenario-05-f3",
+          "question": "How would you design the postmortem and action-item system so the organization cannot close incidents with shallow narrative but no structural change?",
+          "answer": "Design the process so closure depends on evidence quality and remediation ownership, not document completion. Require causal timelines backed by source-of-truth evidence, a contributing-factor model that distinguishes trigger from enabling conditions, and action items mapped to detection, prevention, blast-radius reduction, or operator decision support. Then build a review loop where unresolved or low-quality actions are surfaced to engineering management the same way unresolved incidents would be. The failure mode of a bad postmortem system is theater: polished writing, zero design change, and recurring incident classes. The process should be explicitly shaped to make that failure visible and expensive.",
+          "answerChecklist": [
+            "tie postmortem closure to evidence quality and concrete remediation ownership",
+            "categorize actions by how they change the system, not just by who agreed to them",
+            "include management-visible review for unresolved or weak action items",
+            "design against postmortem theater as a known failure mode"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-06",
+      "topic": "sre",
+      "title": "Error Budget Is Nearly Exhausted but Risky Change Pressure Continues",
+      "context": "The team has consumed most of the monthly error budget, but product is still pushing for a risky release tied to a visible launch. Engineering argues that slowing down now would create roadmap risk. Reliability is not yet failing catastrophically, so the pressure is to keep shipping unless things get obviously worse. You need to decide how the error budget should actually change release behavior.",
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/change-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "error-budget",
+        "risk",
+        "release",
+        "governance"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-06-f1",
+          "question": "What is the error-budget policy supposed to do in a moment like this?",
+          "answer": "It is supposed to turn an abstract reliability-versus-velocity argument into an explicit operating policy. When most of the budget is already consumed, the burden of proof shifts: continued risky change should require a stronger justification than usual because the remaining reliability margin is small. The point of the budget is not retrospective reporting. It is present-tense decision guidance.\n\nIf the budget does not influence behavior under pressure, it is not functioning as an operational control.",
+          "answerChecklist": [
+            "use the error budget as a real release-governance signal",
+            "raise the justification bar for risky changes when budget is nearly exhausted"
+          ]
+        },
+        {
+          "id": "sre-scenario-06-f2",
+          "question": "Why is 'we have not failed catastrophically yet' a weak argument for continuing risky release velocity?",
+          "answer": "Because error budget exists precisely to create action before the service reaches obvious catastrophic failure. Waiting for a hard outage means the policy has already acted too late. The operational question is how much unreliability margin remains and whether spending more of it on optional risk is still rational.\n\nAn error budget is useful only if it causes earlier stabilization than human optimism would choose by default.",
+          "answerChecklist": [
+            "error budget should trigger action before catastrophic failure",
+            "remaining margin matters more than whether the system still feels mostly okay"
+          ],
+          "expectedSignals": [
+            "budget consumed versus remaining",
+            "current reliability trend",
+            "change risk and reversibility of the proposed release"
+          ]
+        },
+        {
+          "id": "sre-scenario-06-f3",
+          "question": "How would you design the release-governance system itself so error budgets drive behavior without degenerating into arbitrary freezes or political overrides?",
+          "answer": "Design the policy with explicit states and allowed actions. For example: green means normal shipping, yellow means only low-blast-radius and reliability-improving changes, red means freeze risky launches while allowing rollback, remediation, and hardening work. Tie those states to burn-rate windows, user-impact evidence, and exception approval paths that require named risk owners and rollback plans. The failure mode of a weak design is either performative policy no one follows or a rigid freeze that blocks the very changes needed to recover reliability. The governance system should therefore say who can override, what evidence is required, and how those exceptions are reviewed afterward.",
+          "answerChecklist": [
+            "define explicit policy states and allowed change classes for each state",
+            "make exception paths formal with named risk ownership and rollback expectations",
+            "allow remediation and reliability-improving work even when risky launches are frozen",
+            "design against both arbitrary political override and rigid unhelpful freeze behavior"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-07",
+      "topic": "sre",
+      "title": "Design the Production Readiness Review for a Revenue-Critical Service",
+      "context": "A new service is about to launch and will handle roughly 10 percent of company revenue within its first month. The product date is real, but the current readiness process is inconsistent across teams and often degenerates into checklist theater. You need to design the production readiness review itself: what the non-negotiable gates are, how the process proves operational readiness instead of paperwork completion, and what should happen when the launch date is immovable but the service still does not meet the bar.",
+      "relatedPages": [
+        "sre/production-readiness.md",
+        "sre/change-management.md",
+        "sre/incident-management.md",
+        "observability/alerting.md",
+        "service-architecture/rpc-and-api-design.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "design",
+        "prr",
+        "launch-governance",
+        "readiness"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-07-f1",
+          "question": "What are the non-negotiable gates in your PRR design, and why are those gates the ones you refuse to waive?",
+          "answer": "The non-negotiable gates should be the minimum operating spine: a meaningful SLI or user-impact signal, alerting that proves someone will know when the service is broken, tested rollback or safe disable path, dependency failure behavior, capacity assumptions with known headroom, and an on-call ownership model that actually exists. Those gates are non-negotiable because they determine whether the organization can survive the first real failure. Many other controls can be staged in over time, but if the service cannot be detected, rolled back, degraded safely, or owned in production, the launch is operationally dishonest no matter how complete the document looks.",
+          "answerChecklist": [
+            "name concrete non-negotiable gates tied to survivability under failure",
+            "prioritize detection, rollback, dependency behavior, capacity, and ownership",
+            "explain why these gates are about operating reality rather than compliance"
+          ]
+        },
+        {
+          "id": "sre-scenario-07-f2",
+          "question": "How do you keep the PRR from becoming bureaucratic theater as the number of launches grows?",
+          "answer": "Design the PRR around proof, not prose. Each required section should demand evidence such as test links, rollback timing, fired alerts, restore results, dependency contracts, and named owners rather than free-form assurances. Keep the gate set small, require risk-acceptance signoff for waived items, and review escaped incidents to see which gate failed to predict reality. The failure mode of a bad PRR process is performative completeness: teams learn how to fill out the form without actually improving launch safety. The process should therefore optimize for decision quality and evidence density, not document length.",
+          "answerChecklist": [
+            "require evidence artifacts rather than narrative alone",
+            "keep the gate set small and high-signal",
+            "use waivers with explicit risk ownership instead of silent exceptions",
+            "design against checklist theater as a known failure mode"
+          ]
+        },
+        {
+          "id": "sre-scenario-07-f3",
+          "question": "What do you do when the launch date is immovable but the PRR is not passed, and what is the failure mode of your proposed design?",
+          "answer": "Your design needs an explicit degraded-launch state. That means the launch can proceed only behind reduced traffic scope, strong rollback posture, shorter review intervals, and written executive risk acceptance tied to named missing controls. The process must distinguish 'not ready for full production' from 'cannot be launched in any form.' The failure mode of a weak design is that every immovable launch quietly bypasses the PRR until the process loses credibility. A strong design makes exception paths formal, visible, and expensive enough that teams still prefer to meet the bar.",
+          "answerChecklist": [
+            "define a degraded or limited launch state rather than binary pass fail only",
+            "require formal risk acceptance for exceptions",
+            "protect the integrity of the PRR by making bypasses explicit and reviewable",
+            "name the failure mode where immovable launches hollow out the process"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sre-scenario-08",
+      "topic": "sre",
+      "title": "Design the On-Call Rotation for a Team of Six Owning Three Services",
+      "context": "A team of six engineers owns three services with different criticality levels. One service is customer-facing and revenue-sensitive, one is internal but latency-sensitive, and one is lower-risk background infrastructure. The team wants an on-call design that is humane, sustainable, and able to escalate correctly without paging everyone for every symptom. You need to design the rotation, escalation, and service-ownership model rather than just tuning one alert.",
+      "relatedPages": [
+        "sre/on-call-design.md",
+        "sre/incident-management.md",
+        "observability/alerting.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "design",
+        "on-call",
+        "rotation",
+        "escalation"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "sre-scenario-08-f1",
+          "question": "What breaks in your design if the team grows from 6 engineers to 12, and what should change?",
+          "answer": "If the team doubles, the failure mode is often over-centralization. A single flat rotation that was barely coherent at six people becomes a diffusion-of-ownership problem at twelve, where many engineers carry pages but only a few truly understand each service. At that point the design should split into a primary shared incident rotation plus service-focused secondary ownership or embedded sub-rotations for the highest criticality systems. Growth should reduce interrupt frequency without erasing clear technical ownership.",
+          "answerChecklist": [
+            "identify over-centralization as a growth failure mode",
+            "explain how ownership and escalation should become more service-aware at 12 people",
+            "preserve clear accountability while reducing interrupt frequency"
+          ]
+        },
+        {
+          "id": "sre-scenario-08-f2",
+          "question": "What breaks if the team shrinks from 6 engineers to 4, and how would you redesign the rotation then?",
+          "answer": "At four engineers, the failure mode is human unsustainability. Too many pages land on too few people, escalation depth collapses, and the lower-criticality service starts stealing sleep from the same responders needed for the revenue path. The redesign should reduce paging scope aggressively: demote low-value alerts, merge ownership where necessary, define business-hours only support for lower-criticality systems, and make service-level expectations explicit rather than pretending all three services still deserve equal 24 by 7 response.",
+          "answerChecklist": [
+            "identify human interrupt load as the dominant shrinkage failure mode",
+            "reduce paging scope and support expectations explicitly",
+            "protect the highest criticality service first"
+          ]
+        },
+        {
+          "id": "sre-scenario-08-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "A strong answer should say this directly. The likely failure mode is either false simplicity or policy sprawl. False simplicity means one rotation hides different service criticalities until responders are overloaded and escalation is vague. Policy sprawl means every service and symptom gets its own special path until no one knows who owns a page at 3 a.m. The design should therefore state how pages are routed, how authority escalates, and what metric proves the rotation is still humane and effective rather than only staffed on paper.",
+          "answerChecklist": [
+            "name a concrete failure mode in the rotation design",
+            "connect that failure to ownership clarity or human sustainability",
+            "define the signals that would show the rotation is degrading",
+            "show how the design prevents service criticality from being flattened away"
+          ]
+        }
+      ]
+    }
+  ]
+}

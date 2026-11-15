@@ -1,0 +1,62 @@
+{
+  "id": "compute-platforms/labs/gpu-node-health-synthesis-drill",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/labs/gpu-node-health-synthesis-drill",
+  "pagePath": "compute-platforms/labs/gpu-node-health-synthesis-drill.md",
+  "title": "Incident Drill: GPU Node Health Synthesis",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "compute-platforms/gpu-node-bringup-and-health.md",
+    "hardware/gpu-reliability-and-failure-modes.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: GPU Node Health Synthesis\n\n**Type**: Incident Drill\n**Section**: compute-platforms/gpu-node-bringup-and-health.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA subset of training jobs slows down only on one GPU node cohort. Application code, model config, and data pipeline are unchanged. The real answer requires combining scheduler outcomes, GPU reliability signals, and node bring-up context.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/compute-platforms/gpu-node-health\ncd ~/labs/compute-platforms/gpu-node-health\ncat > evidence.txt <<'EOF'\naffected cohort: 12 newly imaged nodes\nMFU on affected nodes: 36% vs 49% baseline\nno fatal XIDs\nNVLink replay counters elevated on 4 of 12 nodes\none node shows PCIe NIC link width x8 instead of x16\nall nodes passed simple nvidia-smi presence check\nnew image cohort skipped nccl-tests admission step due to rollout pressure\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Explain why application-level debugging is low priority\nUse the evidence to justify a platform-first branch.\n\n### Exercise 2: Identify the admission failure\nState which validation steps should have blocked these nodes from entering production.\n\n### Exercise 3: Choose the first corrective action\nPick one:\n- retune the model\n- drain the cohort and restore admission validation before re-entry\n- only raise job retries\n- ignore replay errors until a hard failure appears\n\n## Validation\n- you should conclude the issue is a node-health and bring-up quality failure, not a model regression\n- the skipped admission validation should be identified as a key operational miss\n\n## Discussion\nThis is a synthesis drill because no single signal is decisive alone. The answer emerges only when lifecycle, topology, and GPU health evidence are read together.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-explain-why-application-level-debugging-is-low-priority",
+      "title": "Exercise 1: Explain why application-level debugging is low priority",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-admission-failure",
+      "title": "Exercise 2: Identify the admission failure",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-corrective-action",
+      "title": "Exercise 3: Choose the first corrective action",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "observability-continuous-profiling",
+  "topic": "observability",
+  "pageId": "observability/continuous-profiling",
+  "pagePath": "observability/continuous-profiling.md",
+  "title": "Continuous Profiling",
+  "estimatedDuration": "7m",
+  "script": "Continuous profiling is time-series observability for code paths. Metrics tell you that latency got worse. Profiles tell you what the process was doing during that time.\n\nThe main split is on CPU versus off CPU. On-CPU profiles show where scheduled time is spent. Off-CPU profiles show where code is waiting on locks, I O, or scheduler delay. That distinction matters because a service with high p99 and low CPU utilization may need off-CPU evidence first, not another on-CPU flame graph.\n\nSampling is what makes profiling practical in production. It trades exact tracing for statistical visibility, which is usually the right trade. But the quality of the result still depends on symbols, unwinding, and the runtime involved. Missing frame pointers, stripped binaries, and weak unwinding support make profiles look broken even when collection is functioning.\n\nOperationally, continuous profiling is valuable because it gives you retrospective evidence during incidents and regressions. It turns \"what changed at 14:03\" from guesswork into a query.",
+  "sections": [
+    {
+      "title": "Profiles Show What Metrics Cannot",
+      "text": "Continuous profiling adds execution-path evidence that explains how a process spent its time during a period of degraded behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "On Cpu And Off Cpu Are Different Tools",
+      "text": "High latency with low CPU often means waiting, not computation, so off-CPU evidence is frequently the more useful first profile.",
+      "startPercent": 36
+    },
+    {
+      "title": "Always On Matters",
+      "text": "The big operational advantage is retrospective diagnosis, because the useful profile is often needed after the incident window has already passed.",
+      "startPercent": 72
+    }
+  ]
+}

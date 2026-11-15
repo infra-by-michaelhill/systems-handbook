@@ -1,0 +1,26 @@
+{
+  "id": "networking-rdma-and-hpc-fabric",
+  "topic": "networking",
+  "pageId": "networking/rdma-and-hpc-fabric",
+  "pagePath": "networking/rdma-and-hpc-fabric.md",
+  "title": "Rdma and Hpc Fabric",
+  "estimatedDuration": "7m",
+  "script": "RDMA fabrics are optimized to move data with minimal CPU and kernel involvement, but that performance only holds when the transport, placement, and congestion behavior stay inside their intended regime.\n\nThe useful mental model is that RDMA is an end-to-end contract spanning application verbs, NIC or HCA behavior, queue pairs, memory registration, and the fabric itself. A problem anywhere in that chain can look like stuck collectives, slow training, or silent throughput collapse instead of obvious packet loss.\n\nHPC and AI workloads amplify this because they are tightly synchronized. One unstable path, one bad HCA, or one congestion hot spot can waste many otherwise healthy nodes. That is why RDMA operations need stronger topology and counter awareness than ordinary Ethernet service traffic usually does.\n\nOperationally, the fabric is part of the compute platform. You do not debug it as \"just networking\" because the failure signature often appears in application progress before it appears in a simple interface status view.",
+  "sections": [
+    {
+      "title": "Rdma Is An End To End Contract",
+      "text": "Performance depends on application, memory registration, queue pairs, NIC behavior, and fabric health all remaining aligned.",
+      "startPercent": 0
+    },
+    {
+      "title": "Synchronized Workloads Amplify Small Faults",
+      "text": "A single unstable node or path can degrade many peers at once because tightly coupled workloads wait on the slowest participant.",
+      "startPercent": 36
+    },
+    {
+      "title": "Treat Fabric As Part Of The Compute System",
+      "text": "RDMA incidents should be reasoned about as compute-platform failures with network roots, not as ordinary packet-loss events alone.",
+      "startPercent": 72
+    }
+  ]
+}

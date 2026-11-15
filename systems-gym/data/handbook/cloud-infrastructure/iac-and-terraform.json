@@ -1,0 +1,168 @@
+{
+  "id": "cloud-infrastructure/iac-and-terraform",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/iac-and-terraform",
+  "pagePath": "cloud-infrastructure/iac-and-terraform.md",
+  "title": "iac-and-terraform",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "cloud-infrastructure/foundations.md"
+  ],
+  "keyQuestions": [
+    "`terraform plan` shows a resource will be destroyed and recreated. What are the most common causes, and how do you prove which one applies before you merge?",
+    "Two engineers run `terraform apply` at the same time. What happens with and without state locking?",
+    "A resource was created manually in the console. How do you bring it under Terraform management without replacing it?",
+    "`terraform apply` times out halfway through. Which resources are real, which are only in state, and how do you resume safely?",
+    "When are workspaces useful, and when do they hide environment differences that should be explicit in code?",
+    "When should you use `depends_on`, and when does it merely mask a poor resource model?",
+    "Why is state the most dangerous file in the Terraform estate?",
+    "How do module versioning and input boundaries prevent platform teams from turning Terraform into an unreviewable monolith?",
+    "What testing layers actually catch production-breaking Terraform changes before apply?",
+    "When is `-target` the right operational escape hatch, and when is it a trap?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. `terraform plan` shows a resource will be destroyed and recreated. What are the most common causes, and how do you prove which one applies before you merge?\n2. Two engineers run `terraform apply` at the same time. What happens with and without state locking?\n3. A resource was created manually in the console. How do you bring it under Terraform management without replacing it?\n4. `terraform apply` times out halfway through. Which resources are real, which are only in state, and how do you resume safely?\n5. When are workspaces useful, and when do they hide environment differences that should be explicit in code?\n6. When should you use `depends_on`, and when does it merely mask a poor resource model?\n7. Why is state the most dangerous file in the Terraform estate?\n8. How do module versioning and input boundaries prevent platform teams from turning Terraform into an unreviewable monolith?\n9. What testing layers actually catch production-breaking Terraform changes before apply?\n10. When is `-target` the right operational escape hatch, and when is it a trap?\n\n## Mental Model\nTerraform manages a graph of desired infrastructure and a state snapshot that maps that graph to real provider objects.\n\nThree implications follow:\n\n- Configuration is not enough without valid state.\n- State is not enough without reviewed configuration.\n- Safe Terraform operations depend on serialized applies, explicit review of diffs, and controlled refactors of resource addresses.\n\nTreat Terraform as infrastructure change control, not just a templating engine.\n\n## Control Flow / Architecture\n### Standard delivery loop\n1. Engineer updates HCL.\n2. `terraform init` installs providers and configures backend.\n3. `terraform plan` compares configuration, state, and provider-read reality.\n4. Human or CI reviews the diff.\n5. `terraform apply` executes graph changes and writes updated state.\n\n### Recommended production pipeline\n- Pull request:\n  - `fmt`, `validate`, lint, static analysis, and plan.\n- Merge:\n  - gated apply from CI or an approved control plane.\n- Backend:\n  - remote state with locking and versioning.\n- Governance:\n  - policy checks and module version pinning.\n\n### Execution-time calibration\nConcrete timing and size anchors help separate normal Terraform behavior from provider trouble:\n\n- a `terraform plan` over a stack with on the order of `~100` resources often finishes in tens of seconds, not milliseconds\n- an apply touching on the order of `~500` resources often takes `5-15 minutes`, depending on provider APIs and replacement count\n- small-to-medium state files often land around `~1 KB` per managed resource before outputs, provider metadata, and large attribute payloads add overhead\n\nThese are heuristics, not guarantees. They are useful because a plan that suddenly jumps from tens of seconds to many minutes usually means API slowness, excessive drift, or a much larger graph than the team thinks it owns.\n\n### Import and refactor flow\n1. Write the configuration that matches the existing object.\n2. Import the object into the correct resource address.\n3. Run plan until the diff is either empty or clearly intentional.\n4. If resource addresses changed, use `terraform state mv` or `moved` blocks to preserve identity.\n\n## Internal Mechanics\n### Core HCL building blocks\n- Resources:\n  - Objects Terraform creates or manages.\n- Data sources:\n  - Read existing provider objects without managing them.\n- Variables:\n  - Interface to a module.\n- Outputs:\n  - Export values to other stacks or consumers.\n- Locals:\n  - Normalize or derive values inside the module.\n- Providers:\n  - Plugins that translate Terraform graph operations to cloud APIs.\n\n### What state contains\nState records:\n\n- Resource addresses.\n- Provider-specific IDs.\n- Dependency relationships and selected attributes.\n- Output values.\n\nWhy it is dangerous:\n\n- Losing or corrupting state breaks Terraform's mapping between code and real infrastructure.\n- Editing state manually can create drift or accidental replacement that no code review will reveal.\n\n### Remote backends and locking\nProduction Terraform should use remote state and serialized writes.\n\nCurrent and common patterns:\n\n- HCP Terraform / Terraform Cloud:\n  - integrated remote execution and locking.\n- S3 backend:\n  - remote object storage for state, with locking support handled explicitly by backend configuration and workflow.\n- Legacy estates:\n  - often still use S3 for state plus DynamoDB-based locking; this pattern remains common even as backend capabilities evolve.\n\nThe operational rule is stable even if the implementation changes: object storage without locking is unsafe for shared use.\n\nPractical guidance:\n\n- set a non-zero lock wait such as `-lock-timeout=5m` for shared environments\n- treat repeated lock contention as a delivery-system problem, not as a reason to disable locking\n\n### Drift and refresh\nDrift means real infrastructure no longer matches what Terraform believes or what configuration declares.\n\nTypical sources:\n\n- Manual console edits.\n- External controllers modifying tags or attributes.\n- Provider/API defaults changing over time.\n\nUseful commands:\n\n```bash\nterraform plan\nterraform apply -refresh-only\nterraform state list\nterraform state show aws_instance.example\n```\n\n`apply -refresh-only` is safer than treating state repair as an undocumented side effect.\n\n### Module design\nGood modules are:\n\n- Scoped:\n  - one concern, one bounded lifecycle.\n- Opinionated:\n  - safe defaults, not every provider knob exposed.\n- Versioned:\n  - consumers pin releases.\n- Observable:\n  - outputs and tags make downstream operations easier.\n\nBad modules usually fail by becoming mini-platforms with dozens of variables and unclear ownership.\n\n### Workspaces vs separate directories\nWorkspaces are useful when:\n\n- The configuration is materially identical across environments.\n- Only a small parameter set changes.\n\nSeparate directories or stacks are better when:\n\n- Environment topology differs.\n- Compliance or blast radius boundaries differ.\n- You need distinct review and release cadence.\n\nWorkspace isolation is state isolation, not full environment isolation.\n\n### Dependency graph and lifecycle control\nTerraform infers most ordering from references. Use explicit `depends_on` only when the real dependency is not encoded in attribute references.\n\nCommon advanced controls:\n\n- `create_before_destroy`:\n  - reduce downtime for replace operations.\n- `ignore_changes`:\n  - accept controlled external mutation, but use sparingly.\n- `prevent_destroy`:\n  - protect critical stateful resources from accidental deletion.\n- `moved` blocks:\n  - preserve resource identity during refactors.\n\n### Testing Terraform\nUse multiple layers:\n\n- `terraform fmt`:\n  - consistency.\n- `terraform validate`:\n  - syntax and graph sanity.\n- `terraform plan`:\n  - behavioral test of proposed change.\n- `tflint`:\n  - provider and style linting.\n- `tfsec` or `checkov`:\n  - static security analysis.\n- Terratest:\n  - integration validation against real provider APIs.\n\nFor production, plan review is not optional. It is the last safe checkpoint before irreversible infrastructure changes.\n\n## Operational Relevance\n- Terraform failures are usually state-management or review failures, not HCL syntax failures.\n- Module boundaries directly affect the blast radius of every change.\n- Drift detection is an operational control:\n  - if people keep changing the console, Terraform loses authority.\n- Shared backends without locking turn small changes into race conditions.\n\nUseful commands:\n\n```bash\nterraform init\nterraform validate\nterraform plan -out=tfplan\nterraform show -json tfplan\nterraform import aws_instance.example i-0123456789abcdef0\nterraform state mv aws_subnet.old module.vpc.aws_subnet.private_a\nterraform graph\n```\n\n## Debugging / Failure Scenarios\n### Scenario: unexpected destroy and recreate\nMost common causes:\n\n1. Immutable argument changed.\n2. Resource address changed because of `count`, `for_each`, or module refactor.\n3. Provider schema change or API readback difference makes Terraform believe replacement is required.\n\nDebugging sequence:\n\n1. Read the exact attribute marked `forces replacement`.\n2. Check whether resource address changed in code history.\n3. Confirm provider version change and provider changelog if behavior seems new.\n4. Decide whether to preserve identity with `moved` block, `state mv`, or a phased migration.\n\n### Scenario: concurrent apply with no lock\nWithout locking:\n\n- Both applies can read the same starting state.\n- Each may create or modify real resources independently.\n- Last writer can overwrite state with a partial or stale view.\n\nThe end state can be worse than drift because Terraform may now have an internally inconsistent map of reality.\n\n### Scenario: state lock timeout in a shared backend\nTreat this as a coordination failure first.\n\nDebugging sequence:\n\n1. Confirm whether a legitimate apply is still running.\n2. Check backend audit history or CI logs before touching the lock.\n3. If the prior run crashed, confirm the last successful state write before force-unlocking.\n4. Re-run `terraform plan` after the lock is cleared to prove state and provider reality still agree.\n\nThe trap is force-unlocking reflexively and then running a second apply against a half-finished first one.\n\n### Scenario: `Error: Cycle` during plan\nMost cycles come from one of three causes:\n\n1. two modules exporting values that each other now require\n2. overuse of `depends_on` to paper over an unclear model\n3. data sources and managed resources depending on each other in the same graph\n\nFirst diagnostic move:\n\n```bash\nterraform graph\n```\n\nThen remove the artificial edge or split the lifecycle so Terraform can build an acyclic graph again.\n\n### Scenario: importing a manually created EC2 instance\nSafe process:\n\n1. Write the `aws_instance` configuration first.\n2. Import with the exact address.\n3. Run `terraform plan`.\n4. Reconcile every diff until only intended deltas remain.\n\nImport is not discovery. Terraform will not generate correct HCL for you.\n\n### Scenario: apply times out halfway through\nInterpretation:\n\n- Some resources may already exist in the provider.\n- Some may already be written to state.\n- Some may exist only in the provider and need refresh or import.\n\nSafe recovery sequence:\n\n1. Re-run `terraform plan`.\n2. Refresh state from the provider.\n3. Import missing-but-real resources if necessary.\n4. Only then re-apply.\n\nDo not delete resources blindly to \"get back to clean.\" That usually makes the outage worse.\n\n## Observability\n- Delivery pipeline:\n  - plan count, apply count, failure rate, mean apply duration.\n- State safety:\n  - backend versioning enabled.\n  - lock wait time and lock acquisition failures.\n  - state file access audit logs.\n- Change quality:\n  - percent of plans with destroy actions.\n  - drift findings per environment.\n  - policy-check and static-analysis failure rate.\n- Module health:\n  - module version skew across environments.\n  - mean time to upgrade provider and module versions.\n\nHigh-signal derived indicators:\n\n- Unsafe-change rate:\n  - plans containing unreviewed destroy or replace actions\n- Drift pressure:\n  - count of out-of-band changes per environment per month\n- Backend risk:\n  - environments still lacking remote locking or state versioning\n\n## References\n- Terraform language documentation: https://developer.hashicorp.com/terraform/language\n- Terraform state: https://developer.hashicorp.com/terraform/language/state\n- S3 backend: https://developer.hashicorp.com/terraform/language/backend/s3\n- `terraform import`: https://developer.hashicorp.com/terraform/cli/commands/import\n- `terraform state mv`: https://developer.hashicorp.com/terraform/cli/commands/state/mv\n- Terraform workspaces: https://developer.hashicorp.com/terraform/language/state/workspaces\n- Terratest: https://terratest.gruntwork.io/\n\n## Labs\n**Hands-on Lab**\nProvision a VPC with Terraform, change part of it out of band, and then use plan, refresh-only apply, and import to restore control. The lab should include one in-place update and one forced replacement so you can tell the difference in review.\n\nValidation criteria:\n- A final `terraform plan` shows no changes.\n- You can explain why one diff was `~` and another was `-/+`.\n\n**Incident Drill**\nSimulate a broken shared-state workflow: one engineer changes a subnet route in the console while another merges a Terraform change against stale assumptions. Practice recovering to a clean state without deleting healthy infrastructure.\n\n**Design Prompt**\nDesign a Terraform platform model for a company with separate AWS accounts for networking, shared services, training, and production inference. Explain module boundaries, backend strategy, locking, approval flow, and drift-detection policy.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "standard-delivery-loop",
+      "title": "Standard delivery loop",
+      "level": 3
+    },
+    {
+      "id": "recommended-production-pipeline",
+      "title": "Recommended production pipeline",
+      "level": 3
+    },
+    {
+      "id": "execution-time-calibration",
+      "title": "Execution-time calibration",
+      "level": 3
+    },
+    {
+      "id": "import-and-refactor-flow",
+      "title": "Import and refactor flow",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "core-hcl-building-blocks",
+      "title": "Core HCL building blocks",
+      "level": 3
+    },
+    {
+      "id": "what-state-contains",
+      "title": "What state contains",
+      "level": 3
+    },
+    {
+      "id": "remote-backends-and-locking",
+      "title": "Remote backends and locking",
+      "level": 3
+    },
+    {
+      "id": "drift-and-refresh",
+      "title": "Drift and refresh",
+      "level": 3
+    },
+    {
+      "id": "module-design",
+      "title": "Module design",
+      "level": 3
+    },
+    {
+      "id": "workspaces-vs-separate-directories",
+      "title": "Workspaces vs separate directories",
+      "level": 3
+    },
+    {
+      "id": "dependency-graph-and-lifecycle-control",
+      "title": "Dependency graph and lifecycle control",
+      "level": 3
+    },
+    {
+      "id": "testing-terraform",
+      "title": "Testing Terraform",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-unexpected-destroy-and-recreate",
+      "title": "Scenario: unexpected destroy and recreate",
+      "level": 3
+    },
+    {
+      "id": "scenario-concurrent-apply-with-no-lock",
+      "title": "Scenario: concurrent apply with no lock",
+      "level": 3
+    },
+    {
+      "id": "scenario-state-lock-timeout-in-a-shared-backend",
+      "title": "Scenario: state lock timeout in a shared backend",
+      "level": 3
+    },
+    {
+      "id": "scenario-error-cycle-during-plan",
+      "title": "Scenario: `Error: Cycle` during plan",
+      "level": 3
+    },
+    {
+      "id": "scenario-importing-a-manually-created-ec2-instance",
+      "title": "Scenario: importing a manually created EC2 instance",
+      "level": 3
+    },
+    {
+      "id": "scenario-apply-times-out-halfway-through",
+      "title": "Scenario: apply times out halfway through",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,634 @@
+{
+  "topic": "systems-programming",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "systems-programming-foundations-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/foundations",
+      "pagePath": "systems-programming/foundations.md",
+      "pageTitle": "Systems Programming Foundations",
+      "question": "Why should a program that behaves differently under `-O0` and `-O2` make you suspect undefined behavior before you blame the compiler?",
+      "answer": "Because optimizers only expose transformations that the language semantics already permit. If the source has undefined behavior, the compiler can reorder, remove, or fold code based on assumptions that the illegal path never happens. Different optimization levels then surface different outcomes from the same latent bug.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "undefined-behavior",
+        "optimizers",
+        "c-cpp",
+        "correctness"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "systems-programming/foundations.md",
+        "systems-programming/systems-tooling.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Undefined behavior in C/C++",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "UB gives compiler freedom to transform code",
+        "different optimization levels expose latent semantic bugs",
+        "sanitizers are the first validation step"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-foundations-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/foundations",
+      "pagePath": "systems-programming/foundations.md",
+      "pageTitle": "Systems Programming Foundations",
+      "question": "What does `volatile` guarantee in C, and why is it not a synchronization primitive?",
+      "answer": "`volatile` only constrains certain compiler optimizations around accesses to that object. It does not provide atomicity, cross-thread ordering, or a happens-before relationship. That means it may be appropriate for memory-mapped device registers, but it is insufficient for safe communication between threads.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "volatile",
+        "memory-model",
+        "threads",
+        "c"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "systems-programming/foundations.md",
+        "systems-programming/concurrency-primitives.md"
+      ],
+      "sourceSections": [
+        "C memory model and `volatile`",
+        "Mental Model",
+        "Concurrency semantics layers"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-foundations-q03",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/foundations",
+      "pagePath": "systems-programming/foundations.md",
+      "pageTitle": "Systems Programming Foundations",
+      "question": "Why is ABI treated as a compatibility surface rather than just a compiler detail?",
+      "answer": "Because binaries keep interacting after compilation through calling convention, data layout, symbol naming, and object layout rules. You can ship code that compiles and links cleanly but still corrupts data or crashes at runtime if those binary contracts changed incompatibly. ABI is what keeps separately built pieces able to run together safely.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "abi",
+        "linking",
+        "compatibility",
+        "shared-libraries"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/foundations.md",
+        "systems-programming/systems-tooling.md"
+      ],
+      "sourceSections": [
+        "ABI fundamentals",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-foundations-q04",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/foundations",
+      "pagePath": "systems-programming/foundations.md",
+      "pageTitle": "Systems Programming Foundations",
+      "question": "Why can a huge zero-initialized global barely change binary size but still consume real memory at runtime?",
+      "answer": "Because zero-initialized globals typically live in `.bss`, which records required size instead of embedding literal zero bytes in the file image. The loader still reserves and maps memory for that region at runtime, so file size and process memory footprint diverge.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "elf",
+        "bss",
+        "memory-layout",
+        "linking"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/foundations.md",
+        "systems-programming/memory-patterns.md"
+      ],
+      "sourceSections": [
+        "ELF format mechanics",
+        "Mental Model",
+        "Compilation pipeline details"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-memory-patterns-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/memory-patterns",
+      "pagePath": "systems-programming/memory-patterns.md",
+      "pageTitle": "Memory Patterns",
+      "question": "Why does high RSS by itself not prove a memory leak?",
+      "answer": "Because RSS includes effects from allocator fragmentation, retained free space, thread arenas, and even confusion with file-backed memory. Live object size is only one piece of the picture. You have to distinguish true unreclaimed live growth from allocation-shape pathologies and memory accounting artifacts.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "rss",
+        "fragmentation",
+        "memory-leaks",
+        "allocators"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "systems-programming/memory-patterns.md",
+        "systems-programming/systems-tooling.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Fragmentation types",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-memory-patterns-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/memory-patterns",
+      "pagePath": "systems-programming/memory-patterns.md",
+      "pageTitle": "Memory Patterns",
+      "question": "Why can glibc `malloc` increase RSS in heavily threaded services even when the live set is stable?",
+      "answer": "Because multiple arenas reduce allocator lock contention but can also retain fragmented free space independently. In a highly threaded process that means more memory can stay stranded across arenas instead of being reused or released, so RSS rises even though useful live data does not.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "glibc-malloc",
+        "arenas",
+        "threading",
+        "rss"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/memory-patterns.md",
+        "systems-programming/threading-models.md"
+      ],
+      "sourceSections": [
+        "glibc malloc internals (operator-relevant subset)",
+        "Fragmentation types",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-memory-patterns-q03",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/memory-patterns",
+      "pagePath": "systems-programming/memory-patterns.md",
+      "pageTitle": "Memory Patterns",
+      "question": "Why can `shared_ptr` become a hot-path bottleneck even when the underlying object is tiny?",
+      "answer": "Because the cost is usually in the shared control block, not in the pointed-to object. Every copy and destruction performs atomic reference-count updates, which bounce a hot cache line between cores under contention. That turns ownership bookkeeping into a scalability limit.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "shared_ptr",
+        "atomics",
+        "contention",
+        "cpp"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/memory-patterns.md",
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/performance-engineering.md"
+      ],
+      "sourceSections": [
+        "C++ RAII ownership costs",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-memory-patterns-q04",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/memory-patterns",
+      "pagePath": "systems-programming/memory-patterns.md",
+      "pageTitle": "Memory Patterns",
+      "question": "When is a bump or arena allocator superior to a general-purpose allocator, and what must be true for that to be safe?",
+      "answer": "It is superior when allocations share a common lifetime and can be reclaimed as a group, such as phase-oriented parsing or request-burst scratch state. What must hold is strict lifecycle discipline: objects cannot outlive the arena reset boundary. You are trading flexibility for speed and locality.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "arenas",
+        "allocators",
+        "lifetimes",
+        "memory-locality"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "systems-programming/memory-patterns.md",
+        "systems-programming/performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Arena/pool allocators",
+        "Lifecycle design choices",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-threading-models-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/threading-models",
+      "pagePath": "systems-programming/threading-models.md",
+      "pageTitle": "Threading Models",
+      "question": "Why is concurrency model selection really a choice about scheduling overhead, locality, and failure modes rather than just API style?",
+      "answer": "Because threads, goroutines, and async tasks differ in who schedules them, how blocking behaves, how much memory each unit consumes, and how much locality you retain. The wrong model can look elegant in code while silently causing scheduler stalls, NUMA regression, or memory blowups under real load.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "threading-models",
+        "goroutines",
+        "async",
+        "scheduling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/threading-models.md",
+        "systems-programming/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-threading-models-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/threading-models",
+      "pagePath": "systems-programming/threading-models.md",
+      "pageTitle": "Threading Models",
+      "question": "Why does calling blocking code inside an async executor often stall unrelated tasks even when CPU is low?",
+      "answer": "Because executor workers are shared scheduling resources. A blocking syscall or non-yielding task occupies the worker thread and prevents other ready tasks from being polled. The system then looks mysteriously idle at the CPU level while useful progress stops inside the runtime.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "async",
+        "executor-stalls",
+        "blocking-io",
+        "tokio"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/threading-models.md",
+        "systems-programming/systems-tooling.md"
+      ],
+      "sourceSections": [
+        "Rust async and tokio details",
+        "Debugging / Failure Scenarios",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-threading-models-q03",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/threading-models",
+      "pagePath": "systems-programming/threading-models.md",
+      "pageTitle": "Threading Models",
+      "question": "Why can work-stealing runtimes underperform thread-per-core designs on NUMA-sensitive workloads?",
+      "answer": "Because work stealing improves fairness and balance by moving tasks, but that task migration also moves hot state across caches and NUMA domains. If locality matters more than balancing convenience, stealing can increase remote memory access and coordination cost enough to outweigh its scheduling benefits.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "work-stealing",
+        "numa",
+        "locality",
+        "thread-per-core"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "systems-programming/threading-models.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "Thread-per-core vs work-stealing",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-concurrency-primitives-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/concurrency-primitives",
+      "pagePath": "systems-programming/concurrency-primitives.md",
+      "pageTitle": "Concurrency Primitives",
+      "question": "Why can a lock-free structure pass on x86 and still be wrong on ARM?",
+      "answer": "Because x86's stronger memory ordering can hide bugs that weaker architectures expose. Code that relied on accidental ordering rather than explicit acquire-release or stronger synchronization may appear stable on x86 and then fail when the hardware allows more reordering.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory-ordering",
+        "x86",
+        "arm",
+        "lock-free"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/foundations.md"
+      ],
+      "sourceSections": [
+        "Hardware ordering and portability",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-concurrency-primitives-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/concurrency-primitives",
+      "pagePath": "systems-programming/concurrency-primitives.md",
+      "pageTitle": "Concurrency Primitives",
+      "question": "What does `memory_order_relaxed` give you, and what does it explicitly not give you?",
+      "answer": "It gives atomicity of that operation, but it does not create inter-thread visibility or ordering guarantees for surrounding memory accesses. That means it can be correct for counters or statistics where ordering does not matter, but not for publishing data that another thread must observe consistently.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "atomics",
+        "memory_order_relaxed",
+        "visibility",
+        "cpp"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/threading-models.md"
+      ],
+      "sourceSections": [
+        "C++20 atomic memory orders",
+        "Mental Model",
+        "Happens-before construction"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-concurrency-primitives-q03",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/concurrency-primitives",
+      "pagePath": "systems-programming/concurrency-primitives.md",
+      "pageTitle": "Concurrency Primitives",
+      "question": "Why are atomics alone insufficient for memory reclamation in lock-free queues?",
+      "answer": "Because atomic pointer swaps can coordinate ownership changes without proving that no other thread still holds a stale reference. Reclamation is a separate problem: memory must not be reused until all observers are finished with it. That is why schemes like hazard pointers or epoch reclamation are necessary.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "hazard-pointers",
+        "epochs",
+        "memory-reclamation",
+        "lock-free"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/memory-patterns.md"
+      ],
+      "sourceSections": [
+        "Hazard pointers and epoch reclamation",
+        "Lock-free queue reality (Michael-Scott class)",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-performance-engineering-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/performance-engineering",
+      "pagePath": "systems-programming/performance-engineering.md",
+      "pageTitle": "Performance Engineering",
+      "question": "Why is a 5x microbenchmark speedup often irrelevant if production only improves by 1.1x?",
+      "answer": "Because local speedups only matter when they hit the dominant production bottleneck. Microbenchmarks often miss contention, cache behavior, NUMA effects, branch distributions, and dependency interactions. If the optimized code path is only a small fraction of end-to-end service time, Amdahl's Law limits global benefit regardless of the headline local win.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "amdahl",
+        "microbenchmarks",
+        "production-reality",
+        "profiling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/performance-engineering.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Methodology and Amdahl application",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-performance-engineering-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/performance-engineering",
+      "pagePath": "systems-programming/performance-engineering.md",
+      "pageTitle": "Performance Engineering",
+      "question": "How do you prove false sharing when two threads touch different fields and performance still collapses?",
+      "answer": "You look for independent writes landing on the same cache line and then validate by separating them, typically with padding or layout changes, and remeasuring. If throughput and contention improve when the fields stop sharing a line, the root cause was coherence traffic rather than logical lock contention.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "false-sharing",
+        "cachelines",
+        "coherence",
+        "layout"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "systems-programming/performance-engineering.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "Cache optimization mechanics",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-benchmarking-and-latency-measurement-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/benchmarking-and-latency-measurement",
+      "pagePath": "systems-programming/benchmarking-and-latency-measurement.md",
+      "pageTitle": "Benchmarking and Latency Measurement",
+      "question": "Why is coordinated omission one of the easiest ways to fool yourself about tail latency?",
+      "answer": "Because a closed-loop benchmark waits for a response before issuing the next request, which hides time spent queueing during overload. The generator slows down exactly when the system is slow, so the measurement misses some of the worst user-visible waiting time. The result is a tail that looks cleaner than reality.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "coordinated-omission",
+        "latency",
+        "benchmarks",
+        "tail"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/benchmarking-and-latency-measurement.md",
+        "systems-programming/performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Coordinated omission",
+        "Mental Model",
+        "Benchmark shapes"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-benchmarking-and-latency-measurement-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/benchmarking-and-latency-measurement",
+      "pagePath": "systems-programming/benchmarking-and-latency-measurement.md",
+      "pageTitle": "Benchmarking and Latency Measurement",
+      "question": "Why are p50 wins often much less meaningful than p99 regressions in production systems?",
+      "answer": "Because most user pain, queue instability, and SLO breach risk lives in the tail, not in the middle of the distribution. A benchmark that improves the median while worsening the tail may still increase retries, timeouts, and operator pain. Tail regressions often dominate the real business outcome.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "p50",
+        "p99",
+        "latency-slos",
+        "tails"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/benchmarking-and-latency-measurement.md",
+        "observability/continuous-profiling.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Reporting",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "systems-programming-systems-tooling-q01",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/systems-tooling",
+      "pagePath": "systems-programming/systems-tooling.md",
+      "pageTitle": "Systems Tooling",
+      "question": "Why is no single tool enough for systems-code correctness and debugging?",
+      "answer": "Because the bug surface spans different layers. Static analysis finds some structural mistakes cheaply, sanitizers catch runtime memory and race bugs with overhead, fuzzers explore input space, and debuggers or replay tools explain concrete failures. Each tool sees only part of the failure space, so reliability comes from layering them into a repeatable workflow.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tooling",
+        "sanitizers",
+        "fuzzing",
+        "debugging"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "systems-programming/systems-tooling.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Typical assurance pipeline",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "systems-programming-systems-tooling-q02",
+      "topic": "systems-programming",
+      "pageId": "systems-programming/systems-tooling",
+      "pagePath": "systems-programming/systems-tooling.md",
+      "pageTitle": "Systems Tooling",
+      "question": "When should you prefer `rr` over attaching a conventional debugger to a concurrency failure?",
+      "answer": "When the failure is rare, timing-sensitive, and hard to reproduce interactively. Conventional debugger attachment perturbs the schedule and often destroys the very timing that caused the bug. Record-and-replay tools are valuable because they preserve one real execution so you can inspect it repeatedly without changing the timeline.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "rr",
+        "debuggers",
+        "concurrency-bugs",
+        "replay"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "systems-programming/systems-tooling.md",
+        "systems-programming/concurrency-primitives.md"
+      ],
+      "sourceSections": [
+        "Debugger and replay tooling",
+        "Debugging / Failure Scenarios",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

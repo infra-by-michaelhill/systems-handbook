@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/sorting-intervals-greedy-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/sorting-intervals-greedy-lab",
+  "pagePath": "software-engineering/labs/sorting-intervals-greedy-lab.md",
+  "title": "Lab: Sorting, Intervals, and Greedy in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/sorting-intervals-and-greedy.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Sorting, Intervals, and Greedy in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/sorting-intervals-and-greedy.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nImplement three foundational patterns: interval merge, overlap counting, and greedy interval selection.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Sorting, Intervals, and Greedy](../sorting-intervals-and-greedy.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/sorting-intervals-greedy\ncd ~/labs/software-engineering/sorting-intervals-greedy\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/intervals.py tests/test_intervals.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the interval helpers\n\nCreate `src/intervals.py`:\n\n```python\ndef merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervals:\n        return []\n    ordered = sorted(intervals)\n    merged = [ordered[0]]\n    for start, end in ordered[1:]:\n        last_start, last_end = merged[-1]\n        if start <= last_end:\n            merged[-1] = (last_start, max(last_end, end))\n        else:\n            merged.append((start, end))\n    return merged\n\n\ndef min_meeting_rooms(intervals: list[tuple[int, int]]) -> int:\n    starts = sorted(start for start, _ in intervals)\n    ends = sorted(end for _, end in intervals)\n    rooms = 0\n    peak = 0\n    i = j = 0\n    while i < len(starts):\n        if starts[i] < ends[j]:\n            rooms += 1\n            peak = max(peak, rooms)\n            i += 1\n        else:\n            rooms -= 1\n            j += 1\n    return peak\n\n\ndef max_non_overlapping(intervals: list[tuple[int, int]]) -> int:\n    count = 0\n    current_end = None\n    for start, end in sorted(intervals, key=lambda pair: pair[1]):\n        if current_end is None or start >= current_end:\n            count += 1\n            current_end = end\n    return count\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_intervals.py`:\n\n```python\nfrom src.intervals import max_non_overlapping, merge_intervals, min_meeting_rooms\n\n\ndef test_merge_intervals() -> None:\n    assert merge_intervals([(1, 3), (2, 5), (8, 10), (9, 11)]) == [(1, 5), (8, 11)]\n\n\ndef test_min_meeting_rooms() -> None:\n    assert min_meeting_rooms([(0, 30), (5, 10), (15, 20)]) == 2\n\n\ndef test_max_non_overlapping() -> None:\n    assert max_non_overlapping([(1, 2), (2, 3), (1, 4), (3, 5)]) == 3\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\nExpected output:\n\n```text\n3 passed\n```\n\n### Exercise 3: State the invariants\n\nWrite a short note explaining:\n\n- why `merge_intervals` must sort by start time\n- why `min_meeting_rooms` compares the next start against the earliest end\n- why earliest-finish-time is the right greedy choice for `max_non_overlapping`\n\n## Validation\n\n- merges are correct for overlaps and disjoint ranges\n- overlap counting returns the true peak concurrency\n- greedy selection produces the expected maximum count on the provided tests\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/sorting-intervals-greedy\n```\n\n## Discussion\n\nThis lab teaches the practical value of sorting as a normalization step. Once the order is right, both interval scanning and greedy selection become small, inspectable loops instead of ad hoc branching.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-interval-helpers",
+      "title": "Exercise 1: Implement the interval helpers",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-state-the-invariants",
+      "title": "Exercise 3: State the invariants",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

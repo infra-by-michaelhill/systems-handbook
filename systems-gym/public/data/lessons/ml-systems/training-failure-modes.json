@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-training-failure-modes",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/training-failure-modes",
+  "pagePath": "ml-systems/training-failure-modes.md",
+  "title": "Training Failure Modes",
+  "estimatedDuration": "7m",
+  "script": "Training failures fall into four broad classes: numerical failures, infrastructure failures, orchestration and collective failures, and state-management failures. The important operator skill is to classify the failure quickly enough that you stop wasting more compute on the wrong recovery path.\n\nA NaN loss, a straggling rank, an XID event, and a corrupt checkpoint can all show up as a stalled run or a bad learning curve. But their remedies are different. Numerical issues may invalidate the run. Hardware issues may justify checkpoint restart and node quarantine. Collective hangs may point to topology or timeout policy. State mismatch may mean the checkpoint itself cannot be trusted.\n\nThis is why common language matters. Teams need to agree on what counts as recoverable, what requires rollback, and what means the run is no longer valid. Otherwise they loop between restart attempts and partial mitigations that never address the root class.\n\nOperationally, good failure handling is mostly about branch reduction. Decide whether the run is invalid, whether the infrastructure is marginal, whether the communication path is broken, or whether saved state is unusable. Then spend compute accordingly.",
+  "sections": [
+    {
+      "title": "Different Failures Look Similar On The Surface",
+      "text": "Stalls, bad loss curves, and hangs can come from numerics, hardware, collectives, or checkpoint state, so fast classification matters.",
+      "startPercent": 0
+    },
+    {
+      "title": "Recovery Depends On Failure Class",
+      "text": "Restarting from checkpoint is reasonable for some infrastructure failures and completely wrong for invalid numerical runs or corrupt state.",
+      "startPercent": 36
+    },
+    {
+      "title": "Use A Shared Decision Vocabulary",
+      "text": "Teams waste expensive training time when they do not agree on what is recoverable, what needs quarantine, and what invalidates the run outright.",
+      "startPercent": 72
+    }
+  ]
+}

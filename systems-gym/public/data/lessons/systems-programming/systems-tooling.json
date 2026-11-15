@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-systems-tooling",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/systems-tooling",
+  "pagePath": "systems-programming/systems-tooling.md",
+  "title": "Systems Tooling",
+  "estimatedDuration": "8m",
+  "script": "Systems tooling is a layered assurance pipeline. Build systems control dependency graphs and determinism. Static analysis catches broad bug classes cheaply. Sanitizers catch runtime correctness problems with overhead. Fuzzing explores input space over time. Debuggers and tracing extract root causes from concrete failures. No single tool is enough, which is why workflow design matters more than loyalty to any one utility.\n\nA strong toolchain therefore sequences coverage intentionally. Fast compile and static checks run everywhere. Sanitizer jobs expand the bug surface in CI and nightly runs. Fuzzing keeps paying back over time as the corpus grows. Replay and tracing tools become essential once failures are rare enough that deterministic reproduction is hard.\n\nThe practical lesson is to think in complements. A build graph without hermeticity produces flaky artifacts. Sanitizers without reproducible builds are harder to trust. Debugging without preserved evidence wastes the better parts of the toolchain. Tooling works best when it forms one repeatable path from change to evidence to fix.",
+  "sections": [
+    {
+      "title": "Layered Assurance Pipeline",
+      "text": "Build systems, analyzers, sanitizers, fuzzers, and debuggers each cover different parts of the bug surface and work best together.",
+      "startPercent": 0
+    },
+    {
+      "title": "Sequence Matters",
+      "text": "Fast checks, heavier runtime validation, and long-running discovery tools should be arranged so they complement each other instead of competing blindly.",
+      "startPercent": 37
+    },
+    {
+      "title": "Preserve Evidence",
+      "text": "Deterministic builds, captured failures, and replayable workflows are what let powerful tooling actually accelerate root-cause analysis.",
+      "startPercent": 73
+    }
+  ]
+}

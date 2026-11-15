@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-cluster-lifecycle-and-provisioning",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/cluster-lifecycle-and-provisioning",
+  "pagePath": "compute-platforms/cluster-lifecycle-and-provisioning.md",
+  "title": "Cluster Lifecycle and Provisioning",
+  "estimatedDuration": "8m",
+  "script": "This lesson treats provisioning as a lifecycle rather than a one-time install. The biggest cluster mistakes are often made early and only become obvious months later as performance drift, upgrade pain, or mysterious reliability regressions.\n\nProvisioning is a chain: firmware and BIOS baseline, kernel and driver compatibility, node image discipline, scheduler integration, health gates, and upgrade strategy. If those pieces are not coordinated, the platform slowly becomes a mixed population of nodes and assumptions that nobody fully understands.\n\nThat is why rebuild versus in-place upgrade is a real design decision. Rebuilding can be cleaner and safer when drift has accumulated. In-place upgrades can be cheaper, but only if the platform can prove version coordination and rollback safety. Node commissioning should also be treated as an admission problem. A reachable node is not yet a production node.\n\nA healthy cluster lifecycle practice makes version state, health gates, and turnover policy explicit. Without that, hardware replacement and software upgrades turn into slow-motion control-plane drift.",
+  "sections": [
+    {
+      "title": "Provisioning Is A Lifecycle",
+      "text": "Cluster bringup, validation, upgrades, and retirement are one coordinated operating problem, not separate chores.",
+      "startPercent": 0
+    },
+    {
+      "title": "Version Coordination Matters",
+      "text": "Firmware, BIOS, kernel, drivers, and scheduler expectations must move together or the cluster will drift into unreliable mixed state.",
+      "startPercent": 37
+    },
+    {
+      "title": "Gate Nodes Before Production",
+      "text": "Commissioning should prove that a node can carry real work safely, not just that it is technically online.",
+      "startPercent": 73
+    }
+  ]
+}

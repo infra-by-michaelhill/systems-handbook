@@ -1,0 +1,171 @@
+{
+  "id": "orchestration/kubernetes-networking",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-networking",
+  "pagePath": "orchestration/kubernetes-networking.md",
+  "title": "kubernetes-networking",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "Trace a packet from Pod A to a Service ClusterIP backend Pod B. Where do routing and DNAT decisions occur in iptables, IPVS, and eBPF dataplanes?",
+    "Why does `ndots: 5` cause query amplification, and how does that inflate p99 latency for microservice call chains?",
+    "A NetworkPolicy is present but traffic still flows. Is the root cause policy semantics, label selection, CNI capability gap, or host-network bypass?",
+    "At what scale does kube-proxy iptables rule explosion become a measurable latency/CPU issue compared with IPVS or eBPF mode?",
+    "Why are NodePort services healthy while LoadBalancer services remain `Pending`, and which control-plane component owns that path?",
+    "What does Kubernetes \"pod IP routability\" require from underlay networking in overlay vs routed CNI models?",
+    "How do Flannel VXLAN, Calico BGP, and Cilium eBPF differ operationally under node churn and large service counts?",
+    "Which observability signals identify conntrack exhaustion vs DNS latency vs CNI route programming failures?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Trace a packet from Pod A to a Service ClusterIP backend Pod B. Where do routing and DNAT decisions occur in iptables, IPVS, and eBPF dataplanes?\n2. Why does `ndots: 5` cause query amplification, and how does that inflate p99 latency for microservice call chains?\n3. A NetworkPolicy is present but traffic still flows. Is the root cause policy semantics, label selection, CNI capability gap, or host-network bypass?\n4. At what scale does kube-proxy iptables rule explosion become a measurable latency/CPU issue compared with IPVS or eBPF mode?\n5. Why are NodePort services healthy while LoadBalancer services remain `Pending`, and which control-plane component owns that path?\n6. What does Kubernetes \"pod IP routability\" require from underlay networking in overlay vs routed CNI models?\n7. How do Flannel VXLAN, Calico BGP, and Cilium eBPF differ operationally under node churn and large service counts?\n8. Which observability signals identify conntrack exhaustion vs DNS latency vs CNI route programming failures?\n\n## Mental Model\nKubernetes networking is a composition of layers, not one subsystem.\n\n- Pod network creation: CNI on each node.\n- Service virtual IP translation: kube-proxy or eBPF replacement.\n- Name resolution: CoreDNS and resolver behavior in pods.\n- Policy enforcement: CNI dataplane features implementing NetworkPolicy semantics.\n\nThe Kubernetes contract is simple but strict:\n\n- Every pod gets an IP.\n- Pods can reach other pods without NAT in-cluster.\n- Services provide stable virtual endpoints over changing pod backends.\n\nOperational failures usually come from layer mismatch: control plane says endpoints exist, dataplane rules lag or DNS resolution path is slow.\n\n## Control Flow / Architecture\n### Pod creation network path\n1. Scheduler binds pod to node.\n2. Kubelet calls CRI runtime for pod sandbox.\n3. Runtime invokes CNI plugin with `ADD` and network config.\n4. CNI sets up veth pair, namespace interface, IP assignment, routes, and policy hooks.\n5. Pod starts with routable IP.\n\nCNI lifecycle verbs:\n\n- `ADD`: create wiring.\n- `DEL`: teardown.\n- `CHECK`: optional consistency verification.\n\n### Service traffic path\n- ClusterIP:\n  - Client sends to virtual IP.\n  - Dataplane translates destination to one backend endpoint.\n- NodePort:\n  - Node listens on allocated high port and forwards to service backends.\n- LoadBalancer:\n  - Cloud controller programs external LB -> node/service targets.\n- Headless:\n  - No VIP; DNS returns pod records directly.\n\n### DNS resolution path\n1. App resolver reads `/etc/resolv.conf` in pod.\n2. Resolver tries search domains according to `ndots` and query type.\n3. CoreDNS resolves cluster records or forwards upstream.\n4. Negative and positive caching influence repeated lookup cost.\n\n## Internal Mechanics\n### Kubernetes network model and underlay requirements\nThe model requires pod-to-pod reachability across nodes.\n\nImplementation styles:\n\n- Overlay (VXLAN/encap):\n  - Encapsulates pod traffic over underlay IP network.\n  - Simpler underlay requirements, added encapsulation overhead.\n- Routed/BGP model:\n  - Advertises pod CIDRs/routes into network fabric.\n  - Better raw dataplane efficiency, tighter network integration demands.\n\n### CNI plugin architecture\nCNI is a local executable contract with JSON input/output.\n\nPlugin responsibilities:\n\n- Interface setup (veth or equivalent).\n- IPAM interaction for address assignment.\n- Route programming and gateway selection.\n- Optional policy hooks and cleanup behavior.\n\nKubelet does not implement dataplane; it delegates to CNI and only reports success/failure.\n\n### Flannel vs Calico vs Cilium (mechanistic differences)\n- Flannel:\n  - Primarily simple pod networking (often VXLAN).\n  - Limited/no native NetworkPolicy enforcement by itself.\n- Calico:\n  - Supports routed or encapsulated modes.\n  - NetworkPolicy enforcement with iptables/eBPF options; BGP routing model in many deployments.\n- Cilium:\n  - eBPF-based dataplane replacing significant iptables/kube-proxy paths.\n  - Policy and observability integrated at flow identity level.\n\nSelection implications:\n\n- Operational skill in network routing vs overlay operations.\n- Service count and rule scale.\n- Need for richer policy/observability at L3-L7.\n\n### kube-proxy modes\n#### iptables mode\n- Programs NAT/filter chains with per-service/backend rules.\n- Load balancing via probabilistic rule traversal.\n- Scaling issue: large rule sets increase update churn and lookup overhead.\n- In practice, clusters with `~5000+` services or very large EndpointSlice sets often start to feel rule-sync and CPU costs here first.\n\n#### IPVS mode\n- Uses kernel IPVS tables for service load balancing.\n- Better behavior for high service/backend counts than raw iptables chains.\n- Still relies on surrounding netfilter/conntrack interactions.\n- Operationally this is the usual next step once service count moves into the high-thousands to `10K+` range.\n\n#### eBPF replacement\n- Service translation and policy in BPF programs.\n- Reduces dependency on large iptables chain management.\n- Enables earlier packet decisions and richer flow telemetry.\n- eBPF dataplanes such as Cilium often cut kube-proxy rule-churn pain and improve tail latency at larger service counts, but they trade that for higher kernel and CNI sophistication requirements.\n\n### CoreDNS and resolver amplification\n`ndots` behavior can multiply queries.\n\n- With high `ndots`, short names trigger multiple search-path attempts before absolute resolution.\n- In Kubernetes, default search path often includes multiple cluster domains.\n- Negative caching can reduce repeated misses but stale behavior must be tuned.\n\nOperational cost:\n\n- Increased DNS QPS.\n- Latency amplification per request chain.\n- Hidden dependency where DNS tail latency becomes app tail latency.\n\n### Service type mechanics\n- `ClusterIP`: virtual service identity; backend changes handled by endpoint updates.\n- `NodePort`: static port on each node for external reachability path.\n- `LoadBalancer`: cloud provider integration creates external VIP and target mapping.\n- `ExternalName`: DNS CNAME indirection only, no kube-proxy dataplane.\n- Headless service:\n  - Used for stateful peer discovery and direct endpoint addressing.\n\n### NetworkPolicy semantics and gaps\nKubernetes NetworkPolicy is L3/L4 label/namespace based allow-listing model.\n\nCommon pitfalls:\n\n- Plugin does not enforce policy (for example plain Flannel setups).\n- Policy selects wrong pod labels or namespaces.\n- Only ingress policy set; egress remains unrestricted by default model assumptions.\n- HostNetwork or node-local paths bypass expected policy points.\n\n### eBPF dataplane specifics (Cilium class)\n- Hook points allow in-kernel decisions before deep netfilter traversal.\n- Can implement service LB, policy enforcement, and telemetry with identity context.\n- XDP can drop/filter earlier for DDoS or noisy traffic control.\n\n## Operational Relevance\n- Network path inefficiencies directly reduce application SLOs and training throughput.\n- DNS misconfiguration is a high-frequency multiplier of tail latency.\n- Service scalability depends on dataplane mode and conntrack health.\n- Policy correctness depends as much on enforcement engine as YAML policy definitions.\n\nUseful command set:\n\n```bash\nkubectl get svc,endpoints,endpointslices -A\nkubectl get networkpolicy -A\nkubectl exec -it <pod> -- cat /etc/resolv.conf\nkubectl exec -it <pod> -- nslookup kubernetes.default.svc\ncilium status\niptables-save | grep KUBE-\nipvsadm -Ln\nconntrack -S\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Pod -> Service intermittent timeouts\n1. Verify endpoint objects are populated and healthy.\n2. Inspect kube-proxy/cilium agent rule programming lag.\n3. Check conntrack table usage and drop counters.\n4. Compare node-local behavior to isolate per-node dataplane drift.\n\n### Scenario: DNS latency explosion\n1. Check pod resolver config (`ndots`, search domains).\n2. Measure CoreDNS request rate, cache hit/miss, upstream latency.\n3. Identify query amplification from short-name lookups.\n4. Reduce `ndots`, use FQDNs for hot paths, tune CoreDNS cache and replicas.\n\n### Scenario: NetworkPolicy ineffective\n1. Confirm CNI supports and has policy enforcement enabled.\n2. Validate policy selectors match intended pods/namespaces.\n3. Test ingress and egress paths separately.\n4. Check for host-network or node-local traffic bypassing policy assumptions.\n\n### Scenario: NodePort works, LoadBalancer pending\nLikely causes:\n\n- cloud-controller-manager unavailable or misconfigured.\n- Cloud API permission/quota failure.\n- Unsupported service annotations or target type mismatch.\n\n### Scenario: Cross-node pod traffic broken after node restart\nLikely causes:\n\n- CNI route/overlay state not reconciled.\n- BGP session down (routed CNIs).\n- MTU mismatch causing fragmentation/drop issues.\n\n## Observability\n- CNI layer:\n  - Pod IP allocation failures.\n  - CNI add/del latency and error rates.\n  - Route programming/BGP session status.\n- Service dataplane:\n  - kube-proxy sync duration and error counters.\n  - Service/backend rule counts.\n  - Conntrack utilization and eviction rates.\n- DNS:\n  - CoreDNS QPS, latency, SERVFAIL/NXDOMAIN rates, cache hit ratio.\n  - Upstream resolver latency.\n- Policy:\n  - Allowed/denied flow counters by policy.\n  - Policy update convergence time.\n- End-to-end:\n  - Pod-to-pod RTT and drop rate.\n  - Request latency breakdown including DNS/connect phases.\n\n## References\n- Kubernetes networking model docs: https://kubernetes.io/docs/concepts/cluster-administration/networking/\n- CNI specification: https://github.com/containernetworking/cni\n- kube-proxy docs: iptables and IPVS operation.\n- CoreDNS Kubernetes plugin docs: https://coredns.io/plugins/kubernetes/\n- Calico architecture docs.\n- Cilium docs and Hubble observability docs.\n- Rice. \"Container Networking: From Docker to Kubernetes\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Kubernetes Networking on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Kubernetes Networking is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Kubernetes Networking is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "pod-creation-network-path",
+      "title": "Pod creation network path",
+      "level": 3
+    },
+    {
+      "id": "service-traffic-path",
+      "title": "Service traffic path",
+      "level": 3
+    },
+    {
+      "id": "dns-resolution-path",
+      "title": "DNS resolution path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "kubernetes-network-model-and-underlay-requirements",
+      "title": "Kubernetes network model and underlay requirements",
+      "level": 3
+    },
+    {
+      "id": "cni-plugin-architecture",
+      "title": "CNI plugin architecture",
+      "level": 3
+    },
+    {
+      "id": "flannel-vs-calico-vs-cilium-mechanistic-differences",
+      "title": "Flannel vs Calico vs Cilium (mechanistic differences)",
+      "level": 3
+    },
+    {
+      "id": "kube-proxy-modes",
+      "title": "kube-proxy modes",
+      "level": 3
+    },
+    {
+      "id": "iptables-mode",
+      "title": "iptables mode",
+      "level": 4
+    },
+    {
+      "id": "ipvs-mode",
+      "title": "IPVS mode",
+      "level": 4
+    },
+    {
+      "id": "ebpf-replacement",
+      "title": "eBPF replacement",
+      "level": 4
+    },
+    {
+      "id": "coredns-and-resolver-amplification",
+      "title": "CoreDNS and resolver amplification",
+      "level": 3
+    },
+    {
+      "id": "service-type-mechanics",
+      "title": "Service type mechanics",
+      "level": 3
+    },
+    {
+      "id": "networkpolicy-semantics-and-gaps",
+      "title": "NetworkPolicy semantics and gaps",
+      "level": 3
+    },
+    {
+      "id": "ebpf-dataplane-specifics-cilium-class",
+      "title": "eBPF dataplane specifics (Cilium class)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pod-service-intermittent-timeouts",
+      "title": "Scenario: Pod -> Service intermittent timeouts",
+      "level": 3
+    },
+    {
+      "id": "scenario-dns-latency-explosion",
+      "title": "Scenario: DNS latency explosion",
+      "level": 3
+    },
+    {
+      "id": "scenario-networkpolicy-ineffective",
+      "title": "Scenario: NetworkPolicy ineffective",
+      "level": 3
+    },
+    {
+      "id": "scenario-nodeport-works-loadbalancer-pending",
+      "title": "Scenario: NodePort works, LoadBalancer pending",
+      "level": 3
+    },
+    {
+      "id": "scenario-cross-node-pod-traffic-broken-after-node-restart",
+      "title": "Scenario: Cross-node pod traffic broken after node restart",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

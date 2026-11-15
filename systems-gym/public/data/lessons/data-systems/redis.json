@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-redis",
+  "topic": "data-systems",
+  "pageId": "data-systems/redis",
+  "pagePath": "data-systems/redis.md",
+  "title": "Redis",
+  "estimatedDuration": "6m",
+  "script": "Redis feels fast because its command path is intentionally simple. One main thread executes commands against shared in-memory state. That removes internal locking complexity and makes latency low under good command shape. It also means one bad command or one oversized value can stall everyone.\n\nThat is the first operational lesson: average CPU can look fine while tail latency is terrible. If one command scans too much data, returns a huge result, or hits a giant object, every client waits behind it. I O threading can help with network movement, but command semantics still bottleneck on the single execution path.\n\nMemory policy is the second lesson. Redis is an in-memory system first, so eviction policy, object size, persistence mode, and replication behavior all matter. If hot keys are getting evicted, the real answer is usually that the working set no longer fits or key design is wrong. If snapshots or failover collide with a large dataset, `fork()` cost, full sync cost, and memory overhead become visible latency and availability problems.\n\nChoose the HA model carefully. Sentinel is for single-primary failover. Cluster is for sharding by hash slot. If application logic needs multi-key behavior across slots, Cluster changes correctness assumptions. In practice, Redis incidents are usually not mysterious database failures. They are command-shape, memory-shape, or topology-shape failures in a system optimized for the happy path.",
+  "sections": [
+    {
+      "title": "Why Redis Is Fast",
+      "text": "Redis gets low latency from a simple in-memory command path, but that same design means one pathological command can stall all clients.",
+      "startPercent": 0
+    },
+    {
+      "title": "Memory And Persistence",
+      "text": "Eviction, snapshots, append logging, and replication determine whether Redis behaves like a fast cache or a fragile primary store.",
+      "startPercent": 37
+    },
+    {
+      "title": "Topology Matters",
+      "text": "Sentinel and Cluster solve different problems, and application semantics change once keys span shards or persistence events hit large memory footprints.",
+      "startPercent": 73
+    }
+  ]
+}

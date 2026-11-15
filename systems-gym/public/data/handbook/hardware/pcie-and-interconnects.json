@@ -1,0 +1,142 @@
+{
+  "id": "hardware/pcie-and-interconnects",
+  "topic": "hardware",
+  "pageId": "hardware/pcie-and-interconnects",
+  "pagePath": "hardware/pcie-and-interconnects.md",
+  "title": "PCIe and Interconnects",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "An 8-GPU node shows low AllReduce bandwidth. Which topology and link-speed checks do you run first, and in what order?",
+    "Why can a GPU and NIC that are both \"fast\" still underperform if they sit behind different NUMA root complexes?",
+    "How do you compute real PCIe payload bandwidth from GT/s and lane width, and why is this different from transfer rate?",
+    "What operational symptoms distinguish PCIe link downtraining from software bottlenecks?",
+    "When is CXL.mem useful compared to adding local DIMMs, and what latency penalty should you expect?",
+    "Why does NVLink/NVSwitch drastically change multi-GPU collective behavior versus pure PCIe topologies?",
+    "How does GPUDirect RDMA remove copies, and what hardware placement rules must hold for it to work well?",
+    "Which AER error classes are safe to ignore transiently and which require immediate remediation?",
+    "How do PCIe switches alter oversubscription behavior for mixed GPU/NIC/NVMe traffic?",
+    "Why is interconnect architecture often the first scaling wall in AI/HPC systems before compute saturation?"
+  ],
+  "rawMarkdown": "# PCIe and Interconnects\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An 8-GPU node shows low AllReduce bandwidth. Which topology and link-speed checks do you run first, and in what order?\n2. Why can a GPU and NIC that are both \"fast\" still underperform if they sit behind different NUMA root complexes?\n3. How do you compute real PCIe payload bandwidth from GT/s and lane width, and why is this different from transfer rate?\n4. What operational symptoms distinguish PCIe link downtraining from software bottlenecks?\n5. When is CXL.mem useful compared to adding local DIMMs, and what latency penalty should you expect?\n6. Why does NVLink/NVSwitch drastically change multi-GPU collective behavior versus pure PCIe topologies?\n7. How does GPUDirect RDMA remove copies, and what hardware placement rules must hold for it to work well?\n8. Which AER error classes are safe to ignore transiently and which require immediate remediation?\n9. How do PCIe switches alter oversubscription behavior for mixed GPU/NIC/NVMe traffic?\n10. Why is interconnect architecture often the first scaling wall in AI/HPC systems before compute saturation?\n\n## Mental Model\nInterconnects are data-movement fabrics with strict topology and signaling limits.\n\n- PCIe is the general-purpose host I/O fabric.\n- NVLink/NVSwitch are high-bandwidth GPU fabrics.\n- CXL extends PCIe physical links with cache/memory coherence semantics.\n- InfiniBand provides network-level RDMA transport, but NICs still attach through PCIe.\n\nMost performance failures are not single-device limits; they are path limits (hops, shared uplinks, root-complex locality, and protocol overhead).\n\n## Control Flow / Architecture\nTypical GPU-network data path without GDR:\n\n1. NIC DMA writes packet payload into host DRAM.\n2. CPU/driver stack orchestrates copy from host DRAM to GPU memory.\n3. GPU consumes data.\n\nWith GPUDirect RDMA:\n\n1. NIC DMA targets GPU memory directly.\n2. CPU avoids data-copy path and mainly coordinates control flow.\n\nTopology-sensitive path selection:\n\n1. Identify device BDFs.\n2. Map each device to NUMA/root complex.\n3. Check negotiated PCIe generation/width.\n4. Check whether path traverses switch uplinks or socket-to-socket interconnect.\n5. Align process, memory, and IRQ affinity with local root complex.\n\n## Internal Mechanics\n### 1) PCIe fundamentals\nPCIe replaced legacy shared parallel PCI with point-to-point serial links.\n\nCore terms:\n\n- Lane: one differential TX pair + one differential RX pair.\n- Link width: aggregation of lanes (`x1`, `x4`, `x8`, `x16`).\n- Typical usage:\n  - NVMe drives: often `x4`\n  - GPUs/HCAs: often `x16`\n\nTransfer rate vs payload bandwidth:\n\n- Gen3+ uses 128b/130b line encoding.\n- For Gen3/4/5, effective payload approximation:\n  - `BW(GB/s) ~= (GT/s * lanes * (128/130)) / 8`\n\nExample (correct PCIe 4.0 x16 math):\n\n- `16 GT/s * 16 * (128/130) / 8 ~= 31.5 GB/s` unidirectional.\n- PCIe 5.0 x16 doubles that to about `~63 GB/s` practical payload bandwidth (`32 GT/s * 16 * 128/130 / 8`), which is why a downtrained Gen5 x16 link can silently behave like the previous generation.\n\nGeneration table (headline signaling rates):\n\n- Gen3: 8 GT/s\n- Gen4: 16 GT/s\n- Gen5: 32 GT/s\n- Gen6: 64 GT/s (PAM4 signaling, additional FEC/FLIT behavior)\n\n### 2) PCIe topology\nTopology components:\n\n- Root Complex (RC): CPU-side host controller, root of PCIe hierarchy.\n- Endpoints: GPUs, NICs, NVMe, accelerators.\n- Switches: fan-out devices enabling many endpoints under one uplink.\n- Bridges: connect PCIe domains and, where needed, bridge to legacy PCI compatibility paths.\n\nEnumeration:\n\n- firmware (POST) and OS PCI subsystem enumerate devices/functions.\n- Linux device tree visible under `/sys/bus/pci/devices/`.\n\nAddressing:\n\n- BDF notation: `domain:bus:device.function` (for example `0000:81:00.0`).\n\nOperational consequence:\n\n- devices under the same switch share upstream bandwidth to root complex.\n- each PCIe switch hop also adds latency, commonly in the `~100-200 ns` class, which is usually small for bulk transfer but very visible in stacked topologies and latency-sensitive DMA paths.\n\n### 3) PCIe error handling (AER)\nAER classes:\n\n- Correctable: hardware recovered (often no direct outage, but trend matters).\n- Uncorrectable non-fatal: transaction/device reset may recover.\n- Uncorrectable fatal: often requires link reset or host-level intervention.\n\nCommon causes:\n\n- marginal signal integrity\n- bad riser/cable/connector\n- thermal/power instability\n- failing endpoint/switch\n\nWhere to observe:\n\n```bash\ndmesg | grep -i 'aer\\|pcie'\nls /sys/bus/pci/devices/<BDF>/ | grep aer\nrasdaemon --show-events | grep -i -E 'aer|pcie'\n```\n\nOperational rule:\n- healthy stable links should produce near-zero AER traffic.\n- a correctable-error trend climbing into tens or hundreds of events per hour on one path is an early degradation signal even if jobs still \"work.\"\n\n### 4) NUMA affinity and PCIe placement\nPCIe root complexes are socket-local.\n\nImplication:\n\n- DMA is fastest when device and target memory are on the same NUMA node.\n- remote memory target forces traffic over UPI/Infinity Fabric, adding latency and consuming shared socket-interconnect bandwidth.\n\nCheck device NUMA:\n\n```bash\ncat /sys/bus/pci/devices/<BDF>/numa_node\n```\n\nPlacement rule:\n\n- co-locate device-driving process threads and memory allocations with device-local NUMA node.\n\n### 5) CXL (Compute Express Link)\nCXL is built on PCIe physical/electrical layer but adds coherent protocols.\n\nProtocol subsets:\n\n- CXL.io: PCIe-like non-coherent I/O/config path.\n- CXL.cache: device-side caching of host memory with coherence.\n- CXL.mem: host coherent access to device-attached memory.\n\nVersion progression:\n\n- CXL 1.1 -> 2.0 -> 3.0 expands switching, pooling, and fabric capabilities.\n\nInfrastructure use case:\n\n- memory expansion/pooling devices exposed as coherent memory resources (often surfaced as additional NUMA domains by platform software).\n- expected latency is much higher than local DRAM (commonly ~200-300 ns class vs ~80 ns local DRAM class).\n\nWhy it matters:\n\n- enables capacity disaggregation experiments for memory-constrained workloads (for example LLM serving), but with clear latency tradeoffs.\n\n### 6) NVLink and NVSwitch\nNVLink:\n\n- NVIDIA high-bandwidth GPU-to-GPU interconnect.\n- avoids PCIe bottlenecks for intra-node GPU collectives.\n\nRepresentative aggregate bandwidth classes:\n\n- NVLink 3 (A100): ~600 GB/s bidirectional aggregate\n- NVLink 4 (H100): ~900 GB/s bidirectional aggregate\n\nNVSwitch:\n\n- switch fabric for NVLink.\n- in HGX/DGX-class systems enables high-bandwidth all-to-all GPU connectivity.\n\nTopology tools:\n\n```bash\nnvidia-smi nvlink --status\nnvidia-smi topo -m\n```\n\nCollective impact:\n\n- compared with PCIe 5.0 x16 (~64 GB/s class each direction), NVLink4 class fabrics at ~900 GB/s are about `900/64 ~= 14x` higher for communication-heavy GPU paths.\n\n### 7) GPU Direct RDMA (GDR)\nGDR enables NIC <-> GPU memory DMA without host-memory bounce buffers.\n\nWithout GDR:\n\n- NIC -> host DRAM -> GPU memory (extra copy and CPU involvement).\n\nWith GDR:\n\n- NIC DMA directly into GPU HBM mappings.\n\nRequirements (typical):\n\n- GPUDirect-capable NIC (for example ConnectX families)\n- supported NVIDIA driver/CUDA stack\n- `nvidia_peermem` (or legacy `nv_peer_mem`) path available\n- topology locality: NIC and GPU preferably under same root complex/NUMA domain\n\nVerification anchors:\n\n```bash\nibv_devinfo\nlsmod | grep -E 'nvidia_peermem|nv_peer_mem'\nnvidia-smi topo -m\nbandwidthTest\n```\n\n### 8) InfiniBand overview (PCIe context)\nInfiniBand provides native RDMA transport at network layer (not TCP/IP data path).\n\nPCIe relevance:\n\n- HCAs are PCIe endpoints.\n- HCA PCIe generation/width and NUMA locality cap host<->network and GPU<->network transfer ceilings.\n\nFor deeper IB/RDMA transport internals, see `hardware/network-hardware.md`.\n\n## Operational Relevance\n- Multi-GPU training: interconnect topology often dominates scaling efficiency once model compute kernels are optimized.\n- LLM serving: host-to-device staging and KV-cache movement are sensitive to PCIe/NUMA path quality.\n- HPC clusters: collective and checkpoint traffic can saturate shared switch uplinks before compute saturates.\n- Reliability: rising AER correctable errors are often early indicators of future fatal link instability.\n\n## Debugging / Failure Scenarios\n### 1) AllReduce throughput lower than expected on 8-GPU node\n1. Inspect GPU fabric matrix: `nvidia-smi topo -m`.\n2. Confirm NVLink status: `nvidia-smi nvlink --status`.\n3. Verify negotiated PCIe width/speed per GPU/NIC (`lspci -vv`).\n4. Check for downtrained links (for example x16 -> x8).\n5. Validate process and memory affinity versus device NUMA nodes.\n\n### 2) GPUDirect RDMA underperforming\n1. Verify `nvidia_peermem`/`nv_peer_mem` module presence.\n2. Confirm NIC and GPU locality (same root complex preferred).\n3. Check HCA and GPU BDF placement under PCIe tree.\n4. Compare latency/bandwidth with and without GDR path enabled.\n\n### 3) Intermittent device resets under load\n1. Inspect AER logs for non-fatal/fatal patterns.\n2. Correlate with thermal/power windows and cable/riser conditions.\n3. If persistent, isolate endpoint/switch and test slot migration.\n\n### 4) CXL memory expansion appears but latency spikes\n1. Confirm NUMA exposure and placement policy.\n2. Keep latency-sensitive allocations on local DRAM.\n3. Use expanded memory for capacity-tier workloads tolerant of higher access latency.\n\n### 5) NVMe + NIC contention under shared PCIe switch\n1. Map endpoints under switch and identify upstream width.\n2. Measure concurrent throughput and tail latency.\n3. Rebalance device placement across root complexes where possible.\n\n## Observability\nCore topology and link-state commands:\n\n```bash\nlspci -tv\nlspci -vv -s <BDF>\nsetpci -s <BDF> CAP_EXP+12.w\ncat /sys/bus/pci/devices/<BDF>/current_link_speed\ncat /sys/bus/pci/devices/<BDF>/current_link_width\ncat /sys/bus/pci/devices/<BDF>/numa_node\nnvidia-smi topo -m\nnvidia-smi nvlink --status\n```\n\nError and health visibility:\n\n```bash\ndmesg | grep -i 'aer\\|pcie'\njournalctl -k | grep -i -E 'aer|pcie|nvlink'\nrasdaemon --show-events | grep -i -E 'pcie|aer|mce'\n```\n\nWhat to baseline:\n\n1. link width/speed for every critical endpoint\n2. AER error rates (correctable trend, non-fatal/fatal events)\n3. GPU-GPU and GPU-NIC topology consistency across fleet\n4. NUMA locality compliance for GPU/NIC processes and IRQs\n\n## References\n- PCI Express Base Specifications (PCI-SIG): https://pcisig.com/specifications\n- CXL Specifications (CXL Consortium): https://www.computeexpresslink.org/\n- NVIDIA NVLink overview: https://www.nvidia.com/en-us/data-center/nvlink/\n- NVIDIA NVSwitch architecture overview: https://resources.nvidia.com/en-us-tensor-core/nvidia-nvswitch-technology-overview\n- NVIDIA GPUDirect RDMA documentation: https://docs.nvidia.com/cuda/gpudirect-rdma/\n- Linux PCIe AER documentation: https://docs.kernel.org/PCI/pcieaer-howto.html\n- `lspci(8)` man page: https://man7.org/linux/man-pages/man8/lspci.8.html\n- `setpci(8)` man page: https://man7.org/linux/man-pages/man8/setpci.8.html\n- NVIDIA `nvidia-smi` documentation (topology/NVLink commands): https://docs.nvidia.com/deploy/nvidia-smi/index.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from PCIe and Interconnects on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where PCIe and Interconnects is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where PCIe and Interconnects is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-pcie-fundamentals",
+      "title": "1) PCIe fundamentals",
+      "level": 3
+    },
+    {
+      "id": "2-pcie-topology",
+      "title": "2) PCIe topology",
+      "level": 3
+    },
+    {
+      "id": "3-pcie-error-handling-aer",
+      "title": "3) PCIe error handling (AER)",
+      "level": 3
+    },
+    {
+      "id": "4-numa-affinity-and-pcie-placement",
+      "title": "4) NUMA affinity and PCIe placement",
+      "level": 3
+    },
+    {
+      "id": "5-cxl-compute-express-link",
+      "title": "5) CXL (Compute Express Link)",
+      "level": 3
+    },
+    {
+      "id": "6-nvlink-and-nvswitch",
+      "title": "6) NVLink and NVSwitch",
+      "level": 3
+    },
+    {
+      "id": "7-gpu-direct-rdma-gdr",
+      "title": "7) GPU Direct RDMA (GDR)",
+      "level": 3
+    },
+    {
+      "id": "8-infiniband-overview-pcie-context",
+      "title": "8) InfiniBand overview (PCIe context)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-allreduce-throughput-lower-than-expected-on-8-gpu-node",
+      "title": "1) AllReduce throughput lower than expected on 8-GPU node",
+      "level": 3
+    },
+    {
+      "id": "2-gpudirect-rdma-underperforming",
+      "title": "2) GPUDirect RDMA underperforming",
+      "level": 3
+    },
+    {
+      "id": "3-intermittent-device-resets-under-load",
+      "title": "3) Intermittent device resets under load",
+      "level": 3
+    },
+    {
+      "id": "4-cxl-memory-expansion-appears-but-latency-spikes",
+      "title": "4) CXL memory expansion appears but latency spikes",
+      "level": 3
+    },
+    {
+      "id": "5-nvme-nic-contention-under-shared-pcie-switch",
+      "title": "5) NVMe + NIC contention under shared PCIe switch",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

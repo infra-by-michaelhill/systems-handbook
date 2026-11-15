@@ -1,0 +1,26 @@
+{
+  "id": "hardware-power-and-thermal",
+  "topic": "hardware",
+  "pageId": "hardware/power-and-thermal",
+  "pagePath": "hardware/power-and-thermal.md",
+  "title": "Power and Thermal",
+  "estimatedDuration": "7m",
+  "script": "Power and thermal behavior form a closed loop around performance. More switching activity draws more power, more power becomes heat, and if that heat is not removed fast enough, firmware and drivers reduce clocks or current to stay within safety limits.\n\nThat is why power policy and cooling design are first-order performance controls. Nameplate TDP is not a reliable predictor of sustained draw. Turbo windows, rack-level coincidence, airflow, fan behavior, and facility constraints all shape real throughput. A rack can be within average kilowatt budget and still throttle under synchronized bursts or poor thermal distribution.\n\nCPU P-states, C-states, RAPL, GPU power caps, and locked clocks are all ways of choosing how deterministic or aggressive you want performance to be. Latency-sensitive services may prefer fewer deep idle states. Throughput-oriented jobs may need stable clocks for reproducibility. Training clusters may need power policy that respects facility headroom rather than maximizing one-node peak.\n\nOperationally, power and thermal incidents often masquerade as generic performance regressions. If throughput decays over time, check throttling reasons, temperature trends, and rack conditions before blaming the model or application.",
+  "sections": [
+    {
+      "title": "Performance Lives Inside A Thermal Loop",
+      "text": "Workload demand becomes power draw, then heat, then throttling if cooling and policy cannot sustain the operating point.",
+      "startPercent": 0
+    },
+    {
+      "title": "Policy Shapes Behavior",
+      "text": "P-states, C-states, power caps, and clock controls decide whether the system optimizes for burst speed, determinism, or facility safety.",
+      "startPercent": 36
+    },
+    {
+      "title": "Check Environment Before Blaming Software",
+      "text": "Long-running regressions often reflect thermal or power policy limits rather than application changes, especially in dense racks and accelerator nodes.",
+      "startPercent": 72
+    }
+  ]
+}

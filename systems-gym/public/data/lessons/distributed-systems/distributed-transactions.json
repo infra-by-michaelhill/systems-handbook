@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-distributed-transactions",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/distributed-transactions",
+  "pagePath": "distributed-systems/distributed-transactions.md",
+  "title": "Distributed Transactions",
+  "estimatedDuration": "8m",
+  "script": "Distributed transactions are agreements about side effects under partial failure. Every design has to answer the same questions: who decides commit, how participants persist intent, what happens if decision messages are lost, and how retries avoid duplication.\n\nTwo-phase commit gives strong atomicity but pays for it with coordinator dependence, durable prepare records, and blocking behavior. Participants that vote yes can become stuck in an in-doubt state, holding locks until the final decision is recovered. That is why 2PC problems are not just latency problems. They are availability and operator-recovery problems.\n\nSagas and outbox patterns move the burden elsewhere. Sagas use local commits plus compensation, which reduces global blocking but makes correctness depend on careful rollback semantics. Outbox plus CDC keeps one local database transaction authoritative and pushes the rest into idempotent downstream consumers. Neither approach is \"weaker\" in a simplistic sense. They are different correctness contracts with different blast-radius behavior.\n\nThe key operational theme is idempotency and fencing. Retries are inevitable. Locks without fencing still allow stale owners to write. Exactly-once messaging claims do not eliminate end-to-end duplicate side effects by themselves. When distributed transaction behavior looks wrong, inspect intent durability, coordinator state, compensation semantics, and the exact point where a repeated action stopped being harmless.",
+  "sections": [
+    {
+      "title": "Atomicity Under Failure",
+      "text": "Distributed transactions are about who is allowed to decide commit and how participants recover when the decision path is interrupted.",
+      "startPercent": 0
+    },
+    {
+      "title": "2PC Versus Weaker Coordination",
+      "text": "Two-phase commit centralizes certainty but can block, while sagas and outbox patterns trade that blocking for compensation and reconciliation complexity.",
+      "startPercent": 35
+    },
+    {
+      "title": "Idempotency Is Nonoptional",
+      "text": "Retries, lock expiry, and repeated delivery mean correctness usually depends on idempotent side effects and fenced ownership, not on protocol names alone.",
+      "startPercent": 71
+    }
+  ]
+}

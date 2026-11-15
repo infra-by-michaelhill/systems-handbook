@@ -1,0 +1,637 @@
+{
+  "topic": "ml-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "ml-systems-scenario-01",
+      "topic": "ml-systems",
+      "title": "Interactive Inference Fleet Hits High GPU Utilization but TTFT Collapses",
+      "context": "An interactive LLM service still shows high GPU utilization and respectable aggregate tokens per second, but user-visible TTFT degrades sharply under bursty traffic. Engineers are split between blaming the model itself, the scheduler, and insufficient replica count. You need to determine whether this is a compute shortage, a queueing and admission problem, or a request-shape problem.",
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "inference",
+        "ttft",
+        "queueing",
+        "admission-control"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-01-f1",
+          "question": "What is the first useful diagnosis frame when TTFT collapses while GPUs still look busy and productive?",
+          "answer": "Treat it as a queueing and scheduling incident first, not a generic model-speed regression. High GPU utilization can occur in both healthy throughput regimes and unhealthy overload regimes. The first question is whether requests are waiting too long to enter prefill because admission is too loose, long prompts are consuming the token budget, or batching policy is optimizing utilization at the expense of tail latency. Inference latency failures are often about work entering the system faster than it can be started, not about the forward pass suddenly becoming slower.\n\nThe correct split is queueing and admission versus raw compute throughput.",
+          "hint": "High device activity does not distinguish healthy batching from queue collapse.",
+          "answerChecklist": [
+            "separate queueing and admission failure from model compute slowdown",
+            "inspect prompt-shape and scheduler effects before scaling blindly",
+            "treat TTFT as a queueing signal, not only a GPU signal"
+          ],
+          "expectedSignals": [
+            "queue depth and queue age",
+            "prompt length distribution or long-request burst",
+            "admitted versus rejected or delayed request counts"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-01-f2",
+          "question": "Why are replica count and raw GPU utilization poor primary explanations by themselves for this class of incident?",
+          "answer": "Because they do not describe whether the fleet is serving the right work within latency policy. A fleet can have enough theoretical compute and still fail TTFT if the scheduler over-admits long prompts, allows queues to grow unbounded, or scales too slowly relative to burst size. Raw utilization cannot tell you whether the service is healthy or merely saturated. Inference control requires latency-correlated signals and fast admission boundaries, not just more replicas reacting after the queue has already formed.\n\nThis is why admission control is often the first line of defense and autoscaling the slower second line.",
+          "answerChecklist": [
+            "utilization alone cannot distinguish healthy load from unhealthy backlog",
+            "autoscaling is slower than admission control for burst protection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-02",
+      "topic": "ml-systems",
+      "title": "Serving Throughput Looks Fine but KV Pressure Makes Latency Erratic",
+      "context": "A long-context serving tier maintains decent average throughput, but p95 and p99 latency become unstable after the request mix shifts toward longer prompts and longer generations. GPU compute does not look fully saturated, and the team is debating whether to raise concurrency or reduce context limits. You need to determine whether KV cache pressure, fragmentation, or overly aggressive scheduler policy is now the real binding constraint.",
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/inference-latency-and-tail-control.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kv-cache",
+        "continuous-batching",
+        "latency",
+        "memory"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-02-f1",
+          "question": "What do you check first to prove KV behavior, not raw compute, is driving the instability?",
+          "answer": "Start with the memory-allocation view of the service: active sequence count, queued sequence count, KV residency or utilization, eviction rate, and prompt-token mix. Long-context serving often fails because the scheduler is packing requests into a finite KV budget, not because the Tensor Cores are maxed out. If cache utilization is near the edge, evictions or conservative admission turns can make latency unstable even while average throughput remains good.\n\nThe first useful move is to inspect the service as a cache allocator and scheduler, not just as a model runner.",
+          "hint": "Serving capacity is often better measured in active cached tokens than in GPUs.",
+          "answerChecklist": [
+            "inspect KV residency or utilization before blaming raw compute",
+            "treat active cached tokens and eviction churn as first-class signals",
+            "connect latency instability to request-shape change"
+          ],
+          "expectedSignals": [
+            "KV utilization or cache-usage percentage",
+            "eviction or pause-resume behavior",
+            "active sequence count and queued token pressure"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-02-f2",
+          "question": "Why can raising concurrency make the system look busier while making latency worse?",
+          "answer": "Because more concurrency is only helpful if the extra work fits the KV budget cleanly. If the system is already close to its cache limit, raising sequence count can create fragmentation, eviction churn, and longer waiting time before useful work starts. The service may appear busier, but user-visible latency gets worse because the scheduler is now spending more effort managing memory pressure and queueing than serving promptly.\n\nFor long-context fleets, utilization and stability are a tradeoff, not a single knob.",
+          "answerChecklist": [
+            "more concurrency can worsen queueing and KV churn near capacity",
+            "higher utilization is not automatically higher user-value"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-03",
+      "topic": "ml-systems",
+      "title": "Autoscaler Adds Capacity but Queue Keeps Growing During a Burst",
+      "context": "A major tenant burst hits the inference fleet. The autoscaler reacts and launches more replicas, but the request queue keeps growing and rejection decisions stay inconsistent across tenants. Operators suspect the autoscaler is broken, but others point out the new replicas spend most of their early life loading weights and warming up. You need to decide whether the actual failure is scaling policy, warm-capacity policy, or admission control.",
+      "relatedPages": [
+        "ml-systems/inference-autoscaling-and-admission-control.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "autoscaling",
+        "warmup",
+        "admission",
+        "capacity"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-03-f1",
+          "question": "What is the correct diagnosis frame when scaling events happen but user-visible latency and queue depth do not improve?",
+          "answer": "Separate requested capacity from ready-to-serve warm capacity. Inference autoscaling is slow because artifact fetch, weight load, memory admission, and warmup all happen before the new replicas can actually absorb traffic. If admission limits are weak during that gap, the system converts a short burst into a large backlog before new capacity is useful. The immediate question is not whether the autoscaler launched pods. It is whether the fleet had enough warm or quickly warmable capacity and whether admission control protected the queue while scaling lagged.\n\nIn practice, this is often a warm-capacity and admission problem more than an autoscaler bug.",
+          "answerChecklist": [
+            "distinguish launched replicas from truly warm capacity",
+            "treat autoscaling lag and admission policy as coupled control loops",
+            "check whether queue growth happened before new capacity was actually ready"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-03-f2",
+          "question": "Why can a technically successful rollout or scale-up still behave like a capacity incident?",
+          "answer": "Because process liveness and model readiness are not the same thing. A replica that has started but has not finished loading weights, allocating memory, or completing warmup is not meaningful serving capacity yet. If traffic shift or scaling policy counts those instances too early, the control plane overestimates available capacity and under-defends the queue. The result is a self-inflicted tail event even though every component is 'healthy' on paper.\n\nCapacity planning for model fleets must account for cold-start stages, not just final replica count.",
+          "answerChecklist": [
+            "process start is not the same as model-ready capacity",
+            "cold-start stages must be included in capacity math"
+          ],
+          "expectedSignals": [
+            "time from launch to ready-to-serve",
+            "queue growth during the warmup window",
+            "ready-but-cold versus truly warmed instance count"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-04",
+      "topic": "ml-systems",
+      "title": "Training Run Hangs Without Exiting and One Rank Falls Behind",
+      "context": "A large distributed training job runs normally for hours and then stops making progress. No rank exits cleanly, but one rank starts arriving much later at synchronization points. GPU utilization on that node does not obviously collapse, and application engineers are unsure whether to blame the model, NCCL, or the input path. You need to decide whether this is a collective issue, a straggler, or a node-local platform problem.",
+      "relatedPages": [
+        "ml-systems/training-at-scale.md",
+        "ml-systems/training-failure-modes.md",
+        "ml-systems/training-performance-engineering.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "training",
+        "straggler",
+        "nccl",
+        "hang"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-04-f1",
+          "question": "What do you check first when one rank consistently becomes the laggard in an otherwise synchronous job?",
+          "answer": "Prove whether the rank is compute-slow, communication-slow, or feed-slow before changing the model. Compare per-rank barrier timing, communication spans, and node-local health or topology evidence. A rank with normal-looking utilization can still be the straggler because of NIC issues, PCIe topology mismatch, host jitter, or a local data-loading stall. In synchronous training, one slow rank defines the step time for everyone else, so the first task is to classify the lag path, not to average the cluster and call it healthy.\n\nThe right workflow is per-rank decomposition, not aggregate cluster intuition.",
+          "hint": "Normal GPU utilization does not clear the rank; it may still be late for reasons outside pure compute.",
+          "answerChecklist": [
+            "compare per-rank barrier and communication timing",
+            "separate compute, communication, and input-pipeline lag",
+            "treat one-rank outliers as node-local or topology clues"
+          ],
+          "expectedSignals": [
+            "per-rank barrier skew",
+            "communication fraction or NCCL wait behavior",
+            "node-local fabric, PCIe, or host-jitter anomalies"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-04-f2",
+          "question": "Why do distributed training jobs often appear to hang rather than fail fast when one rank goes bad?",
+          "answer": "Because synchronous training pipelines spend much of their life waiting at coordination boundaries. If one rank is late or stuck, the others can remain alive and blocked at collective or barrier edges without producing a clean application error. Without strong timeout and failure handling policy, the system preserves the appearance of life while making no useful progress. That is why training failure triage must include communication-state and rank-skew evidence, not only process exit codes.\n\nA hang is often the visible form of one bad participant in a coordinated system.",
+          "answerChecklist": [
+            "synchronous training can stall on one bad participant without exiting",
+            "timeout and collective observability matter more than simple process liveness"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-05",
+      "topic": "ml-systems",
+      "title": "GPU Utilization Drops but There Are No XIDs or Fabric Errors",
+      "context": "A training fleet shows a broad drop in GPU utilization and tokens per second, but hardware and network health look mostly clean. The slowdown correlates with a recent dataset or preprocessing change rather than with a node rollout. Some engineers want to tune NCCL or blame the scheduler anyway. You need to determine whether the real bottleneck is the data-loading and input pipeline.",
+      "relatedPages": [
+        "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/foundations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dataloader",
+        "input-pipeline",
+        "gpu-utilization",
+        "tokens-per-second"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-05-f1",
+          "question": "What is the first useful split when GPU utilization falls but hardware and collective health still look clean?",
+          "answer": "Ask whether the GPUs are waiting for data rather than waiting on each other. If the slowdown aligns with a dataset or preprocessing change, the input pipeline becomes the leading suspect: shard imbalance, expensive tokenization, worker contention, pinned-memory problems, or slower host-to-device feed. Low utilization with clean hardware often means the accelerators are underfed rather than broken.\n\nThe first job is to measure data-loader wait and batch-ready latency, not to assume the cluster fabric is at fault.",
+          "answerChecklist": [
+            "separate input starvation from hardware or collective failure",
+            "connect the regression to the changed data or preprocessing path",
+            "measure waiting-for-batch time explicitly"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-05-f2",
+          "question": "Why can increasing workers or parallelism make the situation worse instead of better?",
+          "answer": "Because the input path is a supply chain with its own bottlenecks. More workers only help if storage, shared memory, CPU, and transform cost can support them. If the pipeline is already contending on one of those stages, extra workers simply add overhead and interference. That can make the GPUs wait even longer despite an apparently more 'parallel' input configuration.\n\nIn ML systems, more loader parallelism is a hypothesis to test, not a safe default.",
+          "answerChecklist": [
+            "more workers can increase contention rather than throughput",
+            "treat storage, CPU, and shared-memory limits as part of the pipeline bottleneck"
+          ],
+          "expectedSignals": [
+            "data-loader wait time or batch-ready latency",
+            "worker health or restart behavior",
+            "host-to-device copy time and storage-read imbalance"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-06",
+      "topic": "ml-systems",
+      "title": "Job Resumes from Checkpoint but Loss Curve Jumps the Wrong Way",
+      "context": "A long training run fails, resumes from a recent checkpoint, and then shows a noticeably worse loss trajectory than before the interruption. The checkpoint files exist and pass basic size checks, so some engineers assume the restart is valid and the divergence is just randomness. You need to determine whether the run is truly recoverable or whether the checkpoint omitted critical state.",
+      "relatedPages": [
+        "ml-systems/checkpointing-at-scale.md",
+        "ml-systems/training-failure-modes.md",
+        "ml-systems/training-at-scale.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "checkpoint",
+        "resume",
+        "optimizer-state",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-06-f1",
+          "question": "What is the right diagnosis frame when resume technically succeeds but the post-restart training trajectory is clearly worse?",
+          "answer": "Treat it as a state-integrity problem first, not as harmless randomness. A checkpoint that exists and loads is not automatically complete. Missing optimizer state, scheduler state, RNG state, or data-loader position can produce a run that looks alive but is no longer on the same trajectory. Size checks only prove the file is present, not that the checkpoint can restore the same training state.\n\nThe correct question is which parts of training state were preserved well enough to reproduce the intended path.",
+          "hint": "A valid file is not the same thing as a valid resume state.",
+          "answerChecklist": [
+            "distinguish checkpoint existence from checkpoint completeness",
+            "treat optimizer, scheduler, RNG, and data position as resume-critical state",
+            "assume trajectory drift is a real signal until disproven"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-06-f2",
+          "question": "Why is load-and-verify materially more valuable than file-size validation for large training checkpoints?",
+          "answer": "Because many expensive checkpoint failures are semantic rather than structural. The file can be the expected size and still contain the wrong keys, wrong shapes, incomplete sharded state, or stale optimizer information. Only load-and-verify proves that the checkpoint can reconstruct the intended world. In large-scale training, discovering checkpoint corruption only after the next failure can cost many GPU-hours or days of progress.\n\nValidation must answer 'can I resume correctly?' rather than only 'did bytes get written?'",
+          "answerChecklist": [
+            "semantic checkpoint validation matters more than file existence alone",
+            "load-and-verify catches missing or mismatched state that size checks miss"
+          ],
+          "expectedSignals": [
+            "loaded step count versus expected step",
+            "optimizer and scheduler state presence",
+            "resume behavior relative to the pre-checkpoint loss curve"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-07",
+      "topic": "ml-systems",
+      "title": "70B Training Run Slows After a Topology Repack",
+      "context": "A 70B training job using TP, PP, and DP shows a large MFU drop after the scheduler starts placing jobs differently across the cluster. Nothing changed in model code or batch size, but per-layer communication time is up and the slowdown appears only on the largest jobs. Engineers suspect NCCL broadly, while operators suspect the parallel groups no longer align with the intended NVLink and rack topology.",
+      "relatedPages": [
+        "ml-systems/model-parallelism.md",
+        "compute-platforms/collective-communication.md",
+        "hardware/pcie-and-interconnects.md",
+        "orchestration/kubernetes-scheduling.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "model-parallelism",
+        "topology",
+        "tensor-parallelism",
+        "mfu"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-07-f1",
+          "question": "What would you check first to prove this is topology and group-mapping damage instead of a generic NCCL regression?",
+          "answer": "Check whether TP, PP, and DP groups still map to the intended physical boundaries. Compare intended versus actual rank placement, per-layer collective timing, and whether tensor-parallel traffic now crosses slower links than before. If only the largest 3D-parallel jobs regress after a placement change, the highest-signal hypothesis is that group alignment to NVLink, node, or rack boundaries has degraded.",
+          "hint": "The symptom appears only where communication is embedded deepest into the layer path.",
+          "answerChecklist": [
+            "compare intended group topology with actual rank placement",
+            "inspect per-layer collective timing rather than only whole-step time",
+            "focus on whether TP traffic now crosses slower boundaries"
+          ],
+          "expectedSignals": [
+            "rank-to-node and node-to-rack mapping",
+            "per-layer AllReduce latency increase",
+            "largest jobs regressing more than small jobs"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-07-f2",
+          "question": "Why do large 3D-parallel jobs expose topology mistakes much more sharply than smaller or mostly data-parallel jobs?",
+          "answer": "Because tensor and pipeline parallelism inject communication into the middle of the layer path, not only at step boundaries. A bad placement therefore taxes the critical path repeatedly, and every micro-batch pays the cost. Smaller or mostly data-parallel jobs may still communicate heavily, but they are less sensitive to per-layer latency and topology mismatch inside forward and backward execution.",
+          "answerChecklist": [
+            "3D parallel jobs pay communication cost repeatedly inside the step",
+            "topology mistakes hurt TP and PP more sharply than coarse DP-only traffic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-08",
+      "topic": "ml-systems",
+      "title": "Control Plane Rollout Sends Long-Context Traffic to the Wrong Pool",
+      "context": "After a model rollout, p99 latency spikes for one tenant class while serving pods still report healthy process status. The issue is worst for long-context requests, and rollback of traffic weights only partially helps. Operators suspect the routing layer, model metadata, and warm-capacity policy converged in the wrong order.",
+      "relatedPages": [
+        "ml-systems/inference-control-plane.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "service-architecture/sharding-discovery-and-config.md",
+        "sre/change-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "inference-control-plane",
+        "routing",
+        "rollout",
+        "warm-capacity"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-08-f1",
+          "question": "What is the first useful split when pod health looks fine but one request class regresses immediately after a control-plane change?",
+          "answer": "Split host health from fit and placement health. If long-context traffic is the only thing regressing, the first question is whether routing and metadata convergence preserved request-to-capacity fit: correct model version, tokenizer, hardware class, and warm pool for that request shape. Healthy pods only prove processes are alive. They do not prove the control plane is still assigning requests to suitable capacity.",
+          "hint": "A healthy process can still be the wrong place to send this request.",
+          "answerChecklist": [
+            "separate pod liveness from routing-fit correctness",
+            "check request-shape-to-capacity matching after rollout",
+            "focus on metadata convergence and warm-pool placement"
+          ],
+          "expectedSignals": [
+            "applied config version by pool",
+            "request-class to hardware-class routing",
+            "warm capacity available on old and new versions"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-08-f2",
+          "question": "Why can rolling back traffic weight alone fail to restore service quickly in this class of incident?",
+          "answer": "Because traffic weight and capacity placement are separate pieces of control-plane state. If the old version no longer has enough warm or correctly placed capacity, sending traffic back there only recreates overload on a different pool. A safe rollback must restore both routing policy and the serving topology needed to absorb the traffic.",
+          "answerChecklist": [
+            "traffic weight rollback is incomplete without warm-capacity rollback",
+            "serving topology and routing policy must converge together during recovery"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-09",
+      "topic": "ml-systems",
+      "title": "Training Quality Drifts After a Cluster-Size Change",
+      "context": "A data-refresh run is repeated on a larger cluster with the same model code and nominal random seed, but evaluation shifts noticeably and a few loss spikes appear at different steps. Throughput is fine, and no one sees obvious hardware problems. The team needs to determine whether the real cause is in the data pipeline rather than the model itself.",
+      "relatedPages": [
+        "ml-systems/data-pipelines.md",
+        "ml-systems/training-at-scale.md",
+        "software-engineering/failure-aware-python.md",
+        "distributed-systems/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "data-pipelines",
+        "reproducibility",
+        "sharding",
+        "training-quality"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-09-f1",
+          "question": "What is the first useful diagnosis frame when model code and seed are unchanged but quality shifts after a world-size change?",
+          "answer": "Treat the data path as part of the experiment definition. Check whether shard assignment, shuffle order, packing boundaries, tokenizer behavior, or worker timing changed when the world size changed. If the effective sequence of training examples is no longer the same, the run is not truly the same experiment even though the model code and nominal seed match.",
+          "hint": "Same code plus same seed is not enough when the data supply chain changes shape.",
+          "answerChecklist": [
+            "world-size changes can alter the effective data order",
+            "inspect sharding, shuffle, and packing before blaming model math",
+            "treat data-path reproducibility as first-class state"
+          ],
+          "expectedSignals": [
+            "different shard-to-rank assignment",
+            "changed packing or document-boundary behavior",
+            "batch hash divergence at the same nominal step"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-09-f2",
+          "question": "Why can a high-throughput pipeline still be the root cause of a quality regression?",
+          "answer": "Because throughput only proves the supply chain is feeding the GPUs fast enough. It says nothing about whether the ordering, masking, tokenizer version, or domain mixture are still correct. A pipeline can be fast and wrong at the same time, and training quality will reflect that long before throughput metrics complain.",
+          "answerChecklist": [
+            "throughput does not validate ordering or masking correctness",
+            "a fast pipeline can still poison model quality"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-10",
+      "topic": "ml-systems",
+      "title": "Pinned-Memory Expansion Fixes One Bottleneck and Creates Another",
+      "context": "To speed up training input throughput, a team increases pinned-memory use and worker parallelism. Host-to-device transfer time improves at first, but later the nodes begin showing memory pressure, worker instability, and erratic batch-ready latency. GPU utilization becomes noisy again even though the original transfer bottleneck appears better.",
+      "relatedPages": [
+        "ml-systems/data-pipelines.md",
+        "hardware/cuda-execution-and-memory-model.md",
+        "linux/memory-management.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "data-pipelines",
+        "pinned-memory",
+        "host-pressure",
+        "input-pipeline"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-10-f1",
+          "question": "What would you check first to decide whether the new bottleneck is now host-memory policy rather than raw transfer speed?",
+          "answer": "Check pinned-memory growth, host reclaim pressure, worker health, and batch-ready latency together. If transfer time improved but batch readiness became less stable, the likely shift is that the data path traded one bottleneck for another: better DMA staging but worse host-memory flexibility and worker behavior. The right diagnosis is no longer pure I/O speed. It is system-memory pressure caused by the mitigation itself.",
+          "hint": "The first fix may have moved the bottleneck from the bus to the host.",
+          "answerChecklist": [
+            "compare transfer improvement against pinned-memory and reclaim pressure",
+            "check whether worker instability rose after the tuning change",
+            "treat the new issue as host-memory policy, not only copy bandwidth"
+          ],
+          "expectedSignals": [
+            "pinned-memory usage increase",
+            "host reclaim or memory-pressure signals",
+            "worker exits or batch-ready jitter"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-10-f2",
+          "question": "Why is this kind of regression a cross-layer problem rather than just a bad DataLoader setting?",
+          "answer": "Because the setting changes the contract between the training pipeline, CUDA transfer path, and Linux memory manager. More pinned memory can help device copies while simultaneously reducing reclaimable memory for the host and destabilizing the worker environment. The tuning knob lives in the data pipeline, but the failure crosses framework, CUDA runtime, and kernel memory policy boundaries.",
+          "answerChecklist": [
+            "one tuning change affected framework behavior, CUDA transfer path, and kernel memory policy",
+            "the regression spans more than the DataLoader alone"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-11",
+      "topic": "ml-systems",
+      "title": "Design the Inference Autoscaler for a Multi-Model Serving Platform",
+      "context": "You are designing autoscaling for a multi-model serving platform where GPUs cost 3 dollars per hour, cold start to warm capacity is 45 seconds, and the service SLO is p99 under 500 milliseconds. Traffic is spiky, model sizes differ materially, and some tenants are premium while others are best-effort. The platform needs a scaling policy that protects latency without turning every burst into expensive idle headroom.",
+      "relatedPages": [
+        "ml-systems/inference-autoscaling-and-admission-control.md",
+        "ml-systems/inference-serving.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "sre/capacity-planning.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "autoscaling",
+        "design",
+        "cost",
+        "slo",
+        "capacity-planning"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-11-f1",
+          "question": "What breaks first in your design if traffic grows by 10 times faster than forecast for a short sustained burst?",
+          "answer": "The first failure is usually not the scaler loop itself. It is the mismatch between queue growth speed and time-to-warm capacity. With a 45 second cold-start path, demand can outrun useful capacity long before new replicas matter. A strong design therefore has to describe what happens before autoscaling lands: per-model warm pools, tenant-aware admission limits, and clear degradation policy such as rejecting low-priority traffic, shrinking max context, or isolating premium capacity. If the proposal relies on raw autoscaling alone, the likely failure mode is a large backlog that makes p99 unrecoverable even after capacity finally arrives.",
+          "answerChecklist": [
+            "identify warm-capacity lag as the first bottleneck under sharp bursts",
+            "describe how admission control protects latency before scale-out lands",
+            "state how tenant priority changes behavior under overload",
+            "name the failure mode of a scaler-only design"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-11-f2",
+          "question": "How do you reason about the cost of over-provisioning versus the cost of violating the SLO?",
+          "answer": "You need two cost models, not one. Over-provisioning costs predictable GPU dollars per hour, while SLO violations cost user harm, tenant churn, and often recovery work from queues that formed faster than they drained. The right design converts latency protection into a deliberate headroom policy: keep a bounded warm pool sized by burst distribution, not by peak fantasy, and then use admission to cap the damage outside that headroom envelope. If you compare only infrastructure spend, you will underprice the operational and product cost of tail failures. If you compare only SLO penalties, you will waste GPU hours on low-value idle capacity. The right answer names the threshold where paid warm capacity is cheaper than predictable queue collapse.",
+          "answerChecklist": [
+            "separate infrastructure cost from user-harm and recovery cost",
+            "justify a bounded warm-pool policy using burst distribution",
+            "use admission control as the cheaper second line after warm headroom",
+            "state the decision boundary where idle GPU cost is worth paying"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-11-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "A good answer should say this explicitly. The most likely failure mode is policy mismatch between routing, admission, and scaling domains. For example, the autoscaler may create generic replicas while the router needs model-specific warm capacity, or the system may preserve utilization by admitting too much long-context traffic and destroying p99 for everyone. Another common failure mode is optimistic readiness accounting, where launched pods are treated as capacity before weights are loaded and warmup completes. A strong design explains how it detects those mismatches and what metric proves the fleet has real ready-to-serve capacity rather than nominal replica count.",
+          "answerChecklist": [
+            "name a concrete failure mode in the proposed design",
+            "connect that failure to routing, admission, or readiness-accounting mismatch",
+            "define the signal that would reveal the design is failing",
+            "show how the design limits blast radius once that failure begins"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ml-systems-scenario-12",
+      "topic": "ml-systems",
+      "title": "Training Cluster Costs 3x Industry Average per Useful FLOP",
+      "context": "Your training cluster fleet costs three times industry average per useful FLOP delivered to completed training runs. Leadership wants a concrete diagnosis of whether the problem is architecture, operations, or utilization, and expects a remediation plan rather than a single root cause. You need to design a framework that separates wasted capacity from necessary overhead and then propose fixes for each class of loss.",
+      "relatedPages": [
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/training-at-scale.md",
+        "ml-systems/fleet-management-and-capacity.md",
+        "observability/metrics.md",
+        "hardware/gpu-architecture.md",
+        "sre/capacity-planning.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "fleet-efficiency",
+        "design",
+        "cost",
+        "mfu",
+        "observability"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "ml-systems-scenario-12-f1",
+          "question": "How do you separate architecture, operations, and utilization as causes instead of collapsing them into one vague efficiency number?",
+          "answer": "Start by decomposing useful FLOP loss into three layers. Architecture loss is what the stack can never reclaim without changing model parallelism, communication topology, checkpoint strategy, or input-path shape. Operations loss is capacity lost to failed jobs, slow launches, unstable nodes, bad rollouts, or broken scheduling and placement. Utilization loss is healthy capacity left idle or poorly packed because the fleet, queueing policy, or tenancy model is weak. If you skip this decomposition, every inefficiency looks like low MFU and the wrong team gets blamed. A staff-level design should produce a ledger that says which losses are structural, which are operationally fixable this quarter, and which are simply unused supply.",
+          "answerChecklist": [
+            "split loss into architecture, operations, and utilization buckets",
+            "define why each bucket has different owners and fixes",
+            "avoid treating MFU alone as the whole diagnosis",
+            "describe a measurable efficiency ledger rather than one blended ratio"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-12-f2",
+          "question": "What is the minimum observability needed to even compute useful FLOP versus wasted FLOP credibly?",
+          "answer": "At minimum you need job-level delivered tokens or steps, model-shape metadata, achieved accelerator utilization or MFU, queue and idle time, launch and warmup time, failure and retry accounting, and cluster-capacity occupancy by hardware class. Without those, you cannot tell whether low delivered value came from poor model efficiency, bad node health, failed jobs, or simply idle expensive GPUs. The point is not perfect telemetry. The point is having enough shared evidence that architecture, platform, and SRE teams stop arguing from their own local dashboards.",
+          "answerChecklist": [
+            "require delivered-work metrics, not only hardware utilization",
+            "include queue, idle, launch, and failure accounting",
+            "measure by hardware class and workload class",
+            "state why local subsystem metrics are insufficient on their own"
+          ]
+        },
+        {
+          "id": "ml-systems-scenario-12-f3",
+          "question": "What is the failure mode of your proposed diagnosis and remediation design?",
+          "answer": "The main failure mode is turning the program into a reporting exercise that reallocates blame without changing decisions. If the framework produces pretty dashboards but does not tie losses to owners, budgets, and design changes, cost per useful FLOP will not move. Another failure mode is optimizing the easiest visible number, such as cluster occupancy, while harming useful output through more failed jobs or worse training efficiency. A strong design says how success will be measured at the run and fleet level and how the organization prevents one team from improving its local metric by exporting waste to another layer.",
+          "answerChecklist": [
+            "name dashboard theater as a real failure mode",
+            "guard against local metric optimization that worsens useful output",
+            "tie the framework to ownership and decision changes",
+            "define success in terms of fleet value, not one subsystem KPI"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-workload-isolation",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/workload-isolation",
+  "pagePath": "compute-platforms/workload-isolation.md",
+  "title": "Workload Isolation",
+  "estimatedDuration": "7m",
+  "script": "This lesson covers isolation as a platform economics and correctness problem. Compute platforms do not only need to place work. They need to keep one workload from degrading another through shared CPU, memory, network, storage, or accelerator paths.\n\nThe important mental move is to separate logical allocation from actual interference control. Assigning GPUs does not automatically give strong tenant isolation. Shared filesystems, shared NICs, NUMA effects, CPU pinning, MIG or MPS choices, and container or VM policy all shape whether workloads truly behave independently.\n\nIsolation is always a tradeoff. Stronger separation reduces accidental interference and improves blame clarity, but it can also lower utilization. Weak isolation improves packing until noisy neighbors, hidden contention, and hard-to-explain regressions make the cluster feel random.\n\nOperators should design isolation around the real contention points in their fleet, then verify it with observability. If the accounting says workloads are separate but latency, bandwidth, or training throughput says otherwise, the isolation model is only nominal.",
+  "sections": [
+    {
+      "title": "Allocation Is Not Isolation",
+      "text": "Workload assignment only becomes real isolation when shared CPU, memory, network, storage, and accelerator paths are controlled deliberately.",
+      "startPercent": 0
+    },
+    {
+      "title": "Interference Has Multiple Surfaces",
+      "text": "GPU assignment alone cannot prevent contention from NUMA, storage, network, or runtime-level sharing choices.",
+      "startPercent": 37
+    },
+    {
+      "title": "Verify Isolation With Evidence",
+      "text": "If accounting says resources are isolated but performance still collides, the platform's isolation model is weaker than it appears.",
+      "startPercent": 73
+    }
+  ]
+}

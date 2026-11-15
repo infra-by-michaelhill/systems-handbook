@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-benchmarking-and-latency-measurement",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/benchmarking-and-latency-measurement",
+  "pagePath": "systems-programming/benchmarking-and-latency-measurement.md",
+  "title": "Benchmarking and Latency Measurement",
+  "estimatedDuration": "9m",
+  "script": "The strong mental model for latency work is that benchmarking is an experiment, not a stopwatch. The result depends on workload shape, load generator model, measurement boundary, clock choice, warmup state, placement, and background noise. If those assumptions are hidden, the benchmark is mostly measuring the harness and the lab conditions.\n\nThe anchors to keep in view are the reporting and clock choices. Good latency reports show p50, p95, p99, and max together because tail behavior is usually where operators pay. Use monotonic clocks for elapsed time and wall clocks only for human correlation. Closed-loop generators can hide queueing through coordinated omission, while open-loop or arrival-rate-controlled load is better when overload behavior matters. Those choices define whether the benchmark is describing a real latency regime or an artificially calm one.\n\nFailure usually looks like a p50 improvement paired with a worse p99, identical code producing different latency on two hosts because clocksource or frequency policy changed, or a benchmark win that vanishes in production because the load model omitted contention and queueing. The first diagnostic move is to write down the exact measurement boundary and whether the run is open-loop or closed-loop. Then capture clocksource, benchmark host metadata, CPU frequency, utilization, queue depth, and run-to-run variance before trusting the number.\n\nDecision guidance follows the question. Use a microbenchmark when you are isolating one function or loop. Use a service benchmark when queueing and concurrency matter. Use an end-to-end benchmark when dependencies dominate user experience. Reach for hardware or NIC timestamps only when the measurement boundary truly needs them. Benchmarking gets useful the moment the assumptions are explicit enough that someone else could repeat the experiment and challenge it.",
+  "sections": [
+    {
+      "title": "Treat Benchmarks As Experiments",
+      "text": "Latency numbers are only meaningful when the question, workload, clock, and environment are defined as part of the experiment.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Latency Anchors",
+      "text": "p50, p95, p99, and max must travel together, and monotonic versus wall-clock choice matters because clock semantics change what the number means.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Tail regressions hidden by closed-loop load, host-to-host drift from timing differences, and production mismatches are the common signs that the benchmark assumptions were wrong.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Write down the measurement boundary and load model first, then capture clocksource, host metadata, queue depth, and variance before you trust any latency claim.",
+      "startPercent": 80
+    }
+  ]
+}

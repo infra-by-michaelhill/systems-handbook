@@ -1,0 +1,126 @@
+{
+  "id": "software-engineering/runtime-analysis-and-complexity",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/runtime-analysis-and-complexity",
+  "pagePath": "software-engineering/runtime-analysis-and-complexity.md",
+  "title": "Runtime Analysis and Complexity",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "How do you tell whether a solution is plausibly linear, quadratic, or worse before you code it?",
+    "Which Python operations hide surprising costs?",
+    "When should sorting win over more complicated online state?",
+    "Why do constant factors still matter even when Big-O is the main filter?",
+    "How do recursion depth and auxiliary state affect space complexity?",
+    "When does a hash table improve runtime enough to justify extra memory?",
+    "What should you measure instead of arguing from intuition?",
+    "How do you explain a runtime choice clearly in code review?"
+  ],
+  "rawMarkdown": "# Runtime Analysis and Complexity\n\n## Key Questions\n1. How do you tell whether a solution is plausibly linear, quadratic, or worse before you code it?\n2. Which Python operations hide surprising costs?\n3. When should sorting win over more complicated online state?\n4. Why do constant factors still matter even when Big-O is the main filter?\n5. How do recursion depth and auxiliary state affect space complexity?\n6. When does a hash table improve runtime enough to justify extra memory?\n7. What should you measure instead of arguing from intuition?\n8. How do you explain a runtime choice clearly in code review?\n\n## Mental Model\nComplexity analysis is the fastest way to reject bad solution shapes before they become production problems.\n\nStart with three questions:\n\n- what is the dominant loop or repeated operation?\n- what data structure makes that operation cheap or expensive?\n- how much extra state do we keep while the algorithm runs?\n\nBig-O is the coarse filter. Constant factors, Python interpreter overhead, and memory behavior decide which acceptable solution is actually pleasant to run.\n\n## Control Flow / Architecture\n### Complexity-check workflow\n1. Name the input size variables.\n2. Count the repeated operations against those variables.\n3. Look for hidden nested work inside container operations.\n4. Count auxiliary state separately from the input.\n5. Decide whether a simpler `O(n log n)` solution is better than a fragile \"linear\" one.\n\nUseful rule-of-thumb anchors:\n- around `10^8` simple operations is already a meaningful amount of work for an interpreted solution\n- `O(n log n)` is often still comfortable where `O(n^2)` is already painful\n- `O(2^n)` stops being practical quickly once `n` leaves the low twenties\n\n### Cost-model hot spots\n- container membership\n- front pops versus end pops\n- repeated sorting\n- copying large slices\n- recursive call depth\n- accidental materialization of generators\n\n## Internal Mechanics\n### Container cost instincts\n- `list.append()` is cheap; `list.pop(0)` is not.\n- `x in list` is linear; `x in set` and `x in dict` are usually constant-time.\n- `deque.popleft()` is the right queue primitive.\n- `heapq` gives `O(log n)` insert and pop for priority order.\n- `sorted(...)` is `O(n log n)` and often simplifies the entire problem.\n\n### Hidden costs\nCode that looks harmless can still hide an extra factor:\n\n- slicing inside a loop copies data\n- repeated string concatenation in loops can become quadratic\n- rebuilding dictionaries or sets repeatedly is often wasted work\n- recursive code uses call-stack space even when the logic looks small\n\n### Sorting versus online state\nSorting is often the right choice when:\n\n- the full dataset already exists\n- adjacent ordering reveals the structure of the problem\n- interval merging or greedy selection becomes trivial after normalization\n\nIf sorting removes edge-case complexity, `O(n log n)` is often the better engineering answer.\n\n### Average versus worst case\nHash tables are typically the right first move in Python, but remember the trade:\n\n- average-case lookup is excellent\n- worst-case behavior is still worse than the average story\n- memory growth matters for large datasets\n\nThat is why average-case `O(1)` is good enough for most engineering work, but you should still think about adversarial inputs and unbounded memory.\n\n### Space complexity\nCount:\n\n- recursion depth\n- auxiliary arrays\n- dictionaries or visited sets\n- queues, heaps, and buffers\n\nLarge temporary state can be the real production limit even when CPU time looks acceptable.\n\nDecision boundary:\n- choose `O(n log n)` sorting over a fragile \"linear\" design when it simplifies invariants\n- choose indexing or hashing when repeated membership checks would otherwise create `O(n^2)` scans\n- abandon brute force early when the search shape is clearly exponential\n\n## Operational Relevance\n- Runtime analysis is the difference between a tool that handles real datasets and one that collapses the first time logs or topology size grows.\n- Complexity instincts help prevent accidental `O(n^2)` regressions in parsers, schedulers, and graph walkers.\n- Memory reasoning matters for agents and batch jobs that run on constrained nodes.\n\n## Debugging / Failure Scenarios\n### Scenario: a script slows down dramatically on larger input\nCheck:\n\n- membership tests against `list`\n- nested scans that should have become an index\n- repeated parsing or sorting inside a loop\n- accidental full-file materialization\n\n### Scenario: a solution is theoretically fine but still feels slow\nCheck:\n\n- constant factors from Python object churn\n- repeated allocations\n- unnecessary copying\n- whether a generator pipeline is clearer and cheaper than building many intermediate lists\n\n### Scenario: memory use is unexpectedly high\nCheck:\n\n- whether a visited set or cache is unbounded\n- whether batching or buffering thresholds are too large\n- whether recursion should become an explicit stack\n\n## Observability\nUseful signals when validating algorithmic code:\n\n- input size\n- wall-clock time by phase\n- peak queue, heap, or dictionary size\n- number of recursive calls or states visited\n- peak resident memory for large runs\n\n## References\n- Python documentation: `collections`, `heapq`, `bisect`\n- Skiena, \"The Algorithm Design Manual\"\n- Kleinberg and Tardos, \"Algorithm Design\"\n\n## Labs\n- [Arrays, Dicts, and Sets](./labs/array-dict-set-lab.md)\n- [Sorting, Intervals, and Greedy](./labs/sorting-intervals-greedy-lab.md)\n- [Memoization and Dynamic Programming](./labs/memoization-dp-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "complexity-check-workflow",
+      "title": "Complexity-check workflow",
+      "level": 3
+    },
+    {
+      "id": "cost-model-hot-spots",
+      "title": "Cost-model hot spots",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "container-cost-instincts",
+      "title": "Container cost instincts",
+      "level": 3
+    },
+    {
+      "id": "hidden-costs",
+      "title": "Hidden costs",
+      "level": 3
+    },
+    {
+      "id": "sorting-versus-online-state",
+      "title": "Sorting versus online state",
+      "level": 3
+    },
+    {
+      "id": "average-versus-worst-case",
+      "title": "Average versus worst case",
+      "level": 3
+    },
+    {
+      "id": "space-complexity",
+      "title": "Space complexity",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-a-script-slows-down-dramatically-on-larger-input",
+      "title": "Scenario: a script slows down dramatically on larger input",
+      "level": 3
+    },
+    {
+      "id": "scenario-a-solution-is-theoretically-fine-but-still-feels-slow",
+      "title": "Scenario: a solution is theoretically fine but still feels slow",
+      "level": 3
+    },
+    {
+      "id": "scenario-memory-use-is-unexpectedly-high",
+      "title": "Scenario: memory use is unexpectedly high",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

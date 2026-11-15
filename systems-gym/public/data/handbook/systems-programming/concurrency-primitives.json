@@ -1,0 +1,150 @@
+{
+  "id": "systems-programming/concurrency-primitives",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/concurrency-primitives",
+  "pagePath": "systems-programming/concurrency-primitives.md",
+  "title": "C/C++ thread race detection",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "systems-programming/foundations.md"
+  ],
+  "keyQuestions": [
+    "A lock-free structure passes x86 tests but fails on ARM. Which memory ordering assumptions are likely wrong?",
+    "What is ABA in CAS-based structures, and when do tagged pointers or hazard pointers become mandatory?",
+    "When is `memory_order_relaxed` safe, and what visibility guarantees are you explicitly giving up?",
+    "Why is `acquire/release` typically cheaper than `seq_cst`, and how does architecture influence this cost gap?",
+    "In Go, is sharing a plain integer across goroutines without synchronization a data race even if writes are rare?",
+    "Why are atomics alone insufficient for memory reclamation in lock-free queues?",
+    "How do Rust `Send` and `Sync` bounds prevent classes of concurrency bugs before runtime?",
+    "Why is double-checked locking incorrect without proper atomics, and what is the correct pattern?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A lock-free structure passes x86 tests but fails on ARM. Which memory ordering assumptions are likely wrong?\n2. What is ABA in CAS-based structures, and when do tagged pointers or hazard pointers become mandatory?\n3. When is `memory_order_relaxed` safe, and what visibility guarantees are you explicitly giving up?\n4. Why is `acquire/release` typically cheaper than `seq_cst`, and how does architecture influence this cost gap?\n5. In Go, is sharing a plain integer across goroutines without synchronization a data race even if writes are rare?\n6. Why are atomics alone insufficient for memory reclamation in lock-free queues?\n7. How do Rust `Send` and `Sync` bounds prevent classes of concurrency bugs before runtime?\n8. Why is double-checked locking incorrect without proper atomics, and what is the correct pattern?\n\n## Mental Model\nConcurrency correctness is about ordering and visibility, not just atomic read/write.\n\n- Atomicity answers \"is this operation indivisible?\"\n- Memory ordering answers \"when do other threads observe effects?\"\n- Reclamation answers \"when is old memory safe to reuse?\"\n\nLock-free does not imply faster or simpler.\n\n- Under contention, lock-free loops can livelock and burn CPU.\n- Correct reclamation is often harder than synchronization itself.\n\n## Control Flow / Architecture\n### Layered model\n1. Hardware memory model:\n   - x86 TSO (stronger ordering), ARM/RISC-V weaker ordering.\n2. Language memory model:\n   - C++ atomics and order constraints define portable correctness.\n3. Library/runtime primitives:\n   - Mutexes, channels, atomics, lock-free containers.\n\nOperational cost anchors:\n- uncontended mutex lock/unlock is usually on the order of tens of nanoseconds\n- uncontended CAS is also on the order of a few to low tens of nanoseconds\n- once contention forces a futex-style sleep/wake or scheduler handoff, costs jump into the microsecond range\n\nThat jump is why \"just a little contention\" can dominate the design.\n\n### Happens-before construction\nCommon construction mechanisms:\n\n- Mutex unlock -> subsequent lock.\n- Release store -> acquire load on same atomic.\n- Channel send -> corresponding receive (Go model).\n\nWithout happens-before, concurrent conflicting access is a data race and behavior is undefined or invalid per language model.\n\n## Internal Mechanics\n### Hardware ordering and portability\n- x86 TSO hides many weak-order bugs via stronger defaults.\n- ARM/RISC-V allow reorderings that reveal missing fences/order semantics.\n\nIf code depends on accidental x86 ordering, ARM production rollouts often expose latent bugs.\n\n### C++20 atomic memory orders\n- `memory_order_relaxed`:\n  - Atomicity only, no inter-thread ordering guarantees.\n- `memory_order_acquire`:\n  - Prevents following memory ops from moving before load.\n- `memory_order_release`:\n  - Prevents prior memory ops from moving after store.\n- `memory_order_seq_cst`:\n  - Strong global ordering constraints, usually highest cost.\n\nCommon safe pattern:\n\n```cpp\nstd::atomic<Node*> head;\n\nvoid publish(Node* n) {\n  n->value = 123;\n  head.store(n, std::memory_order_release);\n}\n\nNode* consume() {\n  Node* n = head.load(std::memory_order_acquire);\n  return n;\n}\n```\n\n### CAS and ABA\nCAS checks expected value then swaps atomically.\n\n- `compare_exchange_weak` may spuriously fail (use loop).\n- `compare_exchange_strong` avoids spurious failure but can be heavier.\n\nABA problem:\n\n- Pointer changes A -> B -> A.\n- CAS sees A and succeeds, missing logical mutation history.\n\nMitigations:\n\n- Tagged/versioned pointers.\n- Hazard pointers + robust reclamation discipline.\n- Epoch-based reclamation where latency model permits.\n\nFalse-sharing anchor:\n- cache lines are typically `64 B`\n- two hot atomics on the same line can make independent counters behave like one contended lock\n\nIf throughput degrades super-linearly as core count rises, suspect false sharing before assuming the algorithm itself is wrong.\n\n### Lock-free queue reality (Michael-Scott class)\n- Enqueue/dequeue use CAS on head/tail pointers.\n- Progress guarantees are usually lock-free, not wait-free.\n- High contention can cause repeated CAS failures and throughput collapse.\n\nDecision boundary:\n- prefer mutexes/channels when critical sections are short and the correctness surface matters more than squeezing the last few microseconds\n- reach for lock-free only when contention, tail latency, or scheduler interaction justify the extra reclamation and testing complexity\n- spinlocks are only sensible when the expected hold time is shorter than a sleep/wake round trip; once wait times approach microseconds, spinning often wastes cores instead of buying latency\n\nUse lock-free when:\n\n- Contention profile and latency goals justify complexity.\n- Reclamation strategy is designed and tested.\n\n### Hazard pointers and epoch reclamation\nHazard pointers:\n\n- Thread declares currently accessed nodes.\n- Reclaimer cannot free nodes visible in hazard set.\n- Safe but bookkeeping overhead can be high.\n\nEpoch-based reclamation:\n\n- Defers frees until all active threads pass epoch boundary.\n- Lower per-access overhead, can delay memory reclamation under stalled threads.\n\n### Go memory model essentials\nHappens-before examples:\n\n- Goroutine start synchronization rules.\n- Channel send happens-before corresponding receive.\n- `Mutex.Unlock` happens-before next successful `Mutex.Lock`.\n- Atomic operations provide ordering per function semantics.\n\nNot guaranteed without synchronization:\n\n- Visibility of shared variable writes across goroutines.\n\nSo plain shared integers without sync are data races even if \"usually okay\" in tests.\n\n### Rust concurrency guarantees\n- `Send`: safe to transfer ownership across threads.\n- `Sync`: safe to reference from multiple threads.\n\nSafe Rust forbids data races by type system constraints.\n\nCommon shared-state pattern:\n\n```rust\nuse std::sync::{Arc, Mutex};\nlet state = Arc::new(Mutex::new(0));\n```\n\nFor higher performance, crates like `crossbeam` provide advanced lock-free and channel primitives with explicit tradeoffs.\n\n### Common failure modes\n- Data races (unordered conflicting accesses).\n- TOCTOU check-then-act bugs.\n- Incorrect double-checked locking without proper atomics.\n- Benign race assumptions that become malignant after compiler/hardware change.\n\nCorrect DCL pattern requires atomic pointer publication with acquire/release and one-time init guard discipline.\n\n## Operational Relevance\n- Cross-architecture correctness is now mandatory in mixed ARM/x86 fleets.\n- Memory-order mistakes create rare, high-severity incidents that are hard to reproduce.\n- Lock-free structures can improve tail latency, but only when contention and reclamation are engineered explicitly.\n- For most production code, mutex/channel clarity beats bespoke atomic protocols.\n\nPractical diagnostics:\n\n```bash\n# C/C++ thread race detection\nclang -fsanitize=thread ...\n\n# Go race detector\ngo test -race ./...\n\n# False sharing / cacheline contention\nperf c2c record -p <pid>\nperf c2c report\n```\n\n## Debugging / Failure Scenarios\n### Scenario: works on x86, fails on ARM\n1. Audit atomic operations and memory orders.\n2. Identify assumptions of implicit ordering.\n3. Reproduce with stress tests on weakly ordered hardware or emulation.\n4. Strengthen ordering minimally and benchmark.\n\n### Scenario: lock-free queue memory corruption\nLikely causes:\n\n- Reclamation without hazard/epoch protocol.\n- ABA on pointer CAS.\n- Missing acquire/release edges.\n\n### Scenario: Go race detector reports shared int access\nActions:\n\n- Replace raw shared variable with channel/mutex/atomic pattern.\n- Ensure both read and write sides are synchronized.\n\n### Scenario: high CPU with low throughput in lock-free path\nLikely causes:\n\n- CAS retry storm under contention.\n- False sharing on atomic hot variables.\n\nMitigations:\n\n- Backoff strategy.\n- Sharding/partitioning.\n- Switch to lock-based design where contention pattern favors it.\n\n### Scenario: 100% CPU with no progress\nLikely causes:\n\n- deadlock from lock-order inversion\n- livelock from retry loops continually losing CAS races\n- spinlocks held too long for the contention profile\n\nFirst checks:\n- thread dump or stack sample to see who owns or waits on the hot locks\n- `perf top` / `perf record` to confirm whether time is burning in spin or retry code\n- TSAN or race detector output from the closest reproducible test\n\n## Observability\n- Synchronization contention:\n  - Mutex wait time, lock hold duration.\n  - CAS failure/retry rates for lock-free structures.\n- Correctness signals:\n  - Race detector/sanitizer findings in CI/staging.\n  - Architecture-specific crash signatures.\n- Latency impact:\n  - Tail latency correlation with contention counters.\n  - Throughput vs core count scaling curve.\n- Memory reclamation:\n  - Retired-but-not-freed node counts.\n  - Epoch lag/hazard set growth.\n\n## References\n- C++ atomics and memory ordering reference (cppreference).\n- Go memory model: https://go.dev/ref/mem\n- Herlihy and Shavit, \"The Art of Multiprocessor Programming\".\n- McKenney, \"Is Parallel Programming Hard, And, If So, What Can You Do About It?\"\n- Michael and Scott lock-free queue paper.\n- Preshing memory ordering articles.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from C/C++ thread race detection on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where C/C++ thread race detection is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where C/C++ thread race detection is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "layered-model",
+      "title": "Layered model",
+      "level": 3
+    },
+    {
+      "id": "happens-before-construction",
+      "title": "Happens-before construction",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "hardware-ordering-and-portability",
+      "title": "Hardware ordering and portability",
+      "level": 3
+    },
+    {
+      "id": "c20-atomic-memory-orders",
+      "title": "C++20 atomic memory orders",
+      "level": 3
+    },
+    {
+      "id": "cas-and-aba",
+      "title": "CAS and ABA",
+      "level": 3
+    },
+    {
+      "id": "lock-free-queue-reality-michael-scott-class",
+      "title": "Lock-free queue reality (Michael-Scott class)",
+      "level": 3
+    },
+    {
+      "id": "hazard-pointers-and-epoch-reclamation",
+      "title": "Hazard pointers and epoch reclamation",
+      "level": 3
+    },
+    {
+      "id": "go-memory-model-essentials",
+      "title": "Go memory model essentials",
+      "level": 3
+    },
+    {
+      "id": "rust-concurrency-guarantees",
+      "title": "Rust concurrency guarantees",
+      "level": 3
+    },
+    {
+      "id": "common-failure-modes",
+      "title": "Common failure modes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-works-on-x86-fails-on-arm",
+      "title": "Scenario: works on x86, fails on ARM",
+      "level": 3
+    },
+    {
+      "id": "scenario-lock-free-queue-memory-corruption",
+      "title": "Scenario: lock-free queue memory corruption",
+      "level": 3
+    },
+    {
+      "id": "scenario-go-race-detector-reports-shared-int-access",
+      "title": "Scenario: Go race detector reports shared int access",
+      "level": 3
+    },
+    {
+      "id": "scenario-high-cpu-with-low-throughput-in-lock-free-path",
+      "title": "Scenario: high CPU with low throughput in lock-free path",
+      "level": 3
+    },
+    {
+      "id": "scenario-100-cpu-with-no-progress",
+      "title": "Scenario: 100% CPU with no progress",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

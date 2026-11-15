@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-threading-models",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/threading-models",
+  "pagePath": "systems-programming/threading-models.md",
+  "title": "Threading Models",
+  "estimatedDuration": "10m",
+  "script": "The strong mental model for threading models is that you are choosing a scheduling contract. That contract sets memory footprint, locality, cancellation behavior, and the exact way the system fails under load. OS threads integrate naturally with blocking calls and affinity. Goroutines and async tasks make concurrency cheap, but only when the runtime gets cooperative behavior back from the work it schedules.\n\nA few anchors define the trade space. Linux OS thread stacks are often around 8 MiB by default unless reduced explicitly. Goroutines start much smaller, commonly around 2 KiB, and grow on demand. OS thread creation is usually tens of microseconds or more, while goroutine or task creation is far cheaper. That gap is why 10k-plus concurrent connections is realistic in goroutine or async systems and usually a poor fit for thread-per-connection designs.\n\nFailure usually looks like a goroutine leak that keeps memory rising, a tokio service that stops making progress because blocking code leaked into the executor, or a pthread pool that looks underutilized because workers are blocked on downstream I O while queue depth climbs. The first diagnostic move is to measure the concurrency units before tuning the scheduler. Check thread count with `ps -L -p <pid>`, capture goroutine or task state with pprof or runtime tracing, and compare queue depth and task age against the fraction of worker time spent blocked versus on CPU.\n\nDecision guidance follows the workload. Thread-per-connection is only reasonable at modest connection counts when blocking integration simplicity matters more than memory efficiency. Event loops and async runtimes are the default for very high I O concurrency. Goroutines are the middle ground when you want cheap concurrency with synchronous-looking code. Thread-per-core or sharded runtimes win when locality and NUMA behavior matter more than generic fairness. If a library needs thread affinity, use mechanisms like `runtime.LockOSThread()` intentionally rather than hoping the scheduler will preserve it for you.",
+  "sections": [
+    {
+      "title": "Pick The Scheduling Contract",
+      "text": "A threading model defines the scheduler assumptions the rest of the program must obey, so it shapes both efficiency and failure mode.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Footprint Anchors",
+      "text": "About 8 MiB default thread stacks, roughly 2 KiB starting goroutine stacks, thread-creation costs in tens of microseconds, and 10k-plus connection scale make the concurrency tradeoffs concrete.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Goroutine leaks, executor stalls from blocking calls, and I O-bound pool exhaustion are the common signs that the runtime model and workload no longer match.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Measure real thread, task, and queue behavior first so you can distinguish blocked workers, scheduler starvation, and locality regressions before changing the model.",
+      "startPercent": 80
+    }
+  ]
+}

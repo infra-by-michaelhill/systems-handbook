@@ -1,0 +1,133 @@
+{
+  "id": "cloud-infrastructure/foundations",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/foundations",
+  "pagePath": "cloud-infrastructure/foundations.md",
+  "title": "foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "A training job on Spot instances is interrupted. What must exist in the application and infrastructure for that interruption to be cheap instead of catastrophic?",
+    "An Availability"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A training job on Spot instances is interrupted. What must exist in the application and infrastructure for that interruption to be cheap instead of catastrophic?\n2. An Availability Zone fails. Which parts of a typical AWS deployment survive automatically, and which fail because they were only ever placed in one AZ?\n3. Why is \"public subnet\" not the same thing as \"publicly reachable service\"?\n4. When does a managed service reduce total cost even if the AWS bill line item is higher than the self-managed alternative?\n5. Your cloud bill triples in 60 days. What are the first five buckets to inspect before you assume traffic grew 3x?\n6. When is cloud the wrong environment for AI training even if it is the fastest way to get started?\n7. How do Direct Connect, site-to-site VPN, and public internet transfer differ in cost, latency, and operational predictability?\n8. Why do NAT gateways and cross-AZ traffic often become surprise costs in otherwise small environments?\n9. How do you distinguish a provider failure from a customer-controlled misconfiguration during an outage?\n10. When does multi-region meaningfully improve resilience, and when is multi-AZ enough?\n\n## Mental Model\nCloud infrastructure is rented capacity exposed as APIs and bounded by three domains:\n\n- Failure domain: region, AZ, account, VPC, subnet, node.\n- Trust domain: what the provider secures vs what you configure.\n- Cost domain: what is billed per hour, per request, per GB, or per commitment.\n\nGood cloud design is mostly about placing workloads in the right failure domain, assigning the right responsibility boundary, and choosing the right purchase model for each workload shape.\n\n## Control Flow / Architecture\n### Provisioning path\n1. You declare desired infrastructure in IaC or call a cloud API.\n2. AWS control planes allocate resources into a region, then specific AZs and subnets.\n3. Identity policies, route tables, and service control policies determine who can reach what.\n4. Data paths then flow through load balancers, private subnets, service endpoints, and storage systems.\n\n### Common production topology\nFor a typical production service in AWS:\n\n- Public subnets hold internet-facing load balancers and NAT gateways.\n- Private subnets hold application instances or EKS worker nodes.\n- Stateful services either span AZs with managed failover or replicate at the application layer.\n- Outbound access uses NAT gateways or VPC endpoints.\n\nThe key point is that subnet type describes routing capability, not workload sensitivity. Sensitive systems should still live in private subnets even if they serve public traffic through a load balancer.\n\n### Responsibility boundary\nResponsibility moves upward as you choose more managed services:\n\n- IaaS:\n  - AWS owns facilities, hardware, and the virtualization layer.\n  - You own guest OS hardening, patching, IAM, network policy, encryption choices, and the application.\n- Managed platform / database:\n  - AWS additionally owns more of the service lifecycle and failover mechanics.\n  - You still own schema, data retention, access control, and application-level correctness.\n- SaaS-style managed service:\n  - You mostly own identity, tenant isolation, and data governance.\n\n## Internal Mechanics\n### Region and AZ topology\n- A region is a geographic control boundary composed of multiple AZs.\n- An AZ is an isolated datacenter failure domain with its own power, cooling, and networking.\n- A subnet belongs to exactly one AZ.\n- \"Multi-AZ\" only works if every critical tier actually spans AZs.\n\nOperationally useful rule:\n\n- Stateless services: spread across at least three AZs when the service and budget justify it.\n- Stateful services: confirm the replication or failover mode is really cross-AZ, not merely deployed in a multi-AZ VPC.\n\n### Core networking primitives\n- VPC:\n  - Isolated virtual network and address space boundary.\n- Subnet:\n  - AZ-scoped slice of a VPC CIDR.\n- Route table:\n  - Decides where packets go from that subnet.\n- Internet Gateway:\n  - Internet ingress/egress path for public resources.\n- NAT Gateway:\n  - Outbound internet path for private resources.\n- Gateway and Interface Endpoints:\n  - Private connectivity to AWS services without routing through the public internet.\n- Transit Gateway / VPC peering:\n  - Interconnect VPCs and accounts.\n- Direct Connect / VPN:\n  - Connect on-prem or colo environments into AWS.\n\nNetwork incidents are often route design problems, not host problems.\n\n### Shared responsibility as an operations model\nThe shared responsibility model matters because incident ownership follows it.\n\n- Disk failure inside an EC2 host:\n  - Provider concern.\n- Security group exposing a database to the internet:\n  - Customer concern.\n- RDS engine patch cadence:\n  - AWS applies and schedules pieces of it, but you still choose maintenance windows, backups, and compatibility testing.\n\nMost expensive cloud incidents are not caused by the provider breaking. They are caused by customers misunderstanding where the responsibility line moved for a given service type.\n\n### Managed vs self-managed tradeoffs\nManaged services usually cost more on the raw bill than \"EC2 plus open-source software,\" but they buy down:\n\n- Operator toil.\n- Patch management.\n- Failover automation.\n- Backup and restore mechanics.\n- Capacity replacement during hardware failure.\n\nSelf-managing is rational when:\n\n- The workload shape is unusual enough that the managed service is a poor fit.\n- The team already has strong operational maturity.\n- Compliance or hardware requirements force lower-level control.\n\nThis is common in AI systems:\n\n- Bare metal is often better for long training runs that need deterministic GPU topology and minimal virtualization overhead.\n- Cloud is strong for burst capacity, inference fleets, control planes, experiment environments, and adjacent managed services.\n\n### Purchase models for AI infrastructure\nThink in workload classes:\n\n- On-Demand:\n  - Highest flexibility, highest hourly price.\n  - Good for urgent capacity and unpredictable traffic.\n- Spot:\n  - Much lower price, interruption risk.\n  - Good for checkpointable training, batch inference, and fault-tolerant workers.\n- Reserved capacity / Savings Plans:\n  - Commitments against stable baseline demand.\n  - Good for always-on inference or persistent control-plane services.\n\nSpot is only cheap if the workload is restartable. Without checkpoint/restart, a low sticker price can still produce a high cost per successful training run.\n\n### Hidden bill drivers\nThe most common \"nothing changed but the bill exploded\" drivers are:\n\n- Larger or more instances running longer.\n- NAT gateway hourly and per-GB charges.\n- Cross-AZ data transfer from badly placed tiers.\n- S3 request growth from small-object fanout or retry storms.\n- Forgotten snapshots, unattached volumes, or stale environments.\n\nThe right first pass is to inspect cost by service, by tag, and by account before doing workload-level forensics.\n\n## Operational Relevance\n- Blast radius is an architecture choice:\n  - Account boundaries, AZ spread, and subnet placement determine whether mistakes stay local.\n- Cost control is a topology choice:\n  - NAT placement, endpoint usage, and cross-AZ design materially change bills.\n- Managed-service selection is a staffing decision:\n  - The cheaper bill line item is often the more expensive operating model.\n- Cloud for AI is usually hybrid:\n  - Baseline services and inference in cloud, specialized training capacity on bare metal or carefully selected cloud pools.\n\nUseful first-pass commands:\n\n```bash\naws ec2 describe-availability-zones\naws ec2 describe-route-tables\naws ec2 describe-nat-gateways\naws ce get-cost-and-usage --time-period Start=2026-03-01,End=2026-03-31 --granularity=DAILY --metrics UnblendedCost\naws health describe-events --filter '{\"services\":[\"EC2\",\"RDS\",\"ELASTICLOADBALANCING\"]}'\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Spot interruption during training\nFor interruption to be non-fatal, the system needs:\n\n- Frequent durable checkpoints.\n- Job metadata that records exact training/data position.\n- Worker termination handling to flush state before instance loss.\n- Scheduler logic that resubmits or reschedules the job.\n\nIf any of those is missing, the true cost of Spot is the recompute budget, not the discount rate.\n\n### Scenario: one AZ fails\nAsk the questions in order:\n\n1. Which resources were single-AZ by design: subnets, NAT gateways, EBS-backed single-node systems, node groups?\n2. Did the load balancer and autoscaling group span the surviving AZs?\n3. Did the database actually have synchronous or managed cross-AZ failover enabled?\n4. Are you paying unexpected cross-AZ transfer because the steady state was already imbalanced before the failure?\n\nMulti-AZ only works when steady-state placement is balanced before the failure arrives.\n\n### Scenario: cloud bill grows 3x in 60 days\nWork top-down:\n\n1. Cost Explorer or CUR by service.\n2. Cost by account and environment.\n3. Cost by tag: team, project, service.\n4. Usage quantity changes: hours, GB, requests, data transfer.\n5. Resource inventory diff: new instances, larger node groups, new NAT gateways, snapshots, or runaway batch jobs.\n\nDo not start with isolated resource inspection. Start with spend shape, then chase the outlier service.\n\n### Scenario: bare-metal training cluster needs AWS connectivity\nThe options are:\n\n- Site-to-site VPN:\n  - Fastest to stand up, lowest predictability, internet-based.\n- Direct Connect:\n  - More predictable latency and bandwidth, better for sustained transfer, more lead time and fixed cost.\n- Public internet with application-level encryption:\n  - Sometimes adequate for non-sensitive bulk movement or temporary bootstrap.\n\nThe right answer depends on required bandwidth, transfer regularity, security posture, and whether occasional jitter is acceptable.\n\n## Observability\n- Availability and reachability:\n  - AWS Health events.\n  - Route table state.\n  - Reachability Analyzer output.\n  - VPC Flow Logs.\n- Resilience posture:\n  - Percent of instances or pods spread across AZs.\n  - Load balancer healthy targets by AZ.\n  - Managed database failover status and replica lag.\n- Cost and capacity:\n  - Spend by service, account, tag, and purchase option.\n  - NAT bytes processed.\n  - Cross-AZ data transfer.\n  - Spot interruption rate and lost-work estimate.\n\nDerived signals worth tracking:\n\n- Failure-adjusted cost:\n  - `cloud_cost / successful_jobs_or_requests`\n- Cross-AZ leakage:\n  - `cross_az_bytes / total_service_bytes`\n- Idle environment tax:\n  - spend for non-production resources outside business hours\n\n## References\n- AWS Well-Architected Framework: https://docs.aws.amazon.com/wellarchitected/\n- AWS Shared Responsibility Model: https://aws.amazon.com/compliance/shared-responsibility-model/\n- Amazon VPC concepts: https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html\n- VPC endpoints: https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints.html\n- AWS Direct Connect: https://docs.aws.amazon.com/directconnect/\n- EC2 Spot Instances: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-spot-instances.html\n\n## Labs\n**Hands-on Lab**\nModel a three-tier AWS service in a diagram and CLI worksheet: internet-facing ALB, private application tier, private database tier, and one AWS service accessed through a VPC endpoint instead of NAT. Validate that you can explain every route-table decision on the request path and on the outbound dependency path.\n\nValidation criteria:\n- You can identify which hops are internet-routed, privately routed, and cross-AZ.\n- You can name the exact failure domain for each tier.\n\n**Incident Drill**\nSimulate an AZ loss for a service that uses a single NAT gateway and uneven subnet placement. Determine which workloads lose egress, which survive, and which costs rise because traffic starts hairpinning through another AZ.\n\n**Design Prompt**\nDesign a hybrid AI platform where model training runs on bare metal but metadata services, artifact storage, feature APIs, and online inference run in AWS. Justify the trust boundary, connectivity method, and purchase model for each workload class.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "provisioning-path",
+      "title": "Provisioning path",
+      "level": 3
+    },
+    {
+      "id": "common-production-topology",
+      "title": "Common production topology",
+      "level": 3
+    },
+    {
+      "id": "responsibility-boundary",
+      "title": "Responsibility boundary",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "region-and-az-topology",
+      "title": "Region and AZ topology",
+      "level": 3
+    },
+    {
+      "id": "core-networking-primitives",
+      "title": "Core networking primitives",
+      "level": 3
+    },
+    {
+      "id": "shared-responsibility-as-an-operations-model",
+      "title": "Shared responsibility as an operations model",
+      "level": 3
+    },
+    {
+      "id": "managed-vs-self-managed-tradeoffs",
+      "title": "Managed vs self-managed tradeoffs",
+      "level": 3
+    },
+    {
+      "id": "purchase-models-for-ai-infrastructure",
+      "title": "Purchase models for AI infrastructure",
+      "level": 3
+    },
+    {
+      "id": "hidden-bill-drivers",
+      "title": "Hidden bill drivers",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-spot-interruption-during-training",
+      "title": "Scenario: Spot interruption during training",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-az-fails",
+      "title": "Scenario: one AZ fails",
+      "level": 3
+    },
+    {
+      "id": "scenario-cloud-bill-grows-3x-in-60-days",
+      "title": "Scenario: cloud bill grows 3x in 60 days",
+      "level": 3
+    },
+    {
+      "id": "scenario-bare-metal-training-cluster-needs-aws-connectivity",
+      "title": "Scenario: bare-metal training cluster needs AWS connectivity",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

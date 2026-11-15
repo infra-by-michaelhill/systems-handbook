@@ -1,0 +1,361 @@
+{
+  "topic": "security",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "security-scenario-01",
+      "topic": "security",
+      "title": "Compromised Internal Service Starts Reaching Places It Should Never Need",
+      "context": "An inference service is suspected compromised after unusual behavior in its request path. Shortly afterward, logs show attempts to reach internal admin APIs, metadata-like endpoints, and storage systems outside the service's normal call graph. The cluster is private, and some engineers argue that internal-only networking already limits the risk. You need to decide whether the blast radius is being controlled or whether lateral movement is now the primary concern.",
+      "relatedPages": [
+        "security/foundations.md",
+        "security/network-security.md",
+        "security/identity-and-access.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "lateral-movement",
+        "network-policy",
+        "mtls",
+        "blast-radius"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "security-scenario-01-f1",
+          "question": "What is the right first diagnosis frame when a compromised pod can still probe many internal destinations?",
+          "answer": "Treat it as a boundary failure, not reassurance that the service stayed inside a private network. The key question is what explicit network and identity controls are supposed to stop the compromised workload from talking to other systems. If the answer is 'nothing beyond cluster-private addressing,' then the network is effectively default-open and lateral movement is the dominant risk. You need to check default-deny policy posture, allowed egress paths, and whether internal services require authenticated callers rather than trusting network location.",
+          "hint": "Private address space is not the same as an enforced trust boundary.",
+          "answerChecklist": [
+            "classify the event as lateral-movement pressure, not just noisy traffic",
+            "check default-deny ingress and egress posture",
+            "verify internal services require authenticated identities rather than network presence alone"
+          ],
+          "expectedSignals": [
+            "egress allowed broadly from the compromised namespace",
+            "internal services reachable over plaintext or weak trust assumptions",
+            "unexpected cross-namespace connection attempts"
+          ]
+        },
+        {
+          "id": "security-scenario-01-f2",
+          "question": "Why is 'the network is private' weak reasoning once one internal workload is already compromised?",
+          "answer": "Because the private network argument assumes the network itself is trusted, which fails under assume-breach conditions. Once an attacker owns one workload, private connectivity becomes an advantage for them unless identity and authorization still gate each hop. Security design has to assume at least one internal component can fail. Network privacy helps reduce external exposure, but it does not stop impersonation, lateral movement, or unauthorized reads on its own.",
+          "answerChecklist": [
+            "private networks do not solve lateral movement after initial compromise",
+            "identity and authorization still have to constrain east-west traffic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-02",
+      "topic": "security",
+      "title": "Service Account Has Broad Cloud Admin Access Because Nobody Knew the Exact Policy",
+      "context": "A production service role still has effectively administrative cloud permissions because the original team could not determine the exact access it needed. There is no current evidence of abuse, but the service processes untrusted input and has several internet-facing dependencies. Product worries that reducing permissions will break the service. You need to decide whether the access model is acceptable and how to reason about remediation.",
+      "relatedPages": [
+        "security/foundations.md",
+        "security/identity-and-access.md",
+        "security/network-security.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "iam",
+        "least-privilege",
+        "service-account",
+        "cloud"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "security-scenario-02-f1",
+          "question": "What is the right way to classify a production workload that still has administrator-grade permissions?",
+          "answer": "Treat it as latent account-compromise blast radius, not as a harmless configuration shortcut. The problem is not only what the service does on a normal day. It is what an attacker can do if that service is compromised through a dependency, SSRF path, or container escape. Over-permissioned service identities turn ordinary workload compromise into control-plane or data-plane takeover. The right frame is to reduce authority to the minimum set actually used, while testing the tighter policy safely.",
+          "answerChecklist": [
+            "treat excessive permission as blast-radius inflation",
+            "evaluate attack consequence, not just normal application behavior",
+            "aim to replace admin access with observed least-privilege permissions"
+          ]
+        },
+        {
+          "id": "security-scenario-02-f2",
+          "question": "Why is 'we are afraid to remove the permissions because it might break' not a complete reason to leave them in place?",
+          "answer": "Because fear of breakage is operational uncertainty, not justification for permanent over-privilege. The correct response is staged remediation: observe actual API usage, build a candidate policy, test it behind boundaries or in lower environments, and then narrow the role deliberately. Leaving admin access in place simply converts uncertainty about service behavior into certainty about future compromise blast radius.",
+          "answerChecklist": [
+            "uncertainty about exact permissions should lead to measurement and staged tightening",
+            "avoiding breakage does not justify indefinite over-privilege"
+          ],
+          "expectedSignals": [
+            "cloud audit trails showing which APIs the role actually uses",
+            "absence of a permission boundary or scoped role",
+            "broad write or IAM privileges unrelated to service function"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-03",
+      "topic": "security",
+      "title": "Secret Distribution Failure Becomes an Availability Incident",
+      "context": "A restart or rollout causes applications to fail because they can no longer obtain credentials from the central secret-management path. Some pods are stuck during init, others keep serving with cached leases, and the team is unsure whether the incident is a Vault problem, a Kubernetes auth problem, or a general service outage. You need to determine what the actual blast radius is and which part of the bootstrap chain is broken.",
+      "relatedPages": [
+        "security/secrets-management.md",
+        "security/identity-and-access.md",
+        "security/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "vault",
+        "secrets",
+        "bootstrap",
+        "auth"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "security-scenario-03-f1",
+          "question": "What do you check first when some workloads keep running but new or restarted ones cannot obtain secrets?",
+          "answer": "Separate lease survival from fresh-authentication failure. Running workloads may still have valid cached tokens or dynamic credentials, while new or restarted pods depend on the live bootstrap path: service account token projection, auth-method validation, and secret issuance. The first split is whether the secret store is down entirely, whether its auth backend is failing, or whether only the Kubernetes integration path is broken. That tells you whether this is broad secret-store unavailability or a narrower bootstrap-path outage affecting new work first.",
+          "hint": "The difference between old workloads surviving and new ones failing is a clue about where the dependency is actually broken.",
+          "answerChecklist": [
+            "distinguish existing lease continuity from new-auth failure",
+            "check secret-store health separately from Kubernetes auth integration",
+            "treat bootstrap dependency failure as both a security and availability incident"
+          ],
+          "expectedSignals": [
+            "existing leases still valid while new login requests fail",
+            "Vault or ESO healthy versus auth backend errors",
+            "service-account token review or projected-token problems"
+          ]
+        },
+        {
+          "id": "security-scenario-03-f2",
+          "question": "Why is this not just a reliability issue even if the immediate symptom is application startup failure?",
+          "answer": "Because secret distribution is part of the security control plane. When it fails, the system can neither safely authenticate new workloads nor reliably issue or rotate credentials. The same mechanisms that protect secrets also become operational dependencies for recovery, rollout, and replacement capacity. That means the outage affects both availability and the integrity of the credential lifecycle.",
+          "answerChecklist": [
+            "secret distribution is both security infrastructure and runtime dependency",
+            "bootstrap failure blocks safe recovery and credential rotation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-04",
+      "topic": "security",
+      "title": "Critical CVE Lands and Nobody Can Quickly Prove What Is Running Where",
+      "context": "A severe upstream vulnerability is announced in a transitive dependency. Leadership wants a fast answer on which services are exposed, whether production is running affected images, and whether unsigned or unverified artifacts could have slipped through. The team has some registry data and scattered CI logs, but no crisp inventory. You need to determine whether the supply-chain controls are good enough to answer the question in time.",
+      "relatedPages": [
+        "security/supply-chain-security.md",
+        "release-engineering/artifact-management.md",
+        "release-engineering/ci-pipelines.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "sbom",
+        "provenance",
+        "cve",
+        "cosign"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "security-scenario-04-f1",
+          "question": "What is the right first diagnosis frame when a new critical CVE appears and you cannot answer quickly which services are affected?",
+          "answer": "Treat it as a supply-chain visibility failure before it becomes only a patching exercise. The operational question is not just whether the dependency is bad. It is whether you can map dependency contents to actual deployed artifacts and deployed artifacts to running workloads quickly enough to make decisions. If you lack SBOM coverage, provenance, or immutable production references, then the release and security systems are both under-instrumented for incident response.",
+          "answerChecklist": [
+            "classify slow CVE scoping as a supply-chain observability gap",
+            "link dependency inventory, build provenance, and runtime deployment state",
+            "focus on answering what is running now, not only what source repos declare"
+          ]
+        },
+        {
+          "id": "security-scenario-04-f2",
+          "question": "Why is source-repo grepping alone not enough when the vulnerable component was transitive or introduced in build logic?",
+          "answer": "Because real supply-chain exposure is determined by built artifacts, not only by top-level declared dependencies. Transitive packages, base images, build scripts, and injected tooling can all change what ships without showing up in a simple source search. That is why SBOMs, signed provenance, and digest-based deployment identity matter: they describe the actual software composition and build origin of what is running, not just what developers think they imported directly.",
+          "answerChecklist": [
+            "transitive and build-time components matter as much as direct imports",
+            "artifact-level evidence is required for trustworthy incident scoping"
+          ],
+          "expectedSignals": [
+            "missing or incomplete SBOM inventory",
+            "inability to map running digests back to build provenance",
+            "unsigned or unverified artifact paths into production"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-05",
+      "topic": "security",
+      "title": "Containerized Multi-Tenant Workload Turns Out Not To Be a Real Sandbox",
+      "context": "A shared platform has been treating ordinary containers as the main tenant-isolation boundary. A new workload requires access to accelerators and some low-level host features, and operators are debating whether standard container controls are still sufficient. One camp says the workloads are containerized, so they are already sandboxed. Another says the driver and device path changes the trust boundary completely. You need to decide how to reason about the risk.",
+      "relatedPages": [
+        "security/isolation-and-sandboxing.md",
+        "security/foundations.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "sandboxing",
+        "containers",
+        "gpu",
+        "multi-tenant"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "security-scenario-05-f1",
+          "question": "What is the right mental model when a team says 'the workload is containerized, so it is sandboxed'?",
+          "answer": "Push them to name the actual boundary and mechanisms, not the packaging format. Containers provide some isolation, but the strength depends on namespaces, cgroups, seccomp, capabilities, mounts, network policy, device exposure, and whether there is a stronger hypervisor boundary. If the workload needs GPU or RDMA access, the attack surface often expands through privileged drivers and device files. The right question is 'isolated from what, by which controls, with what residual risk' rather than 'is it in a container.'",
+          "hint": "Containerized and sandboxed are not synonyms.",
+          "answerChecklist": [
+            "ask for the concrete enforcement layers, not the label 'containerized'",
+            "account for device-driver and DMA-style attack surface when accelerators are involved",
+            "state the residual trust boundary explicitly"
+          ]
+        },
+        {
+          "id": "security-scenario-05-f2",
+          "question": "Why do accelerators and low-level device access change the sandbox discussion materially?",
+          "answer": "Because they pierce otherwise neat software-only isolation models. Device plugins, `/dev` exposure, driver stacks, and high-performance I/O paths broaden what the workload can touch and what kernel or firmware paths it depends on. That can make a container-grade boundary weaker than the tenant model requires, especially for untrusted or mutually distrusting workloads. In those cases, VM-grade or microVM isolation may be the more honest boundary.",
+          "answerChecklist": [
+            "accelerator access broadens privileged attack surface",
+            "device exposure can invalidate assumptions behind ordinary container isolation",
+            "stronger boundaries may be needed for hostile or high-value multi-tenancy"
+          ],
+          "expectedSignals": [
+            "required host devices or privileged driver paths inside the workload",
+            "weakened seccomp or capability posture to make the workload function",
+            "shared-node tenants with materially different trust levels"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-06",
+      "topic": "security",
+      "title": "Network Policy Looks Present but Traffic Still Flows",
+      "context": "A team believes sensitive pods are isolated because NetworkPolicies exist in the namespace, but testing still shows traffic paths that should have been blocked. Some engineers suspect Kubernetes policy semantics were misunderstood. Others think the CNI is not enforcing what the YAML claims. You need to determine whether the failure is policy design, enforcement capability, or an unexpected bypass path.",
+      "relatedPages": [
+        "security/network-security.md",
+        "orchestration/kubernetes-networking.md",
+        "security/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "networkpolicy",
+        "cni",
+        "policy",
+        "enforcement"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "security-scenario-06-f1",
+          "question": "What do you check first when policy YAML exists but the forbidden traffic path still works?",
+          "answer": "First verify whether the dataplane is actually capable of enforcing the policy model you think you deployed. Then inspect whether selectors, namespaces, and directionality match the intended traffic. Many failures come from assuming any CNI enforces all NetworkPolicy semantics, or from forgetting that only ingress or only egress was constrained. The useful split is enforcement-engine gap versus policy-selection mistake versus bypass path like host networking.",
+          "hint": "A correct-looking YAML object is not proof of enforcement.",
+          "answerChecklist": [
+            "confirm CNI enforcement capability before trusting policy objects",
+            "check selectors, namespaces, and ingress versus egress semantics",
+            "consider host-network or other bypass paths"
+          ],
+          "expectedSignals": [
+            "CNI lacking or misconfiguring policy enforcement",
+            "policy selecting the wrong pods or only one traffic direction",
+            "traffic path bypassing the expected policy hook point"
+          ]
+        },
+        {
+          "id": "security-scenario-06-f2",
+          "question": "Why is it dangerous to assume that policy presence equals security posture?",
+          "answer": "Because declarative intent and actual packet filtering are different layers. A cluster can have beautiful policy objects while the enforcement engine, label model, or traffic path makes them ineffective. Security posture is defined by what traffic is truly impossible, not by what YAML exists in git. Operators need verification, not just configuration presence.",
+          "answerChecklist": [
+            "policy objects express intent but do not guarantee runtime enforcement",
+            "security posture must be validated in the dataplane"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security-scenario-07",
+      "topic": "security",
+      "title": "Prompt Telemetry Looks Normal but a Tenant May Be Extracting Model Knowledge Systematically",
+      "context": "An inference platform sees no obvious infrastructure compromise, but abuse analysts suspect one tenant is using high-volume, carefully varied prompts to reconstruct model behavior and possibly sensitive memorized content. Standard rate limits are not being tripped, and product teams argue that the requests look like legitimate experimentation. Security, legal, and platform teams need to decide whether this is normal usage, model extraction, or training-data regurgitation risk. You need to determine which signals matter and what controls can reduce exposure without shutting down ordinary development workflows.",
+      "relatedPages": [
+        "security/ml-security.md",
+        "ml-systems/inference-serving.md",
+        "observability/logging.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ml-security",
+        "model-extraction",
+        "inference-api",
+        "abuse-detection"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "security-scenario-07-f1",
+          "question": "What is the first useful split when suspicious inference usage does not violate simple rate limits?",
+          "answer": "Separate infrastructure abuse from model-level abuse. A tenant can stay inside normal request-per-minute budgets while still probing the model systematically through prompt diversity, output collection, and repeated approximation of decision boundaries. The first step is to analyze query shape, prompt entropy, output similarity, and target coverage rather than asking only whether the client exceeded a quota. For AI systems, abuse often appears in semantic patterns before it appears in raw volume.",
+          "hint": "Extraction attacks can look polite at the transport layer.",
+          "answerChecklist": [
+            "distinguish model extraction behavior from ordinary transport abuse",
+            "inspect query and output patterns, not only rate-limit counters",
+            "treat semantic probing as a first-class abuse signal"
+          ],
+          "expectedSignals": [
+            "high prompt variation with structured coverage of model behavior",
+            "large output collection with repeated boundary-finding queries",
+            "normal transport rate but anomalous semantic usage pattern"
+          ]
+        },
+        {
+          "id": "security-scenario-07-f2",
+          "question": "Why is API hardening for AI systems partly an architectural product decision rather than only a perimeter-security task?",
+          "answer": "Because the controls affect who can experiment, how much output can be returned, what telemetry is stored, and whether the model is exposed as a raw completion surface or a constrained application workflow. Limiting extraction risk may require product-level shaping such as output caps, watermarking, stronger identity, or use-case-specific APIs, not just WAF rules. The architecture defines how much exploitable information the service offers per query.",
+          "answerChecklist": [
+            "model-extraction risk depends on product and API surface design, not only perimeter controls",
+            "effective mitigations may include output, identity, and workflow constraints"
+          ]
+        }
+      ]
+    }
+  ]
+}

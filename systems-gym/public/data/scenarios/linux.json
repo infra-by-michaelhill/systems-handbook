@@ -1,0 +1,676 @@
+{
+  "topic": "linux",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "linux-scenario-01",
+      "topic": "linux",
+      "title": "Service Latency Spikes While CPU Looks Low and Threads Accumulate",
+      "context": "A production Linux service develops long-tail latency and eventually stops making useful progress, but average CPU usage remains modest. Operators notice more threads than usual and several tasks sitting in `D` state. One engineer wants to restart the process immediately, while another suspects storage or kernel resource waits rather than a pure application deadlock. You need to decide what kind of stall this is before forcing recovery.",
+      "relatedPages": [
+        "linux/processes-and-threads.md",
+        "linux/io-subsystem.md",
+        "linux/debugging.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "d-state",
+        "threads",
+        "io-wait",
+        "scheduler"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "linux-scenario-01-f1",
+          "question": "What do you check first when latency rises but CPU stays low and tasks pile up in `D` state?",
+          "answer": "Treat the incident as blocked progress, not lack of compute. `D` state means the tasks are in uninterruptible sleep, commonly waiting on I/O or a kernel resource path. The first useful split is whether the wait is rooted in storage, filesystem, memory reclaim, or another kernel-mediated dependency. Low CPU does not clear the host; it often means the process is stuck below user-space scheduling visibility.\n\nThe right move is to inspect blocked stack traces, I/O pressure, and the specific kernel wait path before restarting blindly.",
+          "hint": "Low CPU with `D` state usually means blocked kernel progress, not idle health.",
+          "answerChecklist": [
+            "treat `D` state as blocked kernel wait rather than CPU shortage",
+            "inspect wait source before assuming application deadlock",
+            "separate user-space stall from storage or reclaim path stall"
+          ],
+          "expectedSignals": [
+            "task stack or wait-channel information",
+            "I/O or reclaim pressure on the host",
+            "filesystem or block-layer backlog"
+          ]
+        },
+        {
+          "id": "linux-scenario-01-f2",
+          "question": "Why can an immediate restart be risky or low-value when the dominant symptom is sustained `D` state?",
+          "answer": "Because `D` state often reflects a deeper host dependency that a restart will hit again immediately. If the underlying device, mount, or reclaim path is stalled, you may simply add more recovery work and lose evidence without restoring service. In some cases the restart itself can hang during shutdown because the kernel wait remains unresolved. Restart should follow classification, not replace it.\n\nThe operator discipline is to identify the blocked resource first, then choose whether restart actually changes the dependency graph.",
+          "answerChecklist": [
+            "restart may not clear a kernel-level blocked dependency",
+            "blind restart can destroy evidence and worsen recovery"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-02",
+      "topic": "linux",
+      "title": "Container Gets Slower Before It Ever Hits OOM",
+      "context": "A workload inside a cgroup starts missing deadlines and becomes erratic well before an actual OOM kill happens. Host memory still looks available in aggregate, but the container shows rising reclaim behavior and occasional throttling. Some engineers are waiting for an obvious `oom_kill` event before acting. You need to explain whether the real limit is reclaim pressure, cgroup policy, or true exhaustion.",
+      "relatedPages": [
+        "linux/memory-management.md",
+        "linux/namespaces-cgroups.md",
+        "linux/monitoring.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cgroups",
+        "memory",
+        "reclaim",
+        "oom"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-02-f1",
+          "question": "What is the correct diagnosis frame when a container degrades under memory pressure before any hard OOM event?",
+          "answer": "Separate hard kill behavior from pre-OOM reclaim and throttling behavior. In cgroup v2, `memory.high` and reclaim pressure can create serious latency long before `memory.max` or the OOM killer is reached. A workload can be effectively memory-constrained even when the host still has free memory elsewhere, because cgroup policy is the boundary that matters for that process group. The first job is to identify whether reclaim and pressure are already the operational limit.\n\nWaiting for an explicit OOM kill can be too late because the user-visible failure mode often starts during reclaim.",
+          "answerChecklist": [
+            "distinguish reclaim pressure from hard OOM kill events",
+            "treat cgroup policy as the relevant memory boundary",
+            "recognize that latency failure often begins before `memory.max` is breached"
+          ]
+        },
+        {
+          "id": "linux-scenario-02-f2",
+          "question": "Why is host-level 'free memory' a poor rebuttal when the problem is clearly scoped to one container or service cgroup?",
+          "answer": "Because Linux enforces and reclaims memory through policy scopes, not just host-wide totals. A cgroup can be forced into reclaim, throttling, or group OOM behavior while the machine still has free pages in other zones or for other groups. That makes host-level free memory a misleading comfort signal. The service experiences the limits that apply to its own control group, not the theoretical global maximum.\n\nIn containerized operations, the relevant question is 'what memory behavior is this cgroup allowed to have?' rather than 'how much RAM exists somewhere on the host?'",
+          "answerChecklist": [
+            "host-wide free memory does not override cgroup policy",
+            "service impact is determined by its own control-group limits and reclaim behavior"
+          ],
+          "expectedSignals": [
+            "memory.current, memory.high, and memory.events",
+            "memory pressure or PSI for the cgroup",
+            "evidence of reclaim stalls before kill"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-03",
+      "topic": "linux",
+      "title": "Service Looks Active Under systemd but Is Not Actually Ready",
+      "context": "A node reboot completes and `systemctl status` shows a critical service as active. Downstream traffic is already being sent to it, but the service still cannot accept requests correctly for another 20 seconds. The unit has restart logic and dependency directives, and operators are blaming systemd ordering. You need to determine whether the bug is really dependency order or a mismatch between process start and readiness semantics.",
+      "relatedPages": [
+        "linux/systemd-and-service-lifecycle.md",
+        "linux/foundations.md",
+        "linux/namespaces-cgroups.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "systemd",
+        "readiness",
+        "service-lifecycle",
+        "boot"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-03-f1",
+          "question": "What is the right diagnosis frame when a service is 'active' but not yet operationally ready?",
+          "answer": "Treat it as a readiness contract problem first, not a generic ordering bug. systemd can only manage what the unit semantics express. If the service uses `Type=simple` or becomes active before dependencies or internal warmup complete, 'active' only means a process exists, not that the service can accept production work. Ordering directives matter, but they do not replace explicit readiness signaling.\n\nThe highest-value question is whether the unit communicates true readiness or only process creation.",
+          "hint": "Process existence and operational readiness are not the same signal.",
+          "answerChecklist": [
+            "distinguish process-start state from readiness state",
+            "check whether unit type and readiness signaling match the service behavior",
+            "avoid treating dependency order as the only explanation"
+          ]
+        },
+        {
+          "id": "linux-scenario-03-f2",
+          "question": "Why can `After=` and `Requires=` still leave you with a broken startup sequence if the service semantics are wrong?",
+          "answer": "Because ordering and dependency only say when units are allowed to start relative to each other. They do not prove that a service is usable when it enters the active state. If the service needs to finish warming caches, bind sockets, verify storage, or complete background initialization, that must be reflected in readiness semantics such as `Type=notify` or equivalent external gating. Otherwise the dependency graph is technically correct while the runtime behavior is still unsafe.\n\nsystemd cannot infer readiness that the service never signals.",
+          "answerChecklist": [
+            "ordering directives do not prove operational readiness",
+            "correct lifecycle management requires explicit readiness semantics"
+          ],
+          "expectedSignals": [
+            "unit type and readiness behavior",
+            "journal timing around activation versus actual service usability",
+            "traffic reaching the unit before it finishes initialization"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-04",
+      "topic": "linux",
+      "title": "One CPU Becomes a Network Bottleneck on an Otherwise Healthy Host",
+      "context": "A high-throughput service host starts showing unstable p99 latency and packet processing backlog, but total host CPU and link utilization still look acceptable. One core is much hotter than the others, and the application team insists the bottleneck must be in user-space request handling. You need to determine whether the real problem is IRQ and queue placement, softirq pressure, or application-level load imbalance.",
+      "relatedPages": [
+        "linux/network-stack-internals.md",
+        "linux/interrupts-and-nic-tuning.md",
+        "linux/ebpf-and-perf.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "softirq",
+        "nic",
+        "irq-affinity",
+        "latency"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "linux-scenario-04-f1",
+          "question": "What do you check first when one core is overloaded but overall CPU and throughput still look fine?",
+          "answer": "Check the packet path placement before blaming the application. If one RX queue, IRQ, or softirq path is pinned poorly, a single CPU can saturate on network work while the rest of the host looks underutilized. Linux networking cost is often queue and CPU locality work, not just user-space request execution. The first split is whether the hot core is burning time in the network path or in the application itself.\n\nThe correct move is to inspect queue-to-CPU mapping, softirq activity, and locality before scaling user-space blindly.",
+          "hint": "One hot core often means one hot queue or IRQ path.",
+          "answerChecklist": [
+            "separate network-path CPU burn from application-thread CPU burn",
+            "inspect IRQ, RSS, and softirq placement first",
+            "treat one-core saturation as a locality or queueing clue"
+          ],
+          "expectedSignals": [
+            "IRQ rate and affinity by queue",
+            "softirq usage concentrated on one CPU",
+            "queue-to-thread or NUMA placement mismatch"
+          ]
+        },
+        {
+          "id": "linux-scenario-04-f2",
+          "question": "Why can host-level throughput still look acceptable while user-visible latency is already regressing badly?",
+          "answer": "Because Linux networking can fail at the tail long before aggregate bandwidth collapses. A single overloaded receive path, moderation mismatch, or poor IRQ locality can add queueing and jitter while overall packet volume remains within link limits. Throughput averages hide the fact that some flows are taking a much longer and burstier path through the stack.\n\nThis is why p99 latency and per-CPU queue signals are often more informative than total bandwidth during these incidents.",
+          "answerChecklist": [
+            "aggregate throughput can stay healthy while one queue path becomes unstable",
+            "tail latency often reveals queueing and locality failures earlier than bandwidth counters"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-05",
+      "topic": "linux",
+      "title": "Timeouts and Benchmarks Behave Differently After Time Sync Changes",
+      "context": "A service rollout coincides with NTP or PTP adjustments on a class of hosts. Shortly afterward, timeout behavior becomes inconsistent and benchmark results vary unexpectedly across nodes. Some code paths use wall-clock timestamps for elapsed time calculations, while others use monotonic clocks. You need to determine whether the problem is application logic, host timekeeping, or both.",
+      "relatedPages": [
+        "linux/timekeeping-and-clocks.md",
+        "linux/syscalls.md",
+        "linux/debugging.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "timekeeping",
+        "ntp",
+        "timeouts",
+        "benchmarking"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-05-f1",
+          "question": "What is the first useful split when timeout logic and measurements start behaving strangely after time corrections?",
+          "answer": "Separate clock-choice bugs from host time-discipline noise. The first question is whether the affected code uses `CLOCK_REALTIME` or another wall-clock source for elapsed time and deadlines, which makes it vulnerable to step and slew behavior. Then check whether host clocksource or synchronization changes are adding measurement noise. Application misuse and host time behavior can combine, but wall-clock-for-duration mistakes are usually the highest-probability bug.\n\nThe operator job is to verify which clock semantics the code assumed before blaming NTP generically.",
+          "answerChecklist": [
+            "separate wrong clock choice from host time-sync effects",
+            "check for wall-clock use in duration and timeout code",
+            "treat elapsed-time semantics as the first bug surface"
+          ]
+        },
+        {
+          "id": "linux-scenario-05-f2",
+          "question": "Why can the same host time change create both flaky deadlines and misleading benchmark data?",
+          "answer": "Because both deadline logic and fine-grained measurement depend on clock semantics, but they need different ones. Deadlines and elapsed durations should use monotonic time so wall-clock corrections do not move them backward or forward unexpectedly. Benchmarks also need consistent clocksource and fast, stable reads; otherwise you end up measuring clock behavior and synchronization activity instead of code. One bad assumption about time can therefore corrupt both correctness and performance evidence.\n\nLinux time bugs are often semantic bugs first and infrastructure bugs second.",
+          "answerChecklist": [
+            "deadlines require monotonic semantics, not wall-clock semantics",
+            "benchmark quality depends on stable clocksource and measurement method",
+            "timekeeping mistakes can damage both correctness and observability"
+          ],
+          "expectedSignals": [
+            "clock ID used by deadline and benchmark code",
+            "clocksource and synchronization state on affected hosts",
+            "evidence of step or slew events near the incident window"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-06",
+      "topic": "linux",
+      "title": "Deleted Logs Do Not Return Space and the Host Still Cannot Write",
+      "context": "A nearly full Linux host has a huge log file removed during an incident, but disk usage hardly changes and the service still cannot create new files. Operators suspect journaling, delayed allocation, or a broken `df`, while the application team says the log should be gone because the path no longer exists. You need to determine whether the real blocker is an unlinked-but-open inode, directory state, or a deeper filesystem writeback problem.",
+      "relatedPages": [
+        "linux/filesystem-internals.md",
+        "linux/file-descriptors.md",
+        "linux/io-subsystem.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "filesystem",
+        "unlink",
+        "inodes",
+        "disk-space"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "linux-scenario-06-f1",
+          "question": "What do you check first when `rm` succeeded but the host still has no usable space?",
+          "answer": "Check whether a live process still holds the deleted inode open. In Linux, path removal only drops the directory entry. If a `struct file` still references that inode, the blocks remain allocated and the process may keep writing into a file that no longer has a visible pathname. Before blaming `df`, journaling, or delayed allocation, prove whether the file is really gone from the name layer only, or gone from the object lifecycle entirely.\n\nThis is one of the most common places where pathname intuition diverges from kernel object lifetime.",
+          "hint": "A missing pathname does not prove the underlying inode is reclaimable yet.",
+          "answerChecklist": [
+            "separate pathname deletion from inode and open-file lifetime",
+            "check for deleted-but-open files before deeper filesystem theories",
+            "treat `rm` success as name removal, not automatic space recovery"
+          ],
+          "expectedSignals": [
+            "deleted open file entries under `/proc/*/fd` or `lsof`",
+            "a process still writing to the unlinked inode",
+            "space recovery only after that writer closes or restarts"
+          ]
+        },
+        {
+          "id": "linux-scenario-06-f2",
+          "question": "Why is restarting the writer often what finally returns the space, and why can that still be the wrong first move?",
+          "answer": "Restarting the writer usually drops the last open file description, which finally lets the kernel reclaim the inode's blocks. But doing that first can erase evidence about which process kept the file alive and whether the service will recreate the same runaway logging behavior immediately. The operator should classify ownership and write path first, then decide whether restart is a controlled recovery or just a blind cleanup.\n\nThe goal is to recover both space and understanding, not only space.",
+          "answerChecklist": [
+            "space returns when the last open reference disappears",
+            "blind restart can fix the symptom while destroying attribution"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-07",
+      "topic": "linux",
+      "title": "FD Leak Pushes a Service Past `EMFILE` and Breaks Recovery Paths",
+      "context": "A long-running service starts failing new accepts, DNS lookups, and even some logging calls. The first visible error is `EMFILE`, but by the time operators arrive the process can barely report its own state and some child processes inherit strange open resources. Teams are debating whether this is just a connection spike or a deeper descriptor lifecycle bug. You need to determine how the leak spread and why the blast radius is wider than one listener.",
+      "relatedPages": [
+        "linux/file-descriptors.md",
+        "linux/processes-and-threads.md",
+        "linux/network-stack-internals.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "file-descriptors",
+        "emfile",
+        "leaks",
+        "fork-exec"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "linux-scenario-07-f1",
+          "question": "What is the first useful split when `EMFILE` shows up alongside unrelated-looking failures such as logging or child-process oddities?",
+          "answer": "Separate peak traffic from descriptor lifetime bugs. If descriptor starvation now affects accepts, outbound sockets, logs, and subprocess behavior, the problem is larger than one listen queue. The key question is what kinds of FDs are accumulating and whether they are leaking through missing closes, missing `CLOEXEC`, or aliasing across `fork()` and `dup()` paths. `EMFILE` is often the first visible symptom of a lifecycle bug that has already spread across several subsystems.\n\nThe operator should classify FD type growth before assuming the fix is merely a higher limit.",
+          "hint": "When multiple unrelated subsystems fail at once under `EMFILE`, assume FD lifecycle, not just connection volume.",
+          "answerChecklist": [
+            "separate traffic spike explanations from descriptor lifecycle leaks",
+            "classify FD growth by type and inheritance path",
+            "consider missing `CLOEXEC` and forgotten closes"
+          ],
+          "expectedSignals": [
+            "rising FD count over time by type",
+            "deleted, inherited, or unexpectedly duplicated descriptors",
+            "evidence of descriptors surviving across exec boundaries"
+          ]
+        },
+        {
+          "id": "linux-scenario-07-f2",
+          "question": "Why can a reserve FD materially improve recovery during an FD-leak incident?",
+          "answer": "Because it gives the process one last handle it can intentionally free to perform a controlled recovery action. That single descriptor can be enough to accept and reject with a clear signal, emit one critical log, or complete a shutdown path that would otherwise fail under total descriptor starvation. Without it, the process can become unable to communicate or unwind cleanly at all. A reserve FD is therefore not a hack around the leak. It is an operational escape hatch for the moment the leak wins.",
+          "answerChecklist": [
+            "a reserve FD provides one last recovery slot under total starvation",
+            "descriptor exhaustion can otherwise block diagnostics and graceful failure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-08",
+      "topic": "linux",
+      "title": "ARM-Only Queue Corruption Appears After a Lock-Free Optimization",
+      "context": "A service replaces a mutex-protected handoff queue with an atomic publication path. x86 canary hosts look fine, but ARM hosts start showing rare stale reads, duplicate work, and occasional crashes under load. The team believes the code is safe because every shared variable is atomic and unit tests passed on laptops. You need to determine whether this is a weak-memory ordering bug, an ABA or reclamation issue, or an unrelated platform fault.",
+      "relatedPages": [
+        "linux/synchronization.md",
+        "hardware/cpu-architecture.md",
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/memory-patterns.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "synchronization",
+        "arm",
+        "atomics",
+        "memory-ordering"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-08-f1",
+          "question": "What is the first useful split when a lock-free change fails only on ARM while x86 looks stable?",
+          "answer": "Treat it as a memory-model bug until proved otherwise. x86 stability is weak evidence because its stronger ordering can hide missing acquire-release edges or other ordering assumptions that ARM will expose quickly. The first question is not 'are the variables atomic?' but 'what visibility and ordering contract connects publication, consumption, and reclamation?' If that contract is vague, the architecture difference is already the clue.\n\nThe fastest path is to map each handoff edge to an explicit memory-order guarantee.",
+          "hint": "Atomicity alone is weaker than the visibility contract the algorithm actually needs.",
+          "answerChecklist": [
+            "treat architecture-specific lock-free breakage as an ordering clue first",
+            "verify publication and consumption edges, not just atomic variable use",
+            "x86 success does not validate ARM correctness"
+          ],
+          "expectedSignals": [
+            "missing or too-weak acquire-release edges",
+            "consumer observing a published pointer before referenced data is fully visible",
+            "rare ARM-only stale-read or duplicate-consume patterns"
+          ]
+        },
+        {
+          "id": "linux-scenario-08-f2",
+          "question": "Why is 'every shared variable is atomic' still not a sufficient correctness argument here?",
+          "answer": "Because atomics provide a toolbox, not automatic algorithm correctness. With relaxed or mismatched orderings, the code can still publish state in one order and consume it in another. And even if ordering is fixed, reclamation bugs such as ABA or freeing memory before readers are done can still corrupt the queue. The design has to prove visibility, exclusion or coordination where needed, and safe lifetime management. Merely swapping variables to atomic types does not establish those higher-level guarantees.",
+          "answerChecklist": [
+            "atomic types alone do not guarantee correct ordering",
+            "safe lock-free design also needs reclamation and lifecycle correctness",
+            "algorithm-level guarantees matter more than primitive choice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-09",
+      "topic": "linux",
+      "title": "Graceful Shutdown Hangs Because the Signal Path Triggers Unsafe Work",
+      "context": "A service is supposed to drain cleanly on `SIGTERM`, but under production load it sometimes hangs, stops logging coherently, or exits with partial cleanup. The code recently moved more shutdown behavior directly into the signal handler to make termination faster. The team is split between blaming signal delivery, thread scheduling, and a random runtime bug. You need to determine whether the real failure is in async-signal-safety, process-thread signal routing, or both.",
+      "relatedPages": [
+        "linux/signals-and-ipc.md",
+        "linux/processes-and-threads.md",
+        "linux/file-descriptors.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "signals",
+        "shutdown",
+        "async-signal-safety",
+        "threads"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-09-f1",
+          "question": "What is the first useful split when shutdown breaks only after more work was moved into the `SIGTERM` handler?",
+          "answer": "Assume an async-signal-safety violation before you assume the kernel failed to deliver the signal. The key question is whether the handler now calls into logging, allocation, locking, or other library code that can reenter a partially interrupted state. Under load, that turns a clean control notification into a deadlock or corruption path. The right first split is minimal signal notification versus real work happening in the interrupted context.",
+          "hint": "A handler that became 'more capable' often became less safe.",
+          "answerChecklist": [
+            "treat heavy handler work as the primary suspect",
+            "distinguish signal delivery from work done inside the handler",
+            "focus on async-signal-safe versus unsafe calls"
+          ],
+          "expectedSignals": [
+            "handler invoking logging, allocation, or locking code",
+            "hangs only under concurrent load",
+            "clean behavior restored when the handler is reduced to flag-setting or pipe write"
+          ]
+        },
+        {
+          "id": "linux-scenario-09-f2",
+          "question": "Why can multithreading make an already-bad signal design fail much more often?",
+          "answer": "Because process-directed signals may land on any eligible thread, and the interrupted thread may be inside a different library or lock state than the code expected. That makes reentrancy and lock-order problems more likely and harder to reproduce. A handler design that already relied on fragile context becomes much worse once many threads can be interrupted in arbitrary places.",
+          "answerChecklist": [
+            "process-directed signals can hit different threads",
+            "multithreading increases the chance of unsafe interrupted state",
+            "handler correctness has to tolerate arbitrary interruption points"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-10",
+      "topic": "linux",
+      "title": "Node Boots the Kernel but Never Reaches a Usable Root Filesystem",
+      "context": "After a fleet update, affected nodes show kernel logs and even some initramfs activity, but they never reach the normal systemd boot target. Some fall into an emergency shell, others hang waiting for root devices, and the disk image itself appears intact. Teams are arguing over whether the kernel is bad, storage is bad, or the bootloader is wrong. You need to decide whether this is a kernel failure, an initramfs content problem, or a root-handoff dependency failure.",
+      "relatedPages": [
+        "linux/boot-process.md",
+        "linux/disk-encryption.md",
+        "linux/systemd-and-service-lifecycle.md",
+        "hardware/storage-hardware.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "boot",
+        "initramfs",
+        "rootfs",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "linux-scenario-10-f1",
+          "question": "What is the first useful split when the kernel clearly started but the machine never reaches the real root filesystem?",
+          "answer": "Separate kernel execution from initramfs contract success. If the kernel is already printing logs, the problem has moved forward to root discovery, storage assembly, decryption, or `switch_root`. The fastest path is to inspect whether the necessary driver modules, device-mapper steps, or root identifiers are present in initramfs and whether the expected root device ever became available. Calling this a generic kernel failure is too coarse once the stage boundary has already been crossed.",
+          "hint": "Kernel startup success narrows the incident to later boot stages.",
+          "answerChecklist": [
+            "treat this as a stage-handoff problem after kernel bring-up",
+            "check initramfs contents and root-device availability",
+            "separate missing module or storage assembly failure from a kernel panic"
+          ],
+          "expectedSignals": [
+            "initramfs emergency shell or dracut output",
+            "missing root device, mapper node, or driver module",
+            "failure before `switch_root` and before normal PID 1 graph execution"
+          ]
+        },
+        {
+          "id": "linux-scenario-10-f2",
+          "question": "Why can an otherwise correct disk image still fail fleetwide after a boot-chain update?",
+          "answer": "Because boot depends on the chain of firmware, bootloader, kernel command line, initramfs contents, and device availability, not just on the root filesystem bytes. A change in one early stage can invalidate assumptions about root UUIDs, TPM unlock, required drivers, or measured-boot policy even though the disk data itself is fine. Fleet boot regressions often come from broken stage contracts, not corrupted filesystems.",
+          "answerChecklist": [
+            "boot correctness depends on the full early-stage contract, not only disk contents",
+            "updates can break root discovery or unlock assumptions without damaging the filesystem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-11",
+      "topic": "linux",
+      "title": "TPM Auto-Unlock Fails Right After a Routine Firmware Update",
+      "context": "A host class using TPM-backed LUKS unlock starts dropping into passphrase fallback after a normal firmware and bootloader rollout. The disks are healthy, the passphrases still work, and nothing suggests ciphertext corruption. Some engineers want to reenroll the disks immediately, while others suspect a broken secure-boot or PCR policy assumption. You need to determine whether the failure is storage corruption, TPM policy drift, or boot-state mismatch.",
+      "relatedPages": [
+        "linux/disk-encryption.md",
+        "linux/boot-process.md",
+        "security/supply-chain-security.md",
+        "security/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "disk-encryption",
+        "tpm",
+        "pcr",
+        "boot-policy"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-11-f1",
+          "question": "What is the first useful split when TPM auto-unlock fails but manual passphrase unlock still works?",
+          "answer": "Treat it as a trust-policy mismatch before treating it as broken storage. Manual unlock proves the LUKS header, keyslots, and underlying data path are still viable. The remaining question is whether measured boot changed enough that the TPM policy no longer matches the current PCR state. That narrows the incident to boot-chain measurement and enrollment assumptions rather than bulk encryption failure.",
+          "hint": "If the passphrase still opens the volume, the storage path is giving you a strong clue.",
+          "answerChecklist": [
+            "manual unlock success points away from ciphertext corruption",
+            "focus on TPM policy and PCR-bound boot state",
+            "separate storage health from trust-policy health"
+          ],
+          "expectedSignals": [
+            "successful passphrase fallback",
+            "PCR values changed after firmware or bootloader update",
+            "TPM unseal failure without LUKS header corruption"
+          ]
+        },
+        {
+          "id": "linux-scenario-11-f2",
+          "question": "Why is immediate reenrollment often the wrong first response during this kind of outage?",
+          "answer": "Because reenrollment can paper over which boot-state change actually caused the mismatch and can normalize an unexpected trust condition before it is understood. If the problem is malicious or accidental drift in measured components, blindly teaching the TPM to trust the new state destroys the evidence and weakens the policy review. The right move is to classify the boot-state change first, then decide whether the new state is intended and safe to bind.",
+          "answerChecklist": [
+            "reenrollment can destroy evidence about the cause of policy drift",
+            "TPM trust should be rebound only after the new measured state is understood and approved"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-12",
+      "topic": "linux",
+      "title": "Permission Denied Persists Even After the Team 'Opened Everything Up'",
+      "context": "An application inside a service environment keeps getting `EPERM` or `EACCES` on an operation that looks simple. The team has already widened file mode bits and group ownership, but the denial persists. Some hosts log security audit records, others show container-level failures, and someone proposes adding `CAP_SYS_ADMIN` to make the incident go away. You need to determine which authorization layer is actually denying the action and whether the broad capability request is justified.",
+      "relatedPages": [
+        "linux/permissions.md",
+        "security/foundations.md",
+        "orchestration/kubernetes-security.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "permissions",
+        "capabilities",
+        "selinux",
+        "containers"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-12-f1",
+          "question": "What is the first useful split when wider mode bits did not fix a permission denial?",
+          "answer": "Stop treating the incident as pure DAC and classify the authorization layer. The next question is whether the denial comes from identity context, ACL masking, missing capability bits, seccomp, or MAC policy such as SELinux or AppArmor. If mode-bit changes had no effect, they were likely aimed at the wrong gate. The fastest path is to identify which layer still has authority over the operation rather than widening permissions again.",
+          "hint": "If chmod changed nothing, the real gate is probably somewhere else.",
+          "answerChecklist": [
+            "separate DAC from capability, seccomp, and MAC policy layers",
+            "treat unchanged denial after chmod as a clue, not a surprise",
+            "identify the real gate before changing privilege again"
+          ],
+          "expectedSignals": [
+            "audit or container security logs naming the denying layer",
+            "operation-specific capability or seccomp mismatch",
+            "DAC appearing open while MAC or runtime policy still blocks the call"
+          ]
+        },
+        {
+          "id": "linux-scenario-12-f2",
+          "question": "Why is granting `CAP_SYS_ADMIN` a dangerous default reaction here even if it would probably stop the alert?",
+          "answer": "Because it solves uncertainty by collapsing the privilege boundary. `CAP_SYS_ADMIN` authorizes a huge collection of unrelated operations, so using it as a debugging shortcut often converts a narrow denial into a broad security regression. The correct response is to determine the specific operation being denied and grant only the narrowest capability, policy exception, or helper path required.",
+          "answerChecklist": [
+            "CAP_SYS_ADMIN over-fixes by authorizing far more than the workload needs",
+            "permission debugging should end in a narrow privilege grant, not a collapsed security boundary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-scenario-13",
+      "topic": "linux",
+      "title": "Pinned Inference Workers Still Miss Latency Targets on an Otherwise Idle Node",
+      "context": "A latency-sensitive inference service was pinned to dedicated CPUs on a large multi-socket host after noisy-neighbor complaints. CPU utilization now looks low and the service threads are bound as intended, but p99 latency still shows periodic spikes and one core appears to stall entire bursts. Some engineers want more CPU isolation flags, while others suspect scheduler-class interference, IRQ placement, or hidden kernel work on the supposedly isolated CPUs. You need to decide whether the node is really isolated and which scheduler interactions still matter.",
+      "relatedPages": [
+        "linux/scheduler.md",
+        "linux/interrupts-and-nic-tuning.md",
+        "ml-systems/inference-latency-and-tail-control.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scheduler",
+        "cpu-isolation",
+        "irq-affinity",
+        "tail-latency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "linux-scenario-13-f1",
+          "question": "What is the first useful split when pinned threads still show latency spikes on a mostly idle host?",
+          "answer": "Separate user-task placement from all remaining runnable work on those CPUs. `taskset` or cpusets only constrain where the application can run; they do not automatically remove IRQ handling, kernel threads, RT tasks, softirq processing, or cross-socket wakeup effects. The first step is to verify what else is executing on the isolated CPUs and whether scheduler class, interrupt affinity, or NUMA placement is still injecting jitter into the supposedly dedicated path.",
+          "hint": "Pinned does not mean exclusive unless the rest of the platform was shaped around that promise.",
+          "answerChecklist": [
+            "distinguish task affinity from full CPU isolation",
+            "check IRQ, softirq, and kernel-thread interference on pinned CPUs",
+            "inspect scheduler class and NUMA effects before changing more flags"
+          ],
+          "expectedSignals": [
+            "interrupts or kthreads still landing on isolated CPUs",
+            "RT or deadline work preempting CFS threads",
+            "cross-NUMA memory or wakeup traffic aligned with spikes"
+          ]
+        },
+        {
+          "id": "linux-scenario-13-f2",
+          "question": "Why is adding more isolation knobs often the wrong first response?",
+          "answer": "Because each knob changes a different contract, and piling them on can hide the real source of interference while making the host harder to operate. If the issue is IRQ routing, RT throttling, or NUMA mismatch, more scheduler isolation flags will not fix the underlying path and may starve needed housekeeping work. The better approach is to identify which class of work is still sharing the CPU and then isolate or move that specific pressure source.",
+          "answerChecklist": [
+            "CPU isolation flags are not interchangeable fixes",
+            "target the remaining interference source instead of stacking knobs blindly"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "linux-filesystem-internals",
+  "topic": "linux",
+  "pageId": "linux/filesystem-internals",
+  "pagePath": "linux/filesystem-internals.md",
+  "title": "Filesystem Internals",
+  "estimatedDuration": "8m",
+  "script": "Linux filesystems are really metadata, caching, journaling, and allocation policies wrapped around a block device. Understanding them matters because many incidents that look like storage or application issues are actually filesystem-behavior issues.\n\nThe VFS gives Linux one abstract interface, but ext4, XFS, and other filesystems make different choices about journals, extent mapping, allocation, delayed writeback, and recovery. That means the same workload can behave differently depending on the filesystem even when the hardware is unchanged.\n\nThe key operator ideas are namespace metadata, writeback, and crash semantics. Directory operations can become metadata bottlenecks. Delayed allocation can make writes appear cheap until flush or fsync time. Journaling preserves consistency, but not necessarily application durability in the way people assume.\n\nOperationally, treat filesystems as policy engines. If latency spikes around fsync, if metadata-heavy workloads stall, or if space behavior looks strange, the filesystem layer may be the real place where the cost is being paid.",
+  "sections": [
+    {
+      "title": "Filesystems Are Policy Engines",
+      "text": "Beyond storing bytes, filesystems choose journaling, allocation, metadata layout, and recovery behavior that directly shape application performance.",
+      "startPercent": 0
+    },
+    {
+      "title": "Metadata And Writeback Matter",
+      "text": "Directory operations, delayed allocation, and flush behavior often dominate latency in ways block-device metrics alone cannot explain.",
+      "startPercent": 36
+    },
+    {
+      "title": "Crash Semantics Are Layered",
+      "text": "A consistent filesystem after crash is not the same thing as application-level durability at the moment developers think they committed work.",
+      "startPercent": 72
+    }
+  ]
+}

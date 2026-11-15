@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-control-plane",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-control-plane",
+  "pagePath": "orchestration/kubernetes-control-plane.md",
+  "title": "Kubernetes Control Plane",
+  "estimatedDuration": "8m",
+  "script": "The control plane is a low-latency transactional system with asynchronous fan-out. API server is the front door. It authenticates, authorizes, runs admission, validates objects, and writes to etcd. Everything else depends on that path staying fast and predictable.\n\nWhen the control plane degrades, failures usually appear as queueing and lag before hard outage. Slow etcd fsync increases API write latency. Webhook timeouts stall admission. Broad list queries or watch pressure can starve other users unless flow control is configured well. Leader election instability does not corrupt everything instantly, but it creates reconciliation gaps and delayed convergence.\n\nThe operational habit is to trace every symptom back to the request path. Was the request rejected by authn or RBAC? Delayed in admission? Blocked on etcd? Or written successfully, but not yet observed by controllers or kubelets? That framing keeps control-plane debugging concrete and prevents vague cluster-wide blame.",
+  "sections": [
+    {
+      "title": "Request Path",
+      "text": "Every Kubernetes state transition flows through authentication, authorization, admission, validation, and persistence before any controller reacts.",
+      "startPercent": 0
+    },
+    {
+      "title": "Latency Before Outage",
+      "text": "Slow etcd, expensive admission, and noisy list or watch clients usually surface first as lag, backlog, and rising tail latency rather than an immediate crash.",
+      "startPercent": 37
+    },
+    {
+      "title": "Operate By Boundary",
+      "text": "Separate write-path failure from watch and reconcile delay so you know whether the cluster rejected a change, persisted it slowly, or persisted it but has not converged yet.",
+      "startPercent": 73
+    }
+  ]
+}

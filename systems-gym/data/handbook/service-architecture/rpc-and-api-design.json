@@ -1,0 +1,116 @@
+{
+  "id": "service-architecture/rpc-and-api-design",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/rpc-and-api-design",
+  "pagePath": "service-architecture/rpc-and-api-design.md",
+  "title": "RPC and API Design",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "service-architecture/foundations.md"
+  ],
+  "keyQuestions": [
+    "When should a boundary be unary RPC, streaming RPC, queue submission, or bulk batch?",
+    "How do schema evolution mistakes become production outages instead of compile errors?",
+    "What makes an API operationally debuggable instead of only developer-friendly?",
+    "When should an endpoint expose partial success, pagination, or asynchronous completion?",
+    "How do error models and status codes affect retries, paging, and user-visible behavior?",
+    "Why do \"thin\" APIs still create large operational blast radii?",
+    "What compatibility guarantees are actually required for mixed-version rollouts?",
+    "How do you keep request shape from growing until one endpoint becomes impossible to scale?"
+  ],
+  "rawMarkdown": "# RPC and API Design\n\n## Key Questions\n1. When should a boundary be unary RPC, streaming RPC, queue submission, or bulk batch?\n2. How do schema evolution mistakes become production outages instead of compile errors?\n3. What makes an API operationally debuggable instead of only developer-friendly?\n4. When should an endpoint expose partial success, pagination, or asynchronous completion?\n5. How do error models and status codes affect retries, paging, and user-visible behavior?\n6. Why do \"thin\" APIs still create large operational blast radii?\n7. What compatibility guarantees are actually required for mixed-version rollouts?\n8. How do you keep request shape from growing until one endpoint becomes impossible to scale?\n\n## Mental Model\nAn API is an operational contract, not just a code interface. It defines request shape, response shape, timing expectations, failure semantics, compatibility boundaries, and the observability needed to debug live traffic. Good API design reduces ambiguity under failure. Bad API design forces operators to infer meaning from logs, timeouts, and accidental client behavior.\n\n## Control Flow / Architecture\nChoose the interaction pattern based on work shape:\n\n- **Unary RPC**:\n  - best for fast bounded work\n  - simplest deadline and error handling\n- **Streaming RPC**:\n  - best for progressive results or long-lived transfers\n  - requires flow control and cancellation discipline\n- **Async submission + polling/callback**:\n  - best for long-running jobs\n  - decouples client latency from job completion\n- **Batch API**:\n  - reduces per-call overhead\n  - must still describe partial success and per-item failure\n\nContract elements every service should make explicit:\n- request identity\n- timeout or deadline behavior\n- idempotency guarantees\n- versioning or schema compatibility rules\n- pagination or chunking behavior\n- error taxonomy and retryability\n\n## Internal Mechanics\n### Compatibility\nMixed-version fleets are normal during deployments. Compatibility must tolerate:\n- older clients against newer servers\n- newer clients against older servers\n- background workers replaying older payloads\n\nBreaking changes usually arrive through:\n- deleting required fields\n- changing enum meaning\n- switching default behavior without version guard\n- silently truncating or ignoring unknown data\n\n### Error model\nUseful error categories:\n- caller bug or invalid input\n- transient dependency or transport failure\n- overloaded or rate-limited\n- resource missing or already exists\n- permission or auth failure\n\nOperationally, the most important question is whether a client should retry, stop, or degrade. If status codes or error payloads do not answer that, clients will invent their own behavior.\n\n### Streaming versus unary\nStreaming helps when:\n- results are large\n- production of data and consumption of data can overlap\n- cancellation should stop wasted work early\n\nStreaming hurts when:\n- clients or intermediaries do not handle backpressure\n- observability only measures request start/end and loses per-message context\n- partial delivery semantics are undefined\n\n### Pagination and boundedness\nEndpoints should bound:\n- maximum response size\n- maximum server-side scan time\n- maximum fan-out\n\nUnbounded list APIs create incidents through slow scans, huge payloads, and client retry loops. Pagination is not just a UI concern; it is a resource-control primitive.\n\n### Contract observability\nEach API should make these visible:\n- route or method name\n- status/result category\n- dependency count or fan-out class\n- payload size bucket\n- caller identity or priority class\n- server-side deadline or cancellation reason\n\nWithout that data, a route can be \"slow\" for months while the real issue is one payload class or one caller population.\n\n## Operational Relevance\n- Versioning mistakes turn routine rollouts into fleet-wide compatibility incidents.\n- Ambiguous error semantics create retry storms and user-visible flapping.\n- Bounded APIs are easier to protect with admission control and capacity math.\n- Async completion patterns are often required for AI and HPC workflows where work exceeds human-interactive latency budgets.\n- Route-level observability is usually more valuable than language-level type elegance once traffic is live.\n\n## Debugging / Failure Scenarios\n### Scenario: new client release breaks only part of the fleet\n- Usually mixed-version incompatibility.\n- Inspect:\n  - which fields were added or made required\n  - whether older servers reject unknown values\n  - whether default semantics changed\n\n### Scenario: endpoint p99 explodes only for large tenants\n- Often payload-size or fan-out boundedness failure.\n- Check:\n  - response size histogram\n  - downstream call count per request\n  - pagination usage versus full scans\n\n### Scenario: clients keep retrying bad requests\n- Error taxonomy is wrong or undocumented.\n- Validate:\n  - status codes for invalid input\n  - client library default retry behavior\n  - presence of machine-readable retryability hints\n\n## Observability\n- request count, latency, and error rate by route and method\n- payload size distributions\n- pagination depth and page count\n- fan-out count per request\n- streaming cancellation count and stream duration\n- mixed-version request volume during rollout\n- retryability category counts\n\nUse traces to separate:\n- local serialization/deserialization time\n- downstream time\n- client cancellation\n- queueing before handler execution\n\n## References\n- [service-architecture/foundations.md](foundations.md)\n- [networking/tcp-internals.md](../networking/tcp-internals.md)\n- [observability/distributed-tracing.md](../observability/distributed-tracing.md)\n- [release-engineering/progressive-delivery.md](../release-engineering/progressive-delivery.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n\n## Labs\n- Hands-on extension: adapt [deadline-budget-lab.md](labs/deadline-budget-lab.md) so one endpoint streams partial progress and cancels work correctly when the client disconnects.\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Design prompt: take one real endpoint and write down its request boundedness, retryability, compatibility guarantees, and partial-failure semantics.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "compatibility",
+      "title": "Compatibility",
+      "level": 3
+    },
+    {
+      "id": "error-model",
+      "title": "Error model",
+      "level": 3
+    },
+    {
+      "id": "streaming-versus-unary",
+      "title": "Streaming versus unary",
+      "level": 3
+    },
+    {
+      "id": "pagination-and-boundedness",
+      "title": "Pagination and boundedness",
+      "level": 3
+    },
+    {
+      "id": "contract-observability",
+      "title": "Contract observability",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-new-client-release-breaks-only-part-of-the-fleet",
+      "title": "Scenario: new client release breaks only part of the fleet",
+      "level": 3
+    },
+    {
+      "id": "scenario-endpoint-p99-explodes-only-for-large-tenants",
+      "title": "Scenario: endpoint p99 explodes only for large tenants",
+      "level": 3
+    },
+    {
+      "id": "scenario-clients-keep-retrying-bad-requests",
+      "title": "Scenario: clients keep retrying bad requests",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

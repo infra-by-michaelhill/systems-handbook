@@ -1,0 +1,160 @@
+{
+  "id": "cloud-infrastructure/cost-engineering",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/cost-engineering",
+  "pagePath": "cloud-infrastructure/cost-engineering.md",
+  "title": "cost-engineering",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "cloud-infrastructure/foundations.md"
+  ],
+  "keyQuestions": [
+    "A team proposes moving a 100-GPU inference fleet entirely to Spot to save money. What is the technically correct response?",
+    "How do you compute cost per million tokens, and why does throughput matter as much as hourly rate?",
+    "You have 80% stable inference demand and 20% bursty training demand. How much savings-plan commitment should you actually buy?",
+    "S3 request charges rise 40% while stored bytes stay flat. Which application changes are most likely responsible?",
+    "Why can a lower hourly price still yield a higher cost per successful training run?",
+    "Which metrics prove a GPU fleet needs rightsizing rather than more traffic?",
+    "When are cross-A"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A team proposes moving a 100-GPU inference fleet entirely to Spot to save money. What is the technically correct response?\n2. How do you compute cost per million tokens, and why does throughput matter as much as hourly rate?\n3. You have 80% stable inference demand and 20% bursty training demand. How much savings-plan commitment should you actually buy?\n4. S3 request charges rise 40% while stored bytes stay flat. Which application changes are most likely responsible?\n5. Why can a lower hourly price still yield a higher cost per successful training run?\n6. Which metrics prove a GPU fleet needs rightsizing rather than more traffic?\n7. When are cross-AZ, NAT, and internet egress charges large enough to influence architecture, not just finance reporting?\n8. How do you attribute shared-cluster or shared-network cost without hiding idle waste?\n9. Which workloads should never be placed on Spot as the sole capacity source?\n10. What does a good cost anomaly workflow look like before humans start ad hoc investigations?\n\n## Mental Model\nCloud cost engineering is a performance discipline.\n\nSpend is driven by:\n\n- rate:\n  - what each resource-hour, GB, or request costs\n- quantity:\n  - how much infrastructure and traffic you consume\n- efficiency:\n  - how much useful work those resources actually deliver\n\nThe right target is not \"minimum hourly rate.\" It is minimum cost per successful outcome: request served, model trained, or token generated.\n\n## Control Flow / Architecture\n### Cost feedback loop\n1. Resources are tagged and metered.\n2. Billing data lands in Cost Explorer or CUR.\n3. Spend is attributed by account, environment, team, service, or namespace.\n4. Engineers compare spend with utilization and throughput.\n5. Actions follow: rightsize, re-architect, commit, or stop waste.\n\n### Commitment loop\n1. Measure trailing steady-state demand.\n2. Remove obvious waste first.\n3. Commit only the durable baseline with Savings Plans or reserved capacity.\n4. Leave burst and experimentation on flexible pricing.\n\n### AI unit-economics loop\n1. Measure cluster hourly cost.\n2. Measure delivered throughput and successful completion rate.\n3. Compute cost per training run or cost per token.\n4. Decide whether the next dollar should go to optimization, commitments, or more capacity.\n\n## Internal Mechanics\n### Purchase models\n- On-Demand:\n  - highest flexibility, no commitment.\n- Reserved Instances and Savings Plans:\n  - commonly `30-60%` below on-demand in exchange for commitment.\n- Spot:\n  - commonly `60-90%` below on-demand in exchange for interruption risk.\n\nThe correct mix is usually:\n\n- committed baseline for predictable serving\n- on-demand headroom for urgent elasticity\n- Spot for tolerant training or batch work\n\n### Concrete cost anchors\nThree numbers prevent hand-wavy cost conversations:\n\n- In many general cloud estates, average server utilization still lands in the `10-30%` range, which is why rightsizing often beats rate negotiation.\n- Spot interruption notices give you about `2 minutes` to checkpoint, drain, or fail over gracefully; if recovery takes longer, the sticker discount is overstated.\n- Network and request-path costs become architectural once they reach persistent double-digit percent of workload spend rather than isolated finance noise.\n\n### Cost per token math\nFirst-order formula:\n\n- `cost_per_million_tokens = hourly_cost / tokens_per_second * (1_000_000 / 3600)`\n\nIllustrative example:\n\n- Before optimization:\n  - 8x A100-class cluster at an illustrative `$32/hour`\n  - throughput `100 tokens/second`\n  - cost per million tokens `~$88.89`\n- After optimization:\n  - 4x A100-class cluster at an illustrative `$16/hour`\n  - throughput `180 tokens/second`\n  - cost per million tokens `~$24.69`\n\nThe important point is the ratio, not the exact price. Real prices vary by region, purchase option, and generation.\n\n### Training economics and interruption cost\nTraining spend is better modeled as:\n\n- `effective_training_cost = cluster_cost_per_hour * wall_clock_hours / success_probability`\n\nIf Spot lowers hourly price but doubles restart risk and recompute loss, it can still be the wrong choice for non-checkpointable jobs.\n\n### Attribution and chargeback\nPractical attribution stack:\n\n- AWS tags on every billable resource:\n  - team, project, environment, service\n- CUR or Cost Explorer at account and tag dimension\n- Kubernetes layer:\n  - namespace, workload, and idle cost allocation through Kubecost or equivalent\n\nImportant rule:\n\n- Attribute idle shared capacity explicitly.\n- If no team pays for idle GPU headroom, no team has incentive to reduce it.\n\n### Savings Plans and commitment sizing\nDo not commit against total historical spend. Commit against the durable floor after rightsizing.\n\nFor a fleet with 80% stable inference and 20% bursty training:\n\n- target commitment should cover most of the stable serving floor\n- keep burst and training largely uncommitted\n- leave headroom for architectural change and traffic volatility\n\nOperators usually regret overcommitting more than undercommitting.\n\n### Rightsizing\nRightsizing is not just shrinking instances. It includes:\n\n- reducing over-requested Kubernetes resources\n- moving to smaller or newer instance generations\n- eliminating idle GPU pools\n- reducing replica count where latency budgets permit\n\nFor GPU fleets, low GPU utilization with high memory reservation often signals a workload-shape problem, not simply \"buy fewer GPUs.\"\n\nAs a rough rule:\n\n- if utilization is below `~30%` for sustained periods, the first question is usually \"why is the workload packed so poorly?\"\n- if utilization is `~70-85%` with healthy latency or batch-completion behavior, the next dollar often belongs in throughput optimization or commitments, not more capacity\n\n### Data transfer and hidden network costs\nAt modest scale, data transfer looks like accounting noise. At platform scale it becomes architecture.\n\nCommon offenders:\n\n- cross-AZ chatty services\n- NAT Gateway bytes for S3 or API traffic that should use endpoints\n- internet egress from artifact distribution or model downloads\n- per-request charges from small object patterns in S3\n\nTeams often optimize compute while ignoring the network path that made the compute unnecessary expensive to feed.\n\n### Cost anomaly detection\nGood anomaly detection is a triage accelerator, not a replacement for engineering analysis.\n\nAn effective workflow includes:\n\n- automatic detection and alerting\n- account/service/tag dimensions in the alert\n- runbooks for the top common cost spikes\n- resource inventory diffing to confirm the actual source\n\n## Operational Relevance\n- Cost dashboards without utilization and throughput are finance reports, not engineering tools.\n- The cheapest purchase model is workload-dependent:\n  - inference needs continuity, training can often trade continuity for price.\n- Cloud spend reduction frequently comes from topology fixes:\n  - endpoints, AZ placement, request fanout, and rightsized reservations.\n- Commitment decisions should be owned jointly by platform engineering and finance, but grounded in technical telemetry.\n\nUseful commands:\n\n```bash\naws ce get-cost-and-usage --time-period Start=2026-03-01,End=2026-03-31 --granularity=MONTHLY --metrics UnblendedCost\naws ce get-cost-and-usage --time-period Start=2026-03-01,End=2026-03-31 --granularity=DAILY --metrics UsageQuantity\naws ce get-savings-plans-utilization --time-period Start=2026-02-01,End=2026-03-01\naws ce get-rightsizing-recommendation --service AmazonEC2\naws ce get-anomalies --date-interval StartDate=2026-03-01,EndDate=2026-03-31\n```\n\n## Debugging / Failure Scenarios\n### Scenario: team wants 100-GPU inference fleet entirely on Spot\nResponse:\n\n- Do not put the whole serving baseline on interruptible capacity.\n- Keep baseline capacity on committed or on-demand resources.\n- Use Spot for overflow, batchable tiers, or well-buffered asynchronous paths.\n- Only expand Spot share after measuring interruption rate, failover time, and SLO impact.\n\nServing cost reduction that violates latency or availability objectives is not a real savings.\n\n### Scenario: quantization changes cost per million tokens\nUse the formula directly.\n\nIllustrative result with the example above:\n\n- before:\n  - `32 / 100 * (1_000_000 / 3600) ~= 88.89`\n- after:\n  - `16 / 180 * (1_000_000 / 3600) ~= 24.69`\n\nThat is about a 72% reduction in cost per million tokens because both hourly cost and throughput improved.\n\n### Scenario: savings-plan purchase for 80% stable inference, 20% bursty training\nRecommendation:\n\n- commit near the stable inference floor, not the whole blended average\n- leave bursty training flexible\n- re-evaluate after rightsizing and after any major architecture change\n\nThe mistake is buying commitments against temporary peaks or against workloads you intend to move to Spot.\n\n### Scenario: monthly bill doubles while steady-state traffic is flat\nCheck these in order:\n\n1. Savings Plans coverage and utilization:\n  - did a family, region, or account shift push stable work back onto on-demand pricing?\n2. Purchase-option mix:\n  - did Spot or reserved-backed workloads silently spill onto on-demand?\n3. Tag coverage:\n  - did untagged resources or a new account make the actual source invisible to normal dashboards?\n4. Topology changes:\n  - did traffic move cross-AZ, through NAT, or through higher-request-rate S3 paths?\n\nWhen traffic is flat but spend jumps, the root cause is usually purchase mix, topology, or attribution quality before it is raw compute demand.\n\n### Scenario: S3 request cost up 40% with flat storage volume\nLikely causes:\n\n- more GET, LIST, or HEAD calls from application fanout\n- retries from downstream errors\n- smaller object sizes causing more requests per GB\n- new crawlers, inventories, or analytics jobs\n- poor client caching behavior\n\nDebug from request count and caller pattern first, not from stored bytes.\n\n## Observability\n- Spend:\n  - cost by account, tag, service, region, and purchase option\n- Efficiency:\n  - cost per successful training run\n  - cost per million tokens\n  - GPU-hours purchased vs useful GPU-hours delivered\n- Commitment health:\n  - Savings Plans coverage and utilization\n  - idle reserved capacity\n- Attribution health:\n  - percent of spend with missing or low-quality cost-allocation tags\n- Network and storage cost drivers:\n  - NAT bytes\n  - cross-AZ bytes\n  - S3 request counts by operation\n- Kubernetes:\n  - namespace cost, idle cost, and over-requested resources\n\nHigh-signal derived indicators:\n\n- commitment waste:\n  - committed spend not consumed by baseline demand\n- interruption-adjusted Spot value:\n  - sticker discount minus recompute and failover cost\n- cost anomaly precision:\n  - percent of anomalies resolved to a concrete resource or deployment within one business day\n\n## References\n- AWS Savings Plans: https://aws.amazon.com/savingsplans/\n- AWS Cost Explorer: https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html\n- AWS Cost Anomaly Detection: https://docs.aws.amazon.com/cost-management/latest/userguide/manage-ad.html\n- AWS Compute Optimizer: https://docs.aws.amazon.com/compute-optimizer/\n- AWS pricing pages: https://aws.amazon.com/pricing/\n- Kubecost: https://www.kubecost.com/\n\n## Labs\n**Hands-on Lab**\nTake a small tagged AWS environment and compute three views of cost: by service, by team tag, and by unit economics for one workload. Then remove one hidden cost driver, such as NAT-routed S3 traffic, and measure the delta.\n\nValidation criteria:\n- You can explain at least one spend bucket with both billing data and infrastructure topology.\n- You can compute cost per million tokens or cost per completed batch job from measured throughput.\n\n**Incident Drill**\nSimulate a sudden NAT Gateway and S3 request-cost spike caused by a misconfigured batch job. Use billing dimensions and infrastructure inventory to isolate the source before the end of the drill window.\n\n**Design Prompt**\nDesign a cloud cost strategy for an AI platform with stable production inference, intermittent fine-tuning jobs, and bursty experimentation. Specify the purchase model mix, attribution model, anomaly workflow, and the unit-economics metrics used for engineering decisions.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "cost-feedback-loop",
+      "title": "Cost feedback loop",
+      "level": 3
+    },
+    {
+      "id": "commitment-loop",
+      "title": "Commitment loop",
+      "level": 3
+    },
+    {
+      "id": "ai-unit-economics-loop",
+      "title": "AI unit-economics loop",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "purchase-models",
+      "title": "Purchase models",
+      "level": 3
+    },
+    {
+      "id": "concrete-cost-anchors",
+      "title": "Concrete cost anchors",
+      "level": 3
+    },
+    {
+      "id": "cost-per-token-math",
+      "title": "Cost per token math",
+      "level": 3
+    },
+    {
+      "id": "training-economics-and-interruption-cost",
+      "title": "Training economics and interruption cost",
+      "level": 3
+    },
+    {
+      "id": "attribution-and-chargeback",
+      "title": "Attribution and chargeback",
+      "level": 3
+    },
+    {
+      "id": "savings-plans-and-commitment-sizing",
+      "title": "Savings Plans and commitment sizing",
+      "level": 3
+    },
+    {
+      "id": "rightsizing",
+      "title": "Rightsizing",
+      "level": 3
+    },
+    {
+      "id": "data-transfer-and-hidden-network-costs",
+      "title": "Data transfer and hidden network costs",
+      "level": 3
+    },
+    {
+      "id": "cost-anomaly-detection",
+      "title": "Cost anomaly detection",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-team-wants-100-gpu-inference-fleet-entirely-on-spot",
+      "title": "Scenario: team wants 100-GPU inference fleet entirely on Spot",
+      "level": 3
+    },
+    {
+      "id": "scenario-quantization-changes-cost-per-million-tokens",
+      "title": "Scenario: quantization changes cost per million tokens",
+      "level": 3
+    },
+    {
+      "id": "scenario-savings-plan-purchase-for-80-stable-inference-20-bursty-training",
+      "title": "Scenario: savings-plan purchase for 80% stable inference, 20% bursty training",
+      "level": 3
+    },
+    {
+      "id": "scenario-monthly-bill-doubles-while-steady-state-traffic-is-flat",
+      "title": "Scenario: monthly bill doubles while steady-state traffic is flat",
+      "level": 3
+    },
+    {
+      "id": "scenario-s3-request-cost-up-40-with-flat-storage-volume",
+      "title": "Scenario: S3 request cost up 40% with flat storage volume",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

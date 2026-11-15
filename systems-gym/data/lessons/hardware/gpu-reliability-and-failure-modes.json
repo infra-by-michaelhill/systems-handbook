@@ -1,0 +1,51 @@
+{
+  "id": "hardware-gpu-reliability-and-failure-modes",
+  "topic": "hardware",
+  "pageId": "hardware/gpu-reliability-and-failure-modes",
+  "pagePath": "hardware/gpu-reliability-and-failure-modes.md",
+  "title": "Gpu Reliability and Failure Modes",
+  "estimatedDuration": "12m",
+  "script": "Picture a 1024-GPU training run that keeps crashing six hours in. The job restarts, burns through another six hours, crashes again. After three cycles you have wasted eighteen hours of compute across a thousand GPUs. The postmortem finds one GPU in one node with a rising correctable ECC count. It never threw a hard error. It never disappeared. It just got slow enough to drag a synchronized collective into timeouts, over and over. That single degraded device wasted more cluster time than if it had simply died on hour one.\n\nThis is the core insight of GPU reliability work, and it is worth stating plainly before we get into any specifics. The useful mental model is not healthy versus dead. It is a three-state classification: healthy, degraded, and unsafe to schedule. Dead GPUs are easy. They fail, the job moves, the node gets drained. Degraded GPUs are expensive because they look alive to management tools while silently poisoning synchronized workloads. In an eight-GPU node running a distributed training job, one degraded GPU means the other seven sit idle during every stall, every retry, every timeout. You are paying for eight GPUs and getting useful work from zero. That is why reliability engineering at fleet scale is fundamentally about detecting degradation early, not just handling crashes.\n\nSo how do GPUs actually fail? The failures fall into four buckets: compute faults, memory faults, interconnect faults, and platform-coupled faults. Let us start with memory, because that is where ECC errors live and where the most common confusion happens. Every modern data-center GPU has error-correcting memory. When a bit flips in VRAM, the ECC hardware can often correct it silently, and the driver increments a correctable ECC counter. People see that counter tick up and think the GPU is fine because the error was corrected. And in isolation, that is true. A background rate of roughly one to ten correctable errors per week per GPU is normal at fleet scale. The mistake is ignoring the trend. If one GPU in your fleet is reporting fifty correctable errors today when it reported five last week, that device is degrading. The absolute count matters less than whether it is diverging from its cohort. And if you ever see an uncorrectable ECC error, meaning the hardware could not repair the data, that is not a watch-and-see event. That is a quarantine trigger. The job likely failed, and the node should come out of rotation immediately.\n\nNVIDIA's driver reports error conditions through a system called XIDs, and there are a few anchor numbers worth knowing because they tell you which failure bucket you are in. XID 31 generally points to a GPU memory or page-fault style runtime problem, the kind that might clear with a process restart. XID 48 is commonly associated with double-bit uncorrectable ECC failure, so when you see that, you are in memory-fault territory and the GPU needs to come out. XID 74 is an NVLink error anchor, meaning the interconnect between GPUs is having trouble. And XID 79 is the classic signal that the GPU has fallen off the PCIe bus entirely, which often implicates the motherboard, cabling, or retimer rather than the GPU itself. These are anchors, not a complete taxonomy. You still need to check surrounding telemetry and confirm against current driver documentation. But the discipline they teach is crucial: classify each event as a one-off with low confidence, recurrent on one specific GPU, or correlated across a node cohort or firmware version. That classification drives your response.\n\nInterconnect failures deserve their own attention because they are the hidden cause of many slow GPU incidents. When NVLink replay errors climb or a PCIe link retrains to a lower width, you do not get a clean crash. You get degraded bandwidth. Collectives take longer. Step times drift upward. The job looks like it is running but your model flops utilization drops from eighty percent to forty and nobody gets paged because technically nothing failed. GPUDirect RDMA path faults are similar. They show up as training stragglers or communication collapse, not as device errors. If your debugging instinct when MFU drops is to check the model code first, retrain that instinct. Check NVLink replay counters, PCIe link state, and per-rank step skew before you touch the training script.\n\nPlatform-coupled faults round out the picture. A GPU does not operate in isolation. It depends on stable power delivery, adequate thermal headroom, correct firmware, and a healthy host CPU and memory subsystem. One node with repeated XIDs plus thermal excursions is a fundamentally different problem from a node with identical XIDs but clean power and thermals. In the first case you might be looking at a power supply or cooling issue masquerading as GPU instability. In the second you are more likely looking at actual silicon degradation. Replacing the GPU in the first scenario wastes a perfectly good part and does not fix anything. This is why good reliability engineering reads all the signals together rather than acting on any single counter.\n\nThe diagnostic workflow ties these planes together. Your first move on a suspect node is three commands: nvidia-smi -q -d ECC to read memory error counters, dmesg piped through grep for xid to see driver-reported events, and dcgmi health -c for the DCGM health check view. You are looking for convergence. If ECC counters are climbing, XIDs are recurring, and DCGM flags the device, you have a clear drain case. If only one signal is hot, you need more context before you act.\n\nFinally, all of this feeds into lifecycle policy, and here is where the real tradeoff lives. An aggressive drain policy, where you pull any node at the first sign of trouble, gives you higher reliability but lower fleet utilization. A tolerant policy keeps more capacity online but risks burning expensive synchronized compute on marginal hardware. The right answer depends on your workload. For large training jobs where a single straggler wastes hundreds of GPUs, aggressive drain pays for itself many times over. For smaller inference workloads that can tolerate individual device failures, you can afford more patience. But the principle holds everywhere: resetting a GPU can be a useful operational tool, but it is not a substitute for fleet health policy. The elite behavior is not recovering every job. It is stopping the practice of sending expensive work to hardware that has proven it cannot be trusted.",
+  "sections": [
+    {
+      "title": "The Cost of Degradation",
+      "text": "A degraded GPU is more expensive than a dead one because it wastes its healthy peers in synchronized workloads. One slow device in an eight-GPU node means all eight produce zero useful work during every stall.",
+      "startPercent": 0
+    },
+    {
+      "title": "Three-State Health Model",
+      "text": "The right classification is healthy, degraded, and unsafe to schedule. Dead GPUs are easy to handle. Degraded GPUs are the expensive ones because they look alive to management tools while silently poisoning jobs.",
+      "startPercent": 12
+    },
+    {
+      "title": "ECC Errors and Trend Signals",
+      "text": "Background correctable ECC of one to ten per week per GPU is normal at fleet scale. The real signal is trend divergence from the cohort. Uncorrectable ECC is a quarantine trigger, not a watch-and-see event.",
+      "startPercent": 24
+    },
+    {
+      "title": "XID Anchor Numbers",
+      "text": "XID 31 points to runtime memory faults, 48 to uncorrectable ECC, 74 to NVLink errors, and 79 to PCIe bus loss. The discipline is classifying each event as one-off, recurrent on one GPU, or correlated across a cohort.",
+      "startPercent": 38
+    },
+    {
+      "title": "Interconnect as Hidden Culprit",
+      "text": "Many slow GPU incidents are really interconnect problems. NVLink replay errors and PCIe link retraining degrade bandwidth without producing clean crashes, so MFU drops silently.",
+      "startPercent": 52
+    },
+    {
+      "title": "Platform-Coupled Faults",
+      "text": "GPU health depends on power, thermals, firmware, and host stability. Repeated XIDs with thermal excursions point to a platform problem, not GPU silicon. Replacing the GPU in that case wastes a good part and fixes nothing.",
+      "startPercent": 65
+    },
+    {
+      "title": "Diagnostic Workflow",
+      "text": "Run nvidia-smi -q -d ECC, dmesg grep xid, and dcgmi health -c together. You are looking for convergence across memory counters, driver events, and fleet health. One hot signal needs more context; three hot signals mean drain.",
+      "startPercent": 78
+    },
+    {
+      "title": "Lifecycle Policy and the Drain Tradeoff",
+      "text": "Aggressive drain gives higher reliability but lower utilization. Tolerant drain keeps capacity but risks wasting synchronized compute on marginal hardware. The principle is clear: stop sending expensive work to hardware that has proven untrustworthy.",
+      "startPercent": 90
+    }
+  ]
+}

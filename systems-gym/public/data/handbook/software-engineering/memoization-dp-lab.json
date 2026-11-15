@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/memoization-dp-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/memoization-dp-lab",
+  "pagePath": "software-engineering/labs/memoization-dp-lab.md",
+  "title": "Lab: Memoization and Dynamic Programming in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/dynamic-programming.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Memoization and Dynamic Programming in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/dynamic-programming.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nCompare naive recursion, memoization, and bottom-up tabulation on the same problem so the value of dynamic programming is concrete instead of abstract.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Dynamic Programming](../dynamic-programming.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/memoization-dp\ncd ~/labs/software-engineering/memoization-dp\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/dp_examples.py tests/test_dp_examples.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the three versions\n\nCreate `src/dp_examples.py`:\n\n```python\nfrom functools import lru_cache\n\n\ndef ways_naive(n: int) -> int:\n    if n <= 1:\n        return 1\n    return ways_naive(n - 1) + ways_naive(n - 2)\n\n\n@lru_cache(maxsize=None)\ndef ways_memo(n: int) -> int:\n    if n <= 1:\n        return 1\n    return ways_memo(n - 1) + ways_memo(n - 2)\n\n\ndef ways_tab(n: int) -> int:\n    if n <= 1:\n        return 1\n    dp = [0] * (n + 1)\n    dp[0] = dp[1] = 1\n    for i in range(2, n + 1):\n        dp[i] = dp[i - 1] + dp[i - 2]\n    return dp[n]\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_dp_examples.py`:\n\n```python\nfrom src.dp_examples import ways_memo, ways_naive, ways_tab\n\n\ndef test_all_versions_agree_for_small_values() -> None:\n    for value in range(8):\n        assert ways_naive(value) == ways_memo(value) == ways_tab(value)\n\n\ndef test_memo_and_tab_handle_larger_values() -> None:\n    assert ways_memo(30) == 1346269\n    assert ways_tab(30) == 1346269\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\nExpected output:\n\n```text\n2 passed\n```\n\n### Exercise 3: Compare runtime shape\n\nRun:\n\n```bash\npython3 - <<'PY'\nfrom time import perf_counter\n\nfrom src.dp_examples import ways_memo, ways_naive, ways_tab\n\n\ndef timed(label, fn, n):\n    start = perf_counter()\n    result = fn(n)\n    elapsed = perf_counter() - start\n    print(f\"{label}: n={n} result={result} elapsed={elapsed:.6f}s\")\n\n\ntimed(\"naive\", ways_naive, 25)\ntimed(\"memo\", ways_memo, 35)\ntimed(\"tab\", ways_tab, 35)\nPY\n```\n\nExpected outcome:\n\n- the naive version is already noticeably slower at modest `n`\n- memoization and tabulation both handle larger `n` comfortably\n\n## Validation\n\n- small-value correctness matches across all implementations\n- memoized and bottom-up versions agree on larger inputs\n- you can explain the recurrence, base case, and transition in one sentence each\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/memoization-dp\n```\n\n## Discussion\n\nThis lab is intentionally narrow. The point is to make repeated subproblems, cache hits, and table-building order feel obvious before moving on to more complex DP shapes.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-three-versions",
+      "title": "Exercise 1: Implement the three versions",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-compare-runtime-shape",
+      "title": "Exercise 3: Compare runtime shape",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

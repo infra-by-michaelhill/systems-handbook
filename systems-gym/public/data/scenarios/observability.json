@@ -1,0 +1,367 @@
+{
+  "topic": "observability",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "observability-scenario-01",
+      "topic": "observability",
+      "title": "Pager Fatigue Grows but User Impact Is Still Missed",
+      "context": "An on-call rotation is drowning in pages for CPU, memory, and assorted host thresholds, yet recent user-impact incidents were either detected late or not paged directly. Engineers are starting to mute alerts because too many pages have no obvious action. You need to decide whether the core problem is bad thresholds, missing burn-rate policy, or an alert taxonomy that no longer matches operational reality.",
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/alerting.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "alerting",
+        "pager-fatigue",
+        "slo",
+        "burn-rate"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "observability-scenario-01-f1",
+          "question": "What is the right diagnosis frame when pages are frequent but user-visible failures are still missed?",
+          "answer": "Treat it as an alert-design failure, not a staffing failure. The core issue is usually that the system pages on causes or resource thresholds that are weakly tied to user harm, while lacking strong symptom or burn-rate alerts that represent actual reliability risk. If people are repeatedly paged for signals that do not require action, they will eventually suppress the system mentally or literally. The first question is whether the page taxonomy still maps to immediate user-impact decisions.\n\nAn alert that fires without a clear action path is already defective, even if its threshold math is technically correct.",
+          "hint": "Ask which alerts represent user harm and which are only diagnostic hints.",
+          "answerChecklist": [
+            "distinguish symptom pages from low-value cause or threshold pages",
+            "treat page-to-action mismatch as a design bug",
+            "look for missing burn-rate or user-impact alerts"
+          ],
+          "expectedSignals": [
+            "high page volume with low actionability",
+            "late detection of user-visible incidents",
+            "alerts driven by host thresholds instead of SLO symptoms"
+          ]
+        },
+        {
+          "id": "observability-scenario-01-f2",
+          "question": "Why is burn-rate alerting often a better primary paging model than raw host-threshold paging?",
+          "answer": "Because burn-rate alerting ties interrupts to actual budget consumption against a declared reliability objective. CPU or memory thresholds may be interesting, but they do not necessarily mean users are being hurt right now. Burn-rate alerts do. They convert noise-prone infrastructure symptoms into a policy question: are we losing reliability fast enough that humans must intervene immediately? That makes the page easier to justify and the response easier to govern.\n\nFor serious systems, paging should represent risk to the objective, not merely unusual telemetry.",
+          "answerChecklist": [
+            "burn rate ties paging to reliability risk rather than raw resource deviation",
+            "symptom and budget alerts are more action-linked than generic thresholds"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-02",
+      "topic": "observability",
+      "title": "Metrics Backend Grows Unstable After a 'Helpful' New Label",
+      "context": "A deploy adds a new label dimension to several high-traffic metrics so engineers can filter by a more specific identity. Within hours, Prometheus memory grows sharply, query latency worsens, and some dashboards become unreliable. The team argues that the extra label is operationally useful, so they are reluctant to remove it. You need to decide whether the real bug is ingest volume, query complexity, or cardinality design.",
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/metrics.md",
+        "observability/alerting.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "metrics",
+        "cardinality",
+        "prometheus",
+        "labels"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "observability-scenario-02-f1",
+          "question": "What do you check first when Prometheus memory and query latency blow up after a label change?",
+          "answer": "Check whether the new label created an explosion in unique series, not just more samples. Prometheus behavior is dominated by series cardinality, ingest rate, and query fanout, and an unbounded or high-entropy label can stress all three at once. The first useful move is to inspect head series growth and top offending label dimensions before debating whether the extra filter is conceptually nice to have.\n\nIf the new label creates one series per request, user, or dynamic path, the design is wrong even if the information is operationally interesting.",
+          "hint": "A useful identity in traces or logs can still be a disastrous identity in metrics.",
+          "answerChecklist": [
+            "treat series cardinality as the leading suspect after a label change",
+            "inspect head-series growth and label entropy first",
+            "separate useful metadata from safe metric dimensions"
+          ],
+          "expectedSignals": [
+            "rapid growth in active time series",
+            "one new label dominating series fanout",
+            "query and rule latency worsening after the deploy"
+          ]
+        },
+        {
+          "id": "observability-scenario-02-f2",
+          "question": "Why is 'the label is useful for debugging' not a sufficient reason to keep it in metrics?",
+          "answer": "Because observability systems use different storage models for different signal types. A high-entropy identity may be perfectly appropriate in logs or traces, where per-event context is the goal, but disastrous in a metrics TSDB that allocates one series per unique label set. Metrics should carry bounded dimensions that support fleet-level aggregation. Moving every useful debugging identity into labels turns the metrics backend itself into the incident.\n\nThe correct question is where that dimension belongs, not whether it is useful somewhere.",
+          "answerChecklist": [
+            "useful debugging context does not automatically belong in metric labels",
+            "metrics require bounded-cardinality dimensions by design"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-03",
+      "topic": "observability",
+      "title": "Traces Fail Exactly Where the Incident Needs Them Most",
+      "context": "A latency incident spans several services, but traces are fragmented across an async boundary and the collector only retains a small success sample. The one team with a partial trace thinks the database is slow, while another says the database span is misleading because the downstream queue hides the real wait. You need to determine whether the tracing system is dropping causal context, sampling away the important requests, or both.",
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/distributed-tracing.md",
+        "observability/logging.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tracing",
+        "propagation",
+        "tail-sampling",
+        "async"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "observability-scenario-03-f1",
+          "question": "What is the correct diagnosis frame when traces are present but fail to show one continuous causal path across the incident?",
+          "answer": "Treat trace quality itself as part of the incident. A partial trace does not just mean 'not enough data'; it often means broken context propagation or a sampling policy that discards exactly the rare slow or failing requests you care about. Across async boundaries, producer and consumer both need to carry trace context correctly. If either side fails, the causal graph breaks and the resulting spans can misattribute where time was actually spent.\n\nThe first question is whether the trace graph is trustworthy enough to localize the latency, not whether the widest span looks guilty.",
+          "answerChecklist": [
+            "trace fragmentation is itself an observability failure mode",
+            "verify propagation across async boundaries before trusting span attribution",
+            "treat partial traces with caution during causal analysis"
+          ]
+        },
+        {
+          "id": "observability-scenario-03-f2",
+          "question": "Why is tail sampling often more valuable than simple head sampling for this kind of low-frequency latency incident?",
+          "answer": "Because head sampling decides before the system knows whether a request will become slow or fail. Rare tail events are exactly what head-based low-percentage sampling tends to miss. Tail sampling buffers more state and costs more operationally, but it lets the system keep error and high-latency traces with much higher fidelity. For incidents driven by rare pathologies, the extra collector complexity often buys more truth than simply raising a small head sample rate.\n\nIf the goal is to capture the unusual bad request, the sampling decision must often wait until the request outcome is visible.",
+          "answerChecklist": [
+            "head sampling is blind to final request outcome",
+            "tail sampling is better aligned to rare slow or error cases",
+            "sampling policy is a design choice with incident consequences"
+          ],
+          "expectedSignals": [
+            "root spans without expected descendants",
+            "async producer or consumer missing trace context",
+            "slow or error requests absent from retained traces"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-04",
+      "topic": "observability",
+      "title": "Logging Pipeline Becomes the Incident During a Traffic Spike",
+      "context": "Traffic rises sharply and a service starts emitting far more logs than usual, including verbose diagnostic output from a hot path. Shortly after, node agents queue up, the log backend struggles, and operators begin losing exactly the logs they want for diagnosis. One team suggests turning logging all the way up to help, while another wants to suppress most of it immediately. You need to determine where the first choke point is and what should be preserved versus dropped.",
+      "relatedPages": [
+        "observability/logging.md",
+        "observability/foundations.md",
+        "observability/metrics.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "logging",
+        "backpressure",
+        "sampling",
+        "cost"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "observability-scenario-04-f1",
+          "question": "What do you check first when logs start dropping under spike conditions?",
+          "answer": "Locate the first chokepoint in the pipeline rather than treating 'logging' as one system. Check app emit rate, node-agent queues, aggregator backpressure, and backend write rejection separately. Once you know where the first durable bottleneck is, you can decide what to shed. In most cases the right response is to preserve high-value error and security logs while sampling or suppressing repetitive low-value INFO or DEBUG noise.\n\nThe goal is not maximum log volume. It is maximum diagnostic value under pressure.",
+          "hint": "Find the first queue that is filling faster than it drains.",
+          "answerChecklist": [
+            "identify the first choke point in the logging pipeline",
+            "preserve high-value error or security events first",
+            "sample or suppress noisy low-value logs before the backend collapses"
+          ],
+          "expectedSignals": [
+            "agent queue depth or drop counters",
+            "backend write latency or rejection rate",
+            "spike in log event rate or payload size from one service"
+          ]
+        },
+        {
+          "id": "observability-scenario-04-f2",
+          "question": "Why is turning on broad DEBUG logging during the incident often the wrong move?",
+          "answer": "Because it can amplify the exact failure mode already underway. DEBUG output in hot paths increases formatting work, lock contention, network and storage pressure, and can evict the more valuable logs from the pipeline or retention window. The logging system itself is a finite-capacity service. During spike conditions, fidelity should be increased selectively, not indiscriminately.\n\nA good logging policy treats verbosity as a scarce resource during failure, not as a free source of truth.",
+          "answerChecklist": [
+            "broad DEBUG logging can worsen the pipeline bottleneck",
+            "incident logging should be selective and policy-driven"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-05",
+      "topic": "observability",
+      "title": "Metrics and Traces Say 'Slow', But Profiles Explain Why",
+      "context": "A service shows high p99 latency while CPU metrics stay modest and traces point at a broad internal span rather than one clear dependency. Teams are arguing over whether the issue is application logic, lock contention, or I/O wait. You need to decide whether continuous profiling is the right next tool and what kind of profile would actually answer the question.",
+      "relatedPages": [
+        "observability/continuous-profiling.md",
+        "observability/distributed-tracing.md",
+        "observability/metrics.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "profiling",
+        "off-cpu",
+        "latency",
+        "contention"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "observability-scenario-05-f1",
+          "question": "What is the right next observability move when metrics prove latency is bad but traces still do not say whether the process is computing or waiting?",
+          "answer": "Use profiling to determine what the process was actually doing during that latency window. If CPU is low and traces only show a broad internal span, the next high-value split is on-CPU versus off-CPU behavior. On-CPU profiling answers whether code is burning time in execution. Off-CPU or wait-focused profiling answers whether the process is stalled on locks, futexes, I/O, or scheduler delay. That distinction is often exactly what metrics and traces cannot provide alone.\n\nProfiling is the bridge from 'where in the request graph did time accumulate?' to 'what was the process doing with that time?'",
+          "answerChecklist": [
+            "use profiling when traces localize work but not execution mode",
+            "separate on-CPU from off-CPU or wait-heavy behavior",
+            "treat profiling as complementary to metrics and traces, not redundant"
+          ]
+        },
+        {
+          "id": "observability-scenario-05-f2",
+          "question": "Why is an on-CPU profile alone sometimes the wrong first profile for a high-latency, low-CPU service?",
+          "answer": "Because low CPU already suggests that the service may be blocked rather than busy. An on-CPU profile may simply show very little, which is not an answer. If the real bottleneck is waiting on I/O, locks, or scheduler delay, you need off-CPU evidence or at least contention-oriented profiling to expose it. Otherwise you can falsely conclude that 'nothing is hot' when the service is actually spending its time stalled outside compute.\n\nThe profile type should match the suspected mode of waste, not just the existence of latency.",
+          "answerChecklist": [
+            "low CPU with high latency often implies waiting rather than compute saturation",
+            "profile type should match the likely stall mode"
+          ],
+          "expectedSignals": [
+            "low CPU utilization despite high latency",
+            "broad internal spans without one external dependency dominating",
+            "locks, futexes, or I/O waits suspected from traces or logs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-06",
+      "topic": "observability",
+      "title": "GPU Fleet Looks Busy but One Cohort Quietly Fails More Jobs",
+      "context": "An AI platform dashboard shows healthy utilization overall, but one cohort of nodes is associated with more training failures and intermittent throughput regressions. Ordinary node dashboards do not make the pattern obvious because the devices still look active. You need to determine whether the missing signal is GPU reliability telemetry, poor correlation, or an alert policy that pages on the wrong things.",
+      "relatedPages": [
+        "observability/gpu-health-and-failure-signals.md",
+        "observability/metrics.md",
+        "observability/alerting.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "xid",
+        "cohorts",
+        "health-signals"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "observability-scenario-06-f1",
+          "question": "What is the right diagnosis frame when GPU utilization looks fine but a node cohort causes more job pain?",
+          "answer": "Separate performance telemetry from reliability telemetry. Utilization only tells you that kernels are running. It does not tell you whether the node is trustworthy. The first question is whether XIDs, ECC trends, reset counts, interconnect errors, or cohort-level anomalies correlate with the higher job-failure rate. Good GPU observability correlates device-health events with job outcome, not just with busy-versus-idle state.\n\nIf one cohort fails more often, the missing signal is usually health and lifecycle correlation, not another utilization graph.",
+          "hint": "Busy GPUs can still be bad GPUs.",
+          "answerChecklist": [
+            "distinguish utilization from device trustworthiness",
+            "correlate reliability events with job failures by node or cohort",
+            "look for cohort anomalies after rollout or lifecycle changes"
+          ]
+        },
+        {
+          "id": "observability-scenario-06-f2",
+          "question": "Why does paging directly on every interesting GPU counter usually fail as an operational strategy?",
+          "answer": "Because raw GPU counters contain more information than actionability. Many signals are useful as trend indicators but not as page-worthy interrupts. The right strategy maps metrics into lifecycle policy: which events auto-drain, which require human review, and which remain trend-only. Without that mapping, on-call gets noise while the real bad-node pattern stays hard to trust.\n\nObservability quality here depends on converting telemetry into scheduling decisions, not merely collecting more counters.",
+          "answerChecklist": [
+            "raw counter volume is not the same as actionable alerting",
+            "good GPU alerting maps telemetry into drain, review, or trend-only decisions"
+          ],
+          "expectedSignals": [
+            "XID or ECC patterns concentrated in one cohort",
+            "job-failure correlation by node",
+            "missing policy distinction between page, auto-drain, and trend-only events"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability-scenario-07",
+      "topic": "observability",
+      "title": "Design the Observability Stack for a 1000-Node Training Cluster",
+      "context": "You need to design the observability stack for a 1000-node training cluster where stragglers must be detectable within 30 seconds. The system has to correlate job-level slowdown with node, GPU, network, and storage signals, but the telemetry volume itself can easily become a reliability and cost problem. Design the stack: what you collect at high frequency, what you aggregate, what stays as logs or traces, and how the system surfaces straggler evidence quickly enough for operators and automation to act.",
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/metrics.md",
+        "observability/gpu-health-and-failure-signals.md",
+        "compute-platforms/cluster-observability.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "observability-design",
+        "stragglers",
+        "training-clusters",
+        "cardinality"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "observability-scenario-07-f1",
+          "question": "What is your cardinality budget, and how do you keep per-rank or per-job detail from overwhelming the backend?",
+          "answer": "The design should explicitly reserve high-cardinality detail for the shortest-lived and most targeted paths. Fleet health and node health belong in bounded metrics; per-rank and per-step detail often belongs in sampled traces, structured logs, or short-retention event streams keyed to active incidents. Without a cardinality budget, the straggler detector can become a TSDB-cost explosion that is slower to query exactly when operators need it most.",
+          "answerChecklist": [
+            "state a bounded metric budget for fleet-level and node-level signals",
+            "push high-cardinality rank or step detail into targeted or short-retention channels",
+            "treat cardinality as a first-class design constraint, not an afterthought"
+          ]
+        },
+        {
+          "id": "observability-scenario-07-f2",
+          "question": "How do you avoid the observability system itself becoming the bottleneck or the incident?",
+          "answer": "The stack needs its own backpressure and degradation policy. That means bounded scrape cost, aggregation close to the source where possible, tiered retention, and explicit decisions about which signals are dropped or coarsened under stress. A design that can only function at full fidelity is brittle, because the largest incidents are also when telemetry demand spikes. The observability system should fail gracefully by preserving the highest-value cluster and straggler signals first.",
+          "answerChecklist": [
+            "design for bounded collection cost and graceful degradation under telemetry surge",
+            "aggregate near the source where high-rate raw signals would overwhelm the core backend",
+            "prioritize preserving the highest-value straggler signals during observability stress"
+          ]
+        },
+        {
+          "id": "observability-scenario-07-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "The likely failure mode is optimizing for one axis of truth at the expense of another. A design biased toward low cardinality may surface cluster-wide health but miss job-specific stragglers, while a design biased toward per-rank detail may collapse under scale or make queries too slow for 30-second detection. A good answer should name which tradeoff your design leans toward and how you would detect that the observability platform is now hiding the very failures it was built to reveal.",
+          "answerChecklist": [
+            "identify whether the design risks blindness through over-aggregation or collapse through over-detail",
+            "acknowledge that observability systems can fail by latency, cost, or incomplete truth",
+            "define health signals for the observability stack itself so that drift becomes visible"
+          ]
+        }
+      ]
+    }
+  ]
+}

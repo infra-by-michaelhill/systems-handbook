@@ -1,0 +1,26 @@
+{
+  "id": "hardware-gpu-reliability-and-failure-modes",
+  "topic": "hardware",
+  "pageId": "hardware/gpu-reliability-and-failure-modes",
+  "pagePath": "hardware/gpu-reliability-and-failure-modes.md",
+  "title": "Gpu Reliability and Failure Modes",
+  "estimatedDuration": "7m",
+  "script": "GPU fleets fail in patterns. The most important operator skill is recognizing whether a node is slow, degraded, or unsafe to keep in service.\n\nThermal throttling, power capping, ECC behavior, XID errors, PCIe instability, and fabric issues all have different signatures. Some create visible crashes. Others create the more expensive case: a node that still runs jobs but drags down distributed work or intermittently corrupts performance. That is why health checks need to include error counters, clocks, thermal state, and communication-path health, not just whether the device responds.\n\nA key distinction is between correctable noise and replacement-class signals. A brief soft error pattern may only justify observation. Repeated severe XIDs, uncorrectable ECC, persistent link instability, or repeated thermal failure should usually trigger drain and escalation, because the cost of keeping a bad GPU in a synchronized workload is often larger than the cost of losing one node.\n\nOperational reliability here is about quarantine discipline. Do not let \"mostly works\" GPUs poison cluster performance. Decide quickly whether the issue is environmental, firmware and driver, or hardware itself, and treat ambiguous health patterns as fleet risk rather than as one-off device quirks.",
+  "sections": [
+    {
+      "title": "Bad Gpus Often Limp Rather Than Die",
+      "text": "Many expensive failures come from devices that still run jobs but inject slowdown, retries, or instability into synchronized workloads.",
+      "startPercent": 0
+    },
+    {
+      "title": "Health Needs Multiple Signals",
+      "text": "Thermals, clocks, ECC, XIDs, and link behavior together tell you whether a device is healthy, degraded, or unsafe to keep scheduling.",
+      "startPercent": 36
+    },
+    {
+      "title": "Quarantine Beats Hope",
+      "text": "Repeated severe fault patterns should drive fast drain-and-escalate behavior because one unstable accelerator can waste many healthy peers.",
+      "startPercent": 72
+    }
+  ]
+}

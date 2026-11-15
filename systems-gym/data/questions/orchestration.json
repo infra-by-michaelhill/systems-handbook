@@ -1,0 +1,799 @@
+{
+  "topic": "orchestration",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "orchestration-foundations-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/foundations",
+      "pagePath": "orchestration/foundations.md",
+      "pageTitle": "foundations",
+      "question": "What is the most important mental model for Kubernetes when debugging production behavior?",
+      "answer": "Kubernetes is a distributed control system made of asynchronous reconcilers, not a single scheduler or transaction engine. Desired state is stored in the API and etcd, controllers and the scheduler observe it, kubelets actuate node-local changes, and status flows back as feedback. Most incidents are control-stage failures or lag in that loop, not mysterious one-shot command failures.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "control-loops",
+        "reconciliation",
+        "mental-model"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-control-plane.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "Kubernetes is a distributed reconciliation system",
+        "status and progress depend on several asynchronous actors, not one transaction"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-foundations-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/foundations",
+      "pagePath": "orchestration/foundations.md",
+      "pageTitle": "foundations",
+      "question": "A pod is `Pending` and there appear to be free nodes. What are the first two useful splits?",
+      "answer": "First split scheduler and admission from kubelet or runtime work: determine whether the pod was ever bound to a node. Second split hard fit constraints from apparent aggregate free capacity: taints, affinity, extended resources, quotas, or storage topology can make nodes unusable even when CPU and memory look available. 'Free nodes' is not the same as 'feasible nodes.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "pending-pods",
+        "scheduling",
+        "admission",
+        "fit"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/kubernetes-storage.md"
+      ],
+      "sourceSections": [
+        "End-to-end path: apply to running process",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "check whether the pod was bound at all",
+        "distinguish true free capacity from feasible capacity after constraints"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-foundations-q03",
+      "topic": "orchestration",
+      "pageId": "orchestration/foundations",
+      "pagePath": "orchestration/foundations.md",
+      "pageTitle": "foundations",
+      "question": "Why are controller loops described as level-triggered rather than edge-triggered, and why does that matter operationally?",
+      "answer": "Because robust controllers repeatedly drive actual state toward current desired state instead of assuming every event edge is seen exactly once. Watches can reconnect, events can be missed, and objects can change under contention. Level-triggered reconciliation makes those failures survivable, while edge-triggered assumptions create hidden consistency bugs and stale state.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "controllers",
+        "reconciliation",
+        "watches",
+        "resourceversion"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-control-plane.md"
+      ],
+      "sourceSections": [
+        "Control loops and trigger semantics",
+        "Mental Model",
+        "Controller manager and reconcile mechanics"
+      ],
+      "answerChecklist": [
+        "controllers must recover from missed events and watch churn",
+        "level-triggered logic is what makes reconciliation robust"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-foundations-q04",
+      "topic": "orchestration",
+      "pageId": "orchestration/foundations",
+      "pagePath": "orchestration/foundations.md",
+      "pageTitle": "foundations",
+      "question": "Why is 'containers share a kernel' still one of the most important operational security facts in Kubernetes?",
+      "answer": "Because namespaces, cgroups, and other isolation mechanisms constrain processes, but they do not provide VM-grade kernel separation. Privilege escalation, kernel bugs, and unsafe capabilities can still cross workload boundaries through the shared host kernel. Pods are a strong process-isolation model, not a complete hardware-isolation model.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "containers",
+        "kernel-sharing",
+        "security",
+        "isolation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "The container model in Kubernetes context",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "containers isolate processes, not kernels",
+        "kernel-surface risk remains a real boundary concern"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-foundations-q05",
+      "topic": "orchestration",
+      "pageId": "orchestration/foundations",
+      "pagePath": "orchestration/foundations.md",
+      "pageTitle": "foundations",
+      "question": "What is the practical difference between Deployment, ReplicaSet, and Pod reconciliation?",
+      "answer": "Deployment reconciliation manages rollout intent and ReplicaSet turnover, ReplicaSet reconciliation enforces a target replica count, and Pod reconciliation is the node-local kubelet process of making a specific pod spec real on one node. They are stacked loops with different ownership and failure signatures. Knowing which loop owns the current symptom is how you debug quickly.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "deployments",
+        "replicasets",
+        "pods",
+        "reconciliation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "sourceSections": [
+        "End-to-end path: apply to running process",
+        "Controller manager and reconcile mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Deployment owns rollout intent",
+        "ReplicaSet owns replica count",
+        "kubelet owns node-local pod execution"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-control-plane-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-control-plane",
+      "pagePath": "orchestration/kubernetes-control-plane.md",
+      "pageTitle": "kubernetes-control-plane",
+      "question": "Why do control-plane incidents usually appear first as latency and backlog problems before they become hard outages?",
+      "answer": "Because the control plane is a chain of queues and storage-bound operations. Slow etcd fsync, webhook latency, or APF contention first stretches write latency, watch freshness, and reconcile loops before requests fail completely. By the time operators see hard outages, the system has usually been unhealthy in latency terms for a while.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "control-plane",
+        "latency",
+        "etcd",
+        "backlog"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-control-plane.md",
+        "orchestration/foundations.md",
+        "data-systems/coordination-and-metadata.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Failure pattern"
+      ],
+      "answerChecklist": [
+        "control-plane failures often begin as queueing and latency degradation",
+        "watch lag and reconcile delay are early symptoms"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-control-plane-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-control-plane",
+      "pagePath": "orchestration/kubernetes-control-plane.md",
+      "pageTitle": "kubernetes-control-plane",
+      "question": "What is the real availability tradeoff between a webhook `failurePolicy: Ignore` and `failurePolicy: Fail`?",
+      "answer": "`Fail` preserves stricter policy correctness by rejecting requests when the webhook is unavailable, but it turns webhook outages into direct API availability loss for the affected resources. `Ignore` preserves cluster availability by allowing requests through during webhook failure, but it weakens the intended policy guarantees exactly when that dependency is unhealthy. It is a fail-closed versus fail-open decision, not a syntax preference.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "security"
+      ],
+      "tags": [
+        "webhooks",
+        "admission",
+        "failurepolicy",
+        "availability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-control-plane.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Admission chain mechanics",
+        "API request lifecycle",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Fail preserves policy and risks availability",
+        "Ignore preserves availability and weakens enforcement during outage"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-control-plane-q03",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-control-plane",
+      "pagePath": "orchestration/kubernetes-control-plane.md",
+      "pageTitle": "kubernetes-control-plane",
+      "question": "Why does etcd disk quality matter so much more than many teams initially expect?",
+      "answer": "Because etcd is in the durable write path for the cluster's desired state, and its fsync latency directly shapes API write latency and watch freshness. Slow disks do not just hurt storage metrics. They slow scheduling, controller convergence, and any component that depends on fresh persisted state. Control-plane reliability cannot outrun etcd durability latency.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "etcd",
+        "fsync",
+        "durability",
+        "control-plane"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-control-plane.md",
+        "data-systems/coordination-and-metadata.md"
+      ],
+      "sourceSections": [
+        "etcd internals for Kubernetes operators",
+        "Operational Relevance",
+        "API request lifecycle"
+      ],
+      "answerChecklist": [
+        "etcd fsync latency directly affects API and watch latency",
+        "slow durable storage cascades into scheduler and controller lag"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-kubernetes-scheduling-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-scheduling",
+      "pagePath": "orchestration/kubernetes-scheduling.md",
+      "pageTitle": "kubernetes-scheduling",
+      "question": "What is the most useful way to think about the scheduler when a pod will not place?",
+      "answer": "Treat scheduling as three stages: feasibility, policy ranking, and bind. Filter plugins decide whether any node is acceptable at all, score plugins decide which acceptable node is best, and bind commits the choice. Most 'pending' incidents are feasibility failures hidden behind apparent free capacity, not score problems.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scheduler",
+        "filter",
+        "score",
+        "bind"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Scheduling cycle",
+        "Filter plugins and failure modes"
+      ],
+      "answerChecklist": [
+        "separate feasibility from ranking and bind",
+        "pending pods usually fail feasibility first"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-kubernetes-scheduling-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-scheduling",
+      "pagePath": "orchestration/kubernetes-scheduling.md",
+      "pageTitle": "kubernetes-scheduling",
+      "question": "Why can preemption still fail to make a higher-priority pod schedulable?",
+      "answer": "Because evicting lower-priority pods only solves resource pressure. If the pending pod is blocked by affinity, taints, topology spread, volume locality, or another non-resource constraint, preemption frees capacity without creating a feasible node. Preemption is not a universal escape hatch from bad constraints.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "preemption",
+        "scheduling",
+        "constraints",
+        "priority"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/kubernetes-storage.md"
+      ],
+      "sourceSections": [
+        "Preemption mechanics",
+        "Debugging / Failure Scenarios",
+        "Filter plugins and failure modes"
+      ],
+      "answerChecklist": [
+        "preemption solves some resource shortages only",
+        "non-resource constraints can keep the pod unschedulable"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-scheduling-q03",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-scheduling",
+      "pagePath": "orchestration/kubernetes-scheduling.md",
+      "pageTitle": "kubernetes-scheduling",
+      "question": "Why do default Kubernetes scheduling mechanics deadlock gang-style workloads such as distributed training jobs?",
+      "answer": "Because the default scheduler reasons one pod at a time and can partially place a job without guaranteeing all of its members can start together. That partial placement can consume scarce capacity while leaving the rest of the job unschedulable, which is effectively deadlock for gang workloads. Gang schedulers add group-aware admission and placement semantics to avoid this waste.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gang-scheduling",
+        "distributed-training",
+        "scheduler",
+        "partial-placement"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "orchestration/kubernetes-scheduling.md",
+        "ml-systems/training-at-scale.md",
+        "compute-platforms/slurm.md"
+      ],
+      "sourceSections": [
+        "Gang scheduling and deadlock",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "default scheduler is pod-oriented, not job-group oriented",
+        "partial placement can waste capacity and deadlock the whole workload"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-storage-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-storage",
+      "pagePath": "orchestration/kubernetes-storage.md",
+      "pageTitle": "kubernetes-storage",
+      "question": "Why does `WaitForFirstConsumer` change scheduling outcomes so much for topology-constrained storage?",
+      "answer": "Because it postpones volume provisioning and binding until the scheduler has node-placement context, which avoids creating storage in the wrong zone or on the wrong locality domain before the pod's real placement is known. Without it, an early bind can lock the pod and volume into an unschedulable combination.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "storage",
+        "waitforfirstconsumer",
+        "topology",
+        "pvc"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/kubernetes-storage.md",
+        "orchestration/kubernetes-scheduling.md"
+      ],
+      "sourceSections": [
+        "StorageClass and dynamic provisioning",
+        "PVC -> running pod flow",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "binding waits for scheduling context",
+        "this avoids impossible pod-volume topology pairings"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-kubernetes-storage-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-storage",
+      "pagePath": "orchestration/kubernetes-storage.md",
+      "pageTitle": "kubernetes-storage",
+      "question": "What is the operational difference between an attach failure and a node-stage or mount failure?",
+      "answer": "Attach failure means the control-plane and storage-backend side could not make the volume available to the node at all. Node-stage or mount failure means attachment succeeded but the node-local plugin or filesystem step failed to prepare or publish the volume into the pod path. They are different layers with different owners and logs.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "csi",
+        "attach",
+        "mount",
+        "containercreating"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-storage.md",
+        "orchestration/foundations.md"
+      ],
+      "sourceSections": [
+        "CSI call semantics",
+        "PVC -> running pod flow",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "attach is control-plane/backend availability to the node",
+        "stage/publish is node-local filesystem and mount behavior"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-reliability-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-reliability",
+      "pagePath": "orchestration/kubernetes-reliability.md",
+      "pageTitle": "kubernetes-reliability",
+      "question": "Why can a PodDisruptionBudget create a deadlock instead of protecting availability?",
+      "answer": "Because a PDB that is stricter than the workload's replica reality can block all voluntary disruption without creating extra healthy capacity. A classic example is a single-replica workload with `minAvailable: 1`, which prevents drain or rollout progress but does nothing to help against involuntary failure. That is policy conflict, not resilience.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "pdb",
+        "drain",
+        "rollouts",
+        "deadlock"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/kubernetes-reliability.md",
+        "orchestration/cluster-upgrades-and-node-lifecycle.md"
+      ],
+      "sourceSections": [
+        "PodDisruptionBudget semantics",
+        "Deadlock pattern",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "a too-strict PDB can block all voluntary progress",
+        "it does not protect against involuntary failure just because it blocks drain"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-reliability-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-reliability",
+      "pagePath": "orchestration/kubernetes-reliability.md",
+      "pageTitle": "kubernetes-reliability",
+      "question": "Why can the cluster autoscaler add nodes and still leave pods pending?",
+      "answer": "Because new nodes only solve capacity shortages they are actually shaped to satisfy. Pods can remain pending if the real blocker is affinity, taints, storage topology, oversized requests, device-plugin readiness, or slow node initialization. Scale-up is not proof that the original constraint was solvable by more nodes.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cluster-autoscaler",
+        "pending-pods",
+        "constraints",
+        "node-init"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-reliability.md",
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/gpu-operator-and-device-plugins.md"
+      ],
+      "sourceSections": [
+        "Cluster autoscaler behavior",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "autoscaler solves only fit problems that new nodes can satisfy",
+        "constraints or slow node readiness can keep pods pending after scale-up"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-cluster-upgrades-and-node-lifecycle-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/cluster-upgrades-and-node-lifecycle",
+      "pagePath": "orchestration/cluster-upgrades-and-node-lifecycle.md",
+      "pageTitle": "Cluster Upgrades and Node Lifecycle",
+      "question": "Why should cluster upgrades be treated as node-lifecycle and policy events rather than just package version changes?",
+      "answer": "Because upgrades change the behavior of control-plane components, kubelets, add-ons, disruption policy interactions, and workload compatibility all at once. The risk is not only that binaries change. The risk is that rollout sequencing, version skew, drains, and add-on drift can create partial outages while the system is still 'up'.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "upgrades",
+        "node-lifecycle",
+        "version-skew",
+        "rollouts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/cluster-upgrades-and-node-lifecycle.md",
+        "orchestration/kubernetes-reliability.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "upgrades are policy and lifecycle changes, not just binary swaps",
+        "drain, skew, and addon compatibility are major risk factors"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-container-runtimes-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/container-runtimes",
+      "pagePath": "orchestration/container-runtimes.md",
+      "pageTitle": "container-runtimes",
+      "question": "What is the key runtime distinction between a pod sandbox failing and a normal application container failing?",
+      "answer": "The pod sandbox carries the pod-level namespace and foundational environment that the rest of the pod depends on, so if it dies the whole pod's execution context is compromised. An application container can restart inside that sandbox, but sandbox failure breaks the shared network and pod boundary itself. The blast radius is pod-wide, not container-local.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "container-runtime",
+        "pod-sandbox",
+        "cri",
+        "blast-radius"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/container-runtimes.md",
+        "orchestration/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "sandbox failure affects the whole pod boundary",
+        "app container failure is usually narrower than sandbox failure"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-security-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-security",
+      "pagePath": "orchestration/kubernetes-security.md",
+      "pageTitle": "kubernetes-security",
+      "question": "Why are wildcard RBAC rules and broad ClusterRoleBindings such common root causes in Kubernetes privilege escalation?",
+      "answer": "Because they collapse many distinct authorization boundaries into one oversized grant, often across namespaces or resource classes that were never intended to be coupled. Once a compromised workload inherits those broad permissions, lateral movement and secret access become much easier. Overbroad RBAC is privilege amplification hidden as convenience.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "security",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "rbac",
+        "privilege-escalation",
+        "clusterrolebinding",
+        "security"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-security.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "overbroad RBAC collapses intended authorization boundaries",
+        "broad grants make compromise and lateral movement much easier"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-gpu-operator-and-device-plugins-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/gpu-operator-and-device-plugins",
+      "pagePath": "orchestration/gpu-operator-and-device-plugins.md",
+      "pageTitle": "gpu-operator-and-device-plugins",
+      "question": "What is the operational difference between a Kubernetes device plugin and the NVIDIA GPU Operator?",
+      "answer": "The device plugin is the node-local interface that tells kubelet what GPU resources exist and allocates concrete devices to containers. The GPU Operator is the broader lifecycle manager that installs and maintains the software stack required for that plugin and the rest of the node's GPU environment. One exposes resources. The other manages the platform that makes those resources usable.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu-operator",
+        "device-plugin",
+        "gpus",
+        "kubernetes"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "orchestration/gpu-operator-and-device-plugins.md",
+        "compute-platforms/gpu-node-bringup-and-health.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "GPU resource flow in Kubernetes",
+        "NVIDIA GPU Operator"
+      ],
+      "answerChecklist": [
+        "device plugin advertises and allocates GPU resources",
+        "GPU Operator manages the node software stack around them"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "orchestration-gpu-operator-and-device-plugins-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/gpu-operator-and-device-plugins",
+      "pagePath": "orchestration/gpu-operator-and-device-plugins.md",
+      "pageTitle": "gpu-operator-and-device-plugins",
+      "question": "Why can a pod remain pending even when a node advertises enough allocatable GPUs?",
+      "answer": "Because GPU count alone does not prove the node is a valid fit. CPU and memory side constraints, taints, affinity, topology locality, device-plugin health, MIG profile availability, or node-health issues can all block placement. The scheduler sees a richer feasibility problem than the single integer GPU count suggests.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gpu-scheduling",
+        "pending-pods",
+        "topology",
+        "mig"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/gpu-operator-and-device-plugins.md",
+        "orchestration/kubernetes-scheduling.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "GPU requests and limits",
+        "Topology-aware GPU scheduling",
+        "Operational implications"
+      ],
+      "answerChecklist": [
+        "advertised GPU count is not enough to prove a feasible placement",
+        "topology, side resources, plugin health, and profile availability still matter"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-networking-q01",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-networking",
+      "pagePath": "orchestration/kubernetes-networking.md",
+      "pageTitle": "kubernetes-networking",
+      "question": "Why do Kubernetes networking incidents so often come from layer mismatch rather than a single broken component?",
+      "answer": "Because pod networking, service translation, DNS, and policy enforcement are separate layers with different control planes and dataplanes that only appear as one system to workloads. The control plane can say endpoints exist while kube-proxy or an eBPF dataplane is stale, or DNS can amplify latency while pod routing still works. Each layer can be healthy in isolation while the end-to-end contract is broken. That is why networking incidents in Kubernetes are usually about mismatched state between layers rather than one obviously dead binary.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kubernetes-networking",
+        "cni",
+        "services",
+        "dns"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "orchestration/kubernetes-networking.md",
+        "networking/dns.md",
+        "linux/network-stack-internals.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "kubernetes networking is a composition of multiple layers",
+        "layer state can diverge between control plane and dataplane",
+        "end-to-end failure often comes from mismatch rather than one dead component"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "orchestration-kubernetes-networking-q02",
+      "topic": "orchestration",
+      "pageId": "orchestration/kubernetes-networking",
+      "pagePath": "orchestration/kubernetes-networking.md",
+      "pageTitle": "kubernetes-networking",
+      "question": "Why can a valid-looking NetworkPolicy still fail to block traffic in production?",
+      "answer": "Because policy YAML is only intent; enforcement depends on selector correctness, dataplane capabilities, and whether the traffic path actually traverses the expected policy hooks. A plugin may not enforce the policy class you assumed, labels may not select the real pods, or host-network and node-local paths may bypass the enforcement model entirely. The object can be syntactically correct while the effective dataplane behavior remains permissive. In Kubernetes, policy correctness requires both semantics and an enforcing engine that matches those semantics.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "security",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "kubernetes-networking",
+        "networkpolicy",
+        "cni",
+        "security"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "orchestration/kubernetes-networking.md",
+        "orchestration/kubernetes-security.md",
+        "linux/permissions.md"
+      ],
+      "sourceSections": [
+        "NetworkPolicy semantics and gaps",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "policy objects express intent but do not guarantee enforcement",
+        "selectors, plugin capability, and bypass paths all matter",
+        "effective security depends on dataplane behavior, not YAML presence alone"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

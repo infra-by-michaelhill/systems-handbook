@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-slurm-command-model-and-daily-usage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-command-model-and-daily-usage",
+  "pagePath": "compute-platforms/slurm-command-model-and-daily-usage.md",
+  "title": "Slurm Command Model and Daily Usage",
+  "estimatedDuration": "12m",
+  "script": "A user says their job disappeared. They ran squeue and it is gone. They conclude Slurm ate their job. But the job did not disappear. It completed three minutes ago and moved from live queue state into accounting history. squeue cannot see it anymore because squeue shows the live queue, not the past. sacct shows it just fine: completed, exit code zero, twenty-three minutes of wall time. The cluster is working perfectly. The confusion happened because the user asked the wrong state plane.\n\nThat scenario is the core lesson of Slurm's command model. The CLI is not one interface. It is several different views into several different state planes. Some commands ask the controller about live queue state. Some ask the accounting database about history and usage. Some expose raw controller objects. Some mutate policy or runtime state. If you ask the wrong plane the wrong question, the cluster appears contradictory even when it is behaving correctly.\n\nThe command families map to these planes. Submission commands — sbatch, salloc, and srun — create state. They hit slurmctld. Live state inspection commands — squeue, sinfo, scontrol, and sstat — read current controller or runtime state. They also hit slurmctld primarily. Historical accounting commands — sacct, sshare, and sprio — read from slurmdbd and the accounting database. Mutation and admin commands — scancel, scontrol update, and sacctmgr — change live runtime or future policy state. This mapping matters during incidents because if slurmctld is slow, live commands slow down while accounting commands may still be fast. If slurmdbd is down, sacct and sshare return stale or missing data while squeue works fine.\n\nThe most important distinction is live state versus historical truth. squeue tells you what the scheduler believes is live right now. sacct tells you what accounting recorded historically. A job disappearing from squeue does not mean it vanished. It means it reached a terminal state and moved to the accounting domain. A policy issue visible in sprio will not necessarily show up in srun behavior, because step launch is a different layer from queue ranking. A job can be blocked by policy while the node pool looks healthy, or it can have a healthy allocation and still fail in the runtime layer.\n\nLet me walk through the commands that matter most for daily operations. sbatch submits a batch job and creates queued intent. It registers account, partition, QOS, time, and resource shape. Failures at sbatch are admission or policy failures, not runtime failures. salloc requests an interactive allocation and is valuable when you need to separate can I get resources from can the application launch. srun launches a job step. The critical operator insight is that srun often acts inside an already granted allocation. That means sbatch pending does not imply srun inside another allocation would fail. srun problems are usually launch-path or step-path problems, not scheduler problems.\n\nsqueue plus scontrol is usually the fastest live debugging pair. squeue gives you the quick queue view with pending reasons. scontrol is the operator microscope — it exposes the raw controller state for jobs, nodes, steps, partitions, and reservations. It shows exact resource requests, node lists and state, constraints and reservations, and detailed job and step fields. When someone says Slurm looks weird, scontrol is often the fastest path to a mechanically correct explanation because it reveals what the controller actually knows, not just a summary view.\n\nsprio and sshare are the governance tools. sprio explains priority composition — which terms are dominating the score. sshare explains fairshare debt or credit. When users say the queue is unfair, these commands turn a political argument into inspectable system state. The answer is usually policy plus history, not randomness.\n\nsstat gives you a live runtime window into active steps. scancel issues termination or signal requests to jobs or steps. sacctmgr manages accounts, users, associations, and QOS. These are different levels of power. scancel changes live runtime state. sacctmgr changes future policy reality. Treat them with correspondingly different levels of caution.\n\nThe command model also maps to failure domains, which is why command choice is part of systems reasoning. If squeue looks wrong for many users, suspect slurmctld or scheduler state first. If sacct is incomplete or delayed, suspect slurmdbd or accounting lag. If srun fails inside a valid allocation, shift attention to launch plumbing and node-local state. If sshare and sprio tell a story users dislike, the issue may be governance design rather than cluster health. Each command family points you toward a different subsystem, and choosing the right one is what shortens incident response from hours to minutes.\n\nThe staff-level lesson is to treat the CLI as a map of the control plane. Once you know which commands represent live scheduling, historical accounting, policy composition, and state mutation, Slurm stops feeling like a black box and starts behaving like a system with clearly separated concerns. The operator who reaches for scontrol show job instead of just squeue, who checks sacct when a job disappears from the live queue, who uses sprio to decompose a priority dispute — that operator resolves incidents faster because they are asking the right plane the right question.",
+  "sections": [
+    {
+      "title": "The CLI Is Several State Planes",
+      "text": "Different Slurm commands query different subsystems. Using the wrong command for the question makes routine cluster behavior look contradictory.",
+      "startPercent": 0
+    },
+    {
+      "title": "Command Families Map To Subsystems",
+      "text": "Submission hits slurmctld. Live inspection hits slurmctld. Accounting hits slurmdbd. During incidents, knowing which subsystem a command depends on tells you which failures affect which views.",
+      "startPercent": 14
+    },
+    {
+      "title": "Live State Versus Historical Truth",
+      "text": "A job absent from squeue may be perfectly healthy in sacct. A priority issue in sprio may not explain a step failure in srun. Each view is partial by design.",
+      "startPercent": 28
+    },
+    {
+      "title": "scontrol Is The Operator Microscope",
+      "text": "Raw controller state for jobs, nodes, and reservations reveals what summary commands hide. It is usually the fastest path from vague complaint to mechanical explanation.",
+      "startPercent": 44
+    },
+    {
+      "title": "Governance Tools Turn Arguments Into Data",
+      "text": "sprio decomposes priority. sshare shows fairshare position. Together they convert unfair queue complaints into inspectable policy state.",
+      "startPercent": 60
+    },
+    {
+      "title": "Command Choice Maps To Failure Domain",
+      "text": "squeue problems suggest slurmctld. sacct gaps suggest slurmdbd. srun failures suggest launch plumbing. Choosing the right command family is itself a diagnostic skill.",
+      "startPercent": 76
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "id": "observability/distributed-tracing",
+  "topic": "observability",
+  "pageId": "observability/distributed-tracing",
+  "pagePath": "observability/distributed-tracing.md",
+  "title": "distributed-tracing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [
+    "A trace shows 80% latency in DB span, but DB-side query latency is low. What additional latency components should you isolate?",
+    "Why do traces fragment across Kafka boundaries, and what propagation contract is required on both producer and consumer?",
+    "How do you implement \"100% errors, 1% success\" trace capture in practice?",
+    "When should span data be attributes vs span events vs logs?",
+    "Jaeger/Tempo misses traces from one service. How do you isolate whether loss is in SDK, collector, transport, or backend storage?",
+    "Why is tail sampling better for rare slow requests, and why is it operationally harder than head sampling?",
+    "How do you detect and quantify broken context propagation in a microservice mesh?",
+    "What is the cost/perf impact of over-instrumenting spans in hot code paths?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A trace shows 80% latency in DB span, but DB-side query latency is low. What additional latency components should you isolate?\n2. Why do traces fragment across Kafka boundaries, and what propagation contract is required on both producer and consumer?\n3. How do you implement \"100% errors, 1% success\" trace capture in practice?\n4. When should span data be attributes vs span events vs logs?\n5. Jaeger/Tempo misses traces from one service. How do you isolate whether loss is in SDK, collector, transport, or backend storage?\n6. Why is tail sampling better for rare slow requests, and why is it operationally harder than head sampling?\n7. How do you detect and quantify broken context propagation in a microservice mesh?\n8. What is the cost/perf impact of over-instrumenting spans in hot code paths?\n\n## Mental Model\nA trace is a causal graph of request work across boundaries.\n\n- Trace: full request transaction graph.\n- Span: timed operation node with parent/child or link relationships.\n- Context: identity + sampling state that must propagate with every hop.\n\nTracing answers \"where time went\" and \"which dependency chain caused user-visible latency.\" It is not a replacement for metrics (rate/error budget) or logs (payload forensics).\n\n## Control Flow / Architecture\n### Trace lifecycle\n1. Incoming request starts or continues trace context.\n2. Service creates spans for local operations and outbound calls.\n3. Context propagates via HTTP headers, gRPC metadata, or message headers.\n4. SDK processors batch/export spans.\n5. Collector receives OTLP, applies sampling/enrichment/routing.\n6. Backend stores indexed trace data.\n7. Query UI/API reconstructs trace graph.\n\n### W3C TraceContext\nKey headers:\n\n- `traceparent`: trace-id, parent span-id, trace flags.\n- `tracestate`: vendor-specific key/value state.\n\nOperationally, the propagation overhead is small but not zero: the combined header footprint is often around `~100` bytes, which is negligible for normal RPCs but material at very high QPS or through multiple proxy hops.\n\nDropped or malformed headers break graph continuity.\n\n## Internal Mechanics\n### Span model details\nSpan fields:\n\n- `name`, start/end timestamps.\n- parent/link relation.\n- attributes (indexed key/value metadata).\n- events (timestamped annotations).\n- status (OK/error semantics).\n\nAttributes vs events:\n\n- Attributes: dimensions used for filtering/aggregation.\n- Events: timeline breadcrumbs within one span (retries, chunk boundaries, state transitions).\n\n### Propagation across async systems\nSynchronous RPC:\n\n- Inject/extract context in headers/metadata.\n\nMessaging (Kafka/SQS/NATS):\n\n- Producer must inject context into message headers.\n- Consumer must extract and continue/start span with extracted parent.\n\nIf either side omits propagation, downstream spans start new traces and causal chain is lost.\n\n### OpenTelemetry SDK pipeline\n- Tracer API creates spans.\n- SpanProcessor:\n  - `SimpleSpanProcessor` (immediate export, high overhead).\n  - `BatchSpanProcessor` (buffered export, production default).\n- Exporter:\n  - OTLP, Jaeger, Zipkin, vendor exporters.\n- Resource attributes identify service/runtime/environment.\n\nCollector adds central control:\n\n- Receive OTLP.\n- Process (batch, sampling, transform).\n- Export to one/many backends.\n\n### Sampling strategies\n- Head-based:\n  - Decide at start using probability or parent rules.\n  - Cheap but blind to final outcome.\n  - Common baseline settings are in the `1-10%` range for successful traffic when cost pressure is real.\n- Tail-based:\n  - Decide after completion using latency/error predicates.\n  - Captures rare bad traces, requires buffering/state and added latency/memory.\n\nPattern for 100% errors + 1% success:\n\n- Tail sampling policy in collector:\n  - keep if status=error or latency > threshold.\n  - otherwise probabilistic sample at 1%.\n\n### Backend internals (Jaeger/Tempo class)\n- Ingestion layer accepts spans from collectors/agents.\n- Storage:\n  - Jaeger often backed by Elasticsearch/Cassandra.\n  - Tempo stores trace blocks in object storage with index/cache layers.\n- Query reconstructs traces by trace ID and indexed metadata.\n\nCapacity math:\n\n- A single span is often around `~1 KB` once IDs, attributes, events, and encoding overhead are included.\n- That means `1M` spans/day is roughly `~1 GB/day` of raw span payload before replication, indexing, and cache overhead.\n\nHigh-volume failure modes:\n\n- Collector queue saturation and drop.\n- Backend write throttle.\n- Query fanout latency for broad trace searches.\n\n### Analysis patterns\n- Critical path decomposition for p99 traces.\n- Service dependency graph from parent-child call edges.\n- N+1 pattern detection via repeated child span bursts.\n- Distributed transaction bottleneck isolation using span overlap and wait segments.\n\n## Operational Relevance\n- Tracing is the fastest path from \"latency bad\" to \"which dependency is responsible.\"\n- Propagation correctness is binary: either causal graph exists or it does not.\n- Sampling policy should be incident-driven, not static default.\n\nOTLP pipeline pattern example:\n\n```yaml\nreceivers:\n  otlp:\n    protocols: {grpc: {}, http: {}}\nprocessors:\n  batch: {}\n  tail_sampling:\n    policies:\n      - name: errors\n        type: status_code\n        status_code: {status_codes: [ERROR]}\n      - name: slow\n        type: latency\n        latency: {threshold_ms: 1000}\n      - name: baseline\n        type: probabilistic\n        probabilistic: {sampling_percentage: 1}\nexporters:\n  otlp:\n    endpoint: tempo:4317\n```\n\n## Debugging / Failure Scenarios\n### Scenario: missing traces from one service\n1. Verify SDK instrumentation emits spans.\n2. Check exporter config and endpoint reachability.\n3. Inspect collector receive/drop metrics for that service.\n4. Verify backend ingestion and tenant/routing config.\n\n### Scenario: broken traces across Kafka\nLikely cause:\n\n- Missing header propagation on producer or extract on consumer.\n\nFix:\n\n- Standardize middleware for inject/extract in both directions.\n- Add propagation conformance tests.\n\n### Scenario: high trace overhead\nLikely causes:\n\n- Too many spans per request.\n- Synchronous/simple processor usage.\n- High-cardinality attributes causing backend stress.\n\nActions:\n\n- Reduce span granularity in hot loops.\n- Use batched export.\n- Move high-entropy details to events/log correlation.\n\n## Observability\nObserve tracing pipeline itself:\n\n- SDK/collector drop counts.\n- Export latency and queue depth.\n- Sampling decision counts by policy.\n- Ingested spans/sec by service.\n- Broken trace ratio (root spans without expected descendants).\n- Query latency and error rates by backend.\n\nExample checks:\n\n```promql\nrate(otelcol_processor_dropped_spans[5m])\nrate(otelcol_exporter_send_failed_spans[5m])\n```\n\n## References\n- OpenTelemetry specification: https://opentelemetry.io/docs/specs/\n- W3C TraceContext: https://www.w3.org/TR/trace-context/\n- OpenTelemetry Collector docs.\n- Jaeger documentation: https://www.jaegertracing.io/docs/\n- Grafana Tempo docs: https://grafana.com/docs/tempo/\n- Majors, \"Distributed Systems Observability\" (tracing chapters).\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Distributed Tracing on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Distributed Tracing is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Distributed Tracing is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "trace-lifecycle",
+      "title": "Trace lifecycle",
+      "level": 3
+    },
+    {
+      "id": "w3c-tracecontext",
+      "title": "W3C TraceContext",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "span-model-details",
+      "title": "Span model details",
+      "level": 3
+    },
+    {
+      "id": "propagation-across-async-systems",
+      "title": "Propagation across async systems",
+      "level": 3
+    },
+    {
+      "id": "opentelemetry-sdk-pipeline",
+      "title": "OpenTelemetry SDK pipeline",
+      "level": 3
+    },
+    {
+      "id": "sampling-strategies",
+      "title": "Sampling strategies",
+      "level": 3
+    },
+    {
+      "id": "backend-internals-jaegertempo-class",
+      "title": "Backend internals (Jaeger/Tempo class)",
+      "level": 3
+    },
+    {
+      "id": "analysis-patterns",
+      "title": "Analysis patterns",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-missing-traces-from-one-service",
+      "title": "Scenario: missing traces from one service",
+      "level": 3
+    },
+    {
+      "id": "scenario-broken-traces-across-kafka",
+      "title": "Scenario: broken traces across Kafka",
+      "level": 3
+    },
+    {
+      "id": "scenario-high-trace-overhead",
+      "title": "Scenario: high trace overhead",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "linux-boot-process",
+  "topic": "linux",
+  "pageId": "linux/boot-process",
+  "pagePath": "linux/boot-process.md",
+  "title": "Linux Boot Process",
+  "estimatedDuration": "8m",
+  "script": "Linux boot is a staged control-transfer pipeline. Firmware chooses what to execute, the bootloader chooses kernel and initramfs, the kernel establishes the runtime and discovers hardware, early userspace assembles the real root filesystem, and systemd takes the machine to steady state. Most boot failures are contract mismatches between those stages, not random chaos.\n\nThat is why you should debug boot by stage. Firmware problems look different from GRUB problems. Kernel-entry failures look different from initramfs root-handoff failures. systemd dependency mistakes look different again. If a node hangs after firmware but before PID one, changing systemd units will not help. If initramfs cannot find the root device, the kernel may be healthy while early userspace is not.\n\nThe operational value of this model is fast classification. Ask what stage had control last, what artifact controls the next transition, and what evidence exists there. EFI variables, bootloader config, kernel command line, initramfs contents, and unit graph are each valid ownership points.\n\nBoot is really a production pipeline. If you can observe where control moved and where it stopped, the problem usually becomes much smaller.",
+  "sections": [
+    {
+      "title": "Five Stages",
+      "text": "Firmware, bootloader, kernel, initramfs, and PID one each own a distinct stage of the boot pipeline.",
+      "startPercent": 0
+    },
+    {
+      "title": "Debug By Last Successful Handoff",
+      "text": "Fast boot diagnosis comes from identifying which stage had control last and which artifact should have enabled the next transition.",
+      "startPercent": 37
+    },
+    {
+      "title": "Treat Boot As A Production Path",
+      "text": "EFI state, kernel parameters, initramfs contents, and systemd dependency graphs should all be observable and versioned like any other critical control plane.",
+      "startPercent": 73
+    }
+  ]
+}

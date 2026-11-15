@@ -1,0 +1,72 @@
+{
+  "id": "data-systems/labs/postgres-lock-contention-lab",
+  "topic": "data-systems",
+  "pageId": "data-systems/labs/postgres-lock-contention-lab",
+  "pagePath": "data-systems/labs/postgres-lock-contention-lab.md",
+  "title": "Lab: PostgreSQL Lock Contention",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "data-systems/postgresql.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: PostgreSQL Lock Contention\n\n**Type**: Hands-on Lab\n**Section**: data-systems/postgresql.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Docker and `psql`\n\n## Objective\n\nCreate a simple lock wait in PostgreSQL, inspect it with catalog views, and confirm the difference between a blocked transaction and a slow query.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/data-systems/postgres-lock\ncd ~/labs/data-systems/postgres-lock\ndocker run --rm -d --name pg-lock-lab \\\n  -e POSTGRES_PASSWORD=postgres \\\n  -p 55432:5432 postgres:16\nuntil pg_isready -h 127.0.0.1 -p 55432 -U postgres >/dev/null 2>&1; do sleep 1; done\nPGPASSWORD=postgres psql -h 127.0.0.1 -p 55432 -U postgres -d postgres <<'EOF'\ncreate table accounts(id int primary key, balance int);\ninsert into accounts values (1, 100), (2, 100);\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Hold a row lock\nIn terminal 1:\n\n```bash\nPGPASSWORD=postgres psql -h 127.0.0.1 -p 55432 -U postgres -d postgres\nbegin;\nupdate accounts set balance = balance - 10 where id = 1;\n```\n\nLeave the transaction open.\n\n### Exercise 2: Block on the same row\nIn terminal 2:\n\n```bash\nPGPASSWORD=postgres psql -h 127.0.0.1 -p 55432 -U postgres -d postgres\nbegin;\nupdate accounts set balance = balance + 10 where id = 1;\n```\n\nThis statement should block.\n\n### Exercise 3: Inspect the blocker\nIn terminal 3:\n\n```bash\nPGPASSWORD=postgres psql -h 127.0.0.1 -p 55432 -U postgres -d postgres <<'EOF'\nselect pid, wait_event_type, wait_event, query\nfrom pg_stat_activity\nwhere datname = 'postgres';\n\nselect blocked.pid as blocked_pid,\n       blocker.pid as blocker_pid,\n       blocked.query as blocked_query,\n       blocker.query as blocker_query\nfrom pg_stat_activity blocked\njoin pg_stat_activity blocker\n  on blocker.pid = any(pg_blocking_pids(blocked.pid));\nEOF\n```\n\nExpected:\n- one backend waiting on a lock\n- one backend holding the lock\n\n### Exercise 4: Resolve and verify\nCommit terminal 1:\n\n```sql\ncommit;\n```\n\nThe blocked update in terminal 2 should complete immediately.\n\n## Validation\n- `pg_stat_activity` should show one blocked backend with lock-related wait state\n- `pg_blocking_pids()` should identify the blocker\n- releasing the first transaction should unblock the second\n\n## Teardown\n\n```bash\ndocker stop pg-lock-lab\nrm -rf ~/labs/data-systems/postgres-lock\n```\n\n## Discussion\nThis lab is the operational core of many database incidents: the service may look slow, but the real issue is queued work behind one uncommitted transaction.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-hold-a-row-lock",
+      "title": "Exercise 1: Hold a row lock",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-block-on-the-same-row",
+      "title": "Exercise 2: Block on the same row",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-inspect-the-blocker",
+      "title": "Exercise 3: Inspect the blocker",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-resolve-and-verify",
+      "title": "Exercise 4: Resolve and verify",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

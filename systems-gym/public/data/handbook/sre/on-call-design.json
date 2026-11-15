@@ -1,0 +1,151 @@
+{
+  "id": "sre/on-call-design",
+  "topic": "sre",
+  "pageId": "sre/on-call-design",
+  "pagePath": "sre/on-call-design.md",
+  "title": "On-Call Design",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [
+    "Your on-call rotation receives 40 pages per week. Half of them are for an alert that auto-resolves within 5 minutes. What is this, and what do you do?",
+    "An engineer on-call woke up 3 times last night for the same alert. What are the four possible root causes?",
+    "A new service is being added to your platform. What is the minimum you require before adding it to an on-call rotation?",
+    "An on-call engineer makes a mistake under pressure at 3am that causes additional impact. What is the correct organizational response?"
+  ],
+  "rawMarkdown": "# On-Call Design\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Your on-call rotation receives 40 pages per week. Half of them are for an alert that auto-resolves within 5 minutes. What is this, and what do you do?\n2. An engineer on-call woke up 3 times last night for the same alert. What are the four possible root causes?\n3. A new service is being added to your platform. What is the minimum you require before adding it to an on-call rotation?\n4. An on-call engineer makes a mistake under pressure at 3am that causes additional impact. What is the correct organizational response?\n\n## Mental Model\n\nOn-call is a reliability instrument, not a punishment. A well-designed on-call rotation produces fast incident response without burning out the people who provide it. When on-call is designed badly — too many pages, insufficient tooling, unclear runbooks, no escalation path — it produces both human cost (burnout, turnover) and reliability cost (slow, poor-quality incident response).\n\nThe structural insight: **a page that requires no human decision is not a page — it is toil.** An auto-resolving alert that fires and pages an engineer every night is not operating correctly. It is either a real problem that should be fixed or a false positive that should be removed.\n\n## Control Flow / Architecture\n\n### Alert triage categories\n\nEvery page should be dispositioned:\n```\nRequired action (RA): engineer took a manual action to resolve\nAuto-resolved (AR): alert cleared without engineer action\nEscalated (ES): engineer escalated to another team/person\nNoisy/false positive (NP): alert fired but there was no actual issue\nInformational (IN): alert provided context but required no action\n```\n\nTrack these dispositions weekly. Any alert with > 50% AR or NP rate is a candidate for deletion or threshold adjustment. Any alert with > 5 NP pages per week is a noise source that degrades on-call attention.\n\n### Rotation health targets\n\n| Metric | Target | Escalate at |\n|---|---|---|\n| Actionable pages per week | < 5 | > 10 |\n| Total pages per week | < 10 | > 20 |\n| Sleep-disturbing pages (10pm–6am) | < 2/week | > 5/week |\n| Hours spent on on-call work per week | < 8 | > 20 |\n| Toil fraction of on-call time | < 50% | > 60% |\n\n## Internal Mechanics\n\n### 1. The auto-resolving alert (the 40-page scenario)\n\nAn alert that fires but auto-resolves within 5 minutes with no engineer action is **toil by definition**: it is manual (someone is woken up), repetitive, automatable (a machine could handle it), and O(n) with service growth.\n\n**What it indicates**:\n- The symptom is transient — a brief spike that self-corrects.\n- The alert threshold is set at the wrong level for the actual SLO.\n- The alert is measuring the wrong thing (implementation noise rather than user impact).\n\n**Response**:\n1. Check whether there is actual user impact during these alerts. If no: the alert is purely noise — raise the threshold or change the metric.\n2. If there is intermittent user impact: the service has a real reliability problem that auto-recovers. This is not a reason to keep paging — it is a reason to fix the underlying instability.\n3. Specific actions: (a) raise threshold to require sustained failure (e.g., 5 minutes > X% rather than 1 minute), (b) add a minimum duration to the alert, (c) fix the underlying cause so the alert stops firing.\n\n**The 40 pages per week case**: if 20 of 40 pages are for one auto-resolving alert, that alert should be deleted or fixed this week. It is degrading the signal value of all other pages.\n\n### 2. Woken up 3 times for the same alert\n\nWhen an engineer is woken up multiple times for the same alert in one night, the four possible root causes are:\n\n**1. The fix didn't hold**: the mitigation resolved the alert but the root cause persists, allowing the condition to recur. Action: confirm root cause is actually resolved, not just symptoms masked.\n\n**2. The alert is too sensitive**: the threshold is so tight that normal operational variance triggers it repeatedly. Action: review alert history for the past week. If the alert fired N times but only required action M < N/3 times, the threshold is wrong.\n\n**3. The underlying system is unstable**: there is a real recurring failure that requires a structural fix, not a per-incident mitigation. Action: the next morning, file an engineering ticket with the incident log. This is not an on-call problem; it is an engineering reliability problem.\n\n**4. The mitigation requires active monitoring**: the \"fix\" was actually \"watch it\" rather than a true resolution. The on-call engineer is woken up each time the watched condition re-triggers. Action: automate the watch or set a specific re-page threshold.\n\n### 3. Minimum requirements before on-call addition\n\nA new service should not be added to an on-call rotation without:\n\n**Required (blockers)**:\n- [ ] SLIs defined and measured: at least one metric that reflects user experience.\n- [ ] Alert for each SLI: with tested routing to on-call.\n- [ ] At least one runbook per alert: with symptom, confirmation query, mitigation steps, escalation path.\n- [ ] Rollback mechanism tested: the previous version of the service can be deployed in < 10 minutes.\n- [ ] Escalation path documented: who to page if the primary on-call cannot resolve the incident.\n\n**Strongly recommended**:\n- [ ] Shadow on-call completed by at least 2 engineers: they have seen the alert, opened the runbook, and understood the system under operational conditions before going solo.\n- [ ] Load test at 150% peak: behavior under overload is documented and alerts have been validated.\n- [ ] Dependency map: all dependencies and their SLOs are documented.\n\n**Common failure mode**: a new service is added to on-call because \"it's in production now.\" The first time it pages, the on-call engineer has no runbook, no context, and no escalation path. The incident takes 3× longer to resolve. This is a predictable failure.\n\n### 4. Engineer makes a mistake at 3am\n\nAn on-call engineer makes a mistake under pressure at 3am that causes additional impact. The correct organizational response:\n\n**During the incident**: do not stop to debrief. Add the mistake to the incident timeline, assign someone to mitigate the additional impact, and continue.\n\n**Immediately after**: the engineer should not be blamed, disciplined, or removed from on-call. Reasonable people make mistakes under pressure in the middle of the night without adequate tooling or context.\n\n**In the postmortem**: attribute the event to the system, not the engineer. The correct framing: \"What conditions made this mistake easy to make?\" Typical answers:\n- Runbook step was ambiguous.\n- Confirmation step was absent from the tooling.\n- Engineer had been awake for 18 hours.\n- The system required a sequence of commands with no dry-run mode.\n\n**Action items**: these should be system changes, not behavior changes for the individual. If the system makes it easy to make the mistake, someone else will make the same mistake in a different incident.\n\n**The organizational test**: would a postmortem that says \"the engineer should have been more careful\" prevent the next incident? If not, it is the wrong attribution.\n\n### 5. Alert routing architecture\n\nEvery alert must have:\n- **Owner**: a specific team or rotation, not a group mailbox.\n- **Severity**: determines paging behavior (immediate page vs ticket vs dashboard).\n- **Runbook link**: URL to the exact runbook section for this alert.\n- **Action**: what is the expected human decision? If the answer is \"monitor,\" the alert should not page.\n\n**Routing hierarchy**:\n```\nAlert fires\n  ├── Severity: critical → immediate page (day or night)\n  ├── Severity: warning → page during business hours only\n  ├── Severity: info → ticket created, no page\n  └── No severity defined → treat as critical (assume worst case)\n```\n\n**Multi-team alerts**: when an alert requires coordination between teams (e.g., network + application), one team owns the alert and the runbook specifies when to engage the other team.\n\n### 6. Runbook quality standards\n\nA runbook that does not reduce time-to-mitigation is not a runbook — it is a liability. It creates false confidence while failing at the actual job.\n\n**Required runbook sections**:\n```\n## Alert: [Name]\n\n### Symptom\nWhat the user experiences when this alert fires.\n\"Users of the inference API are receiving HTTP 503 errors.\"\n\n### Confirming the issue\nExact query or dashboard to run to confirm this is a real issue.\n\"Open Grafana → inference-api dashboard → check 'Error Rate by Pod' panel.\"\n\n### Diagnosis decision tree\nA series of yes/no questions that lead to a known mitigation:\n1. Are all pods Running? If no: go to [section 3].\n2. Is the database responding? Check: `psql -h prod-db -c 'SELECT 1'`. If no: page #db-team.\n3. Is the upstream cache available? ...\n\n### Mitigation steps\nExact commands, in order, to resolve the most common root causes.\n\"kubectl rollout restart deployment/inference-api\"\n\n### Escalation\nWhen and who to page if the above steps don't resolve the issue.\n\"If error rate is not < 1% within 10 minutes, page #ml-platform with incident link.\"\n```\n\n**Runbook quality test**: give the runbook to an engineer who has never operated this service and ask them to walk through it. Any step that requires external knowledge to interpret is a gap.\n\n### 7. AI infrastructure on-call specifics\n\nTraining workloads have on-call requirements that differ from stateless services:\n\n**Training job failure categories**:\n| Failure type | Detection | Action |\n|---|---|---|\n| Straggler rank (one slow GPU) | Job monitor shows rank N trailing by > 5% | `kubectl logs` on rank N pod; check `nvidia-smi`; may require pod restart |\n| NCCL collective hang | All ranks blocked; no progress for > 10 min | `NCCL_DEBUG=INFO` restart; check `ibstat` for NIC errors |\n| Node hardware failure | XID 79 in dmesg; pod restart fails | Drain node: `kubectl drain --ignore-daemonsets node/N`; page hardware team |\n| Storage failure | Checkpoint write fails; job halts | Check NFS/Lustre mount: `df -h`; `dmesg | grep -i nfs`; page storage on-call |\n| OOM (gradient accumulation too large) | CUDA OOM in pod logs | Reduce batch size via job config; restart from last checkpoint |\n\n**XID error signal/noise tuning**: not all XID errors require waking someone up. XID 13 (double-bit ECC error) = page immediately. XID 63 (row remapping) = alert but wait for job to complete. XID 79 (GPU hang) = page immediately. Build a runbook that maps XID codes to severity.\n\n**GPU health alert structure**: single-metric alerts on XID errors are high-noise. Better: alert when `(XID_79_count + XID_13_count) > 0 OR (training_job_health == 0)`. This reduces noise from cosmetic XIDs.\n\n## Operational Relevance\n\n- **Rotate on-call frequently enough to distribute knowledge.** Weekly rotations ensure at least 1/N of the team sees every alert category. Monthly rotations concentrate knowledge and create single points of failure.\n- **Invest in shadow on-call programs.** Engineers who go on-call solo without prior shadowing resolve incidents more slowly, make more mistakes, and have worse on-call experiences. This is not their fault — it is the program's.\n- **Treat persistent on-call violations as engineering debt.** An on-call rotation that consistently exceeds health targets is not a people problem — it is a reliability and tooling investment deficit. Track it as a metric and escalate to engineering planning.\n\n## Debugging / Failure Scenarios\n\n### Scenario: On-call rotation has 8 engineers but only 2 take it seriously\n\nSymptom: alerts go unacknowledged or are closed without investigation when engineers 3–8 are on call, but the same alerts produce quick, correct responses from engineers 1–2.\n\nRoot cause: knowledge is concentrated. The 2 effective engineers know the systems; the other 6 do not.\n\nFix: mandatory shadow on-call for all engineers before solo shifts. Joint incident reviews where effective on-call engineers walk through recent incidents. Runbook rewrites based on the questions that were unanswerable without deep system knowledge.\n\n## Observability\n\n- **Pages per engineer per week**: heatmap showing which engineers receive the most pages. Uneven distribution indicates rotation or escalation policy problems.\n- **MTTA by engineer**: mean time to acknowledge. High MTTA for specific engineers may indicate page routing issues or schedule problems.\n- **Alert disposition rate**: fraction of pages in each category (RA/AR/NP/ES) by week. Track AR and NP rates per alert.\n- **Runbook usage rate**: which runbooks are accessed during incidents (if runbooks are in a system that tracks views). Low-usage runbooks may be missing from alert links or unhelpful.\n\n## References\n- Beyer et al. \"Site Reliability Engineering\". Chapters 11, 29 (being on-call).\n- PagerDuty \"Incident Response Operational Guide\" (response.pagerduty.com).\n- Majors, Fong-Jones, Miranda. \"Observability Engineering\". O'Reilly 2022. Chapters on alert design.\n- Limoncelli, Chalup, Hogan. \"The Practice of Cloud System Administration\". Chapter on on-call.\n\n## Labs\n- [sli-slo-budget-lab.md](labs/sli-slo-budget-lab.md)\n- [fast-burn-rollout-drill.md](labs/fast-burn-rollout-drill.md)\n- [postmortem-writing-lab.md](labs/postmortem-writing-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "alert-triage-categories",
+      "title": "Alert triage categories",
+      "level": 3
+    },
+    {
+      "id": "rotation-health-targets",
+      "title": "Rotation health targets",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-the-auto-resolving-alert-the-40-page-scenario",
+      "title": "1. The auto-resolving alert (the 40-page scenario)",
+      "level": 3
+    },
+    {
+      "id": "2-woken-up-3-times-for-the-same-alert",
+      "title": "2. Woken up 3 times for the same alert",
+      "level": 3
+    },
+    {
+      "id": "3-minimum-requirements-before-on-call-addition",
+      "title": "3. Minimum requirements before on-call addition",
+      "level": 3
+    },
+    {
+      "id": "4-engineer-makes-a-mistake-at-3am",
+      "title": "4. Engineer makes a mistake at 3am",
+      "level": 3
+    },
+    {
+      "id": "5-alert-routing-architecture",
+      "title": "5. Alert routing architecture",
+      "level": 3
+    },
+    {
+      "id": "6-runbook-quality-standards",
+      "title": "6. Runbook quality standards",
+      "level": 3
+    },
+    {
+      "id": "alert-name",
+      "title": "Alert: [Name]",
+      "level": 2
+    },
+    {
+      "id": "symptom",
+      "title": "Symptom",
+      "level": 3
+    },
+    {
+      "id": "confirming-the-issue",
+      "title": "Confirming the issue",
+      "level": 3
+    },
+    {
+      "id": "diagnosis-decision-tree",
+      "title": "Diagnosis decision tree",
+      "level": 3
+    },
+    {
+      "id": "mitigation-steps",
+      "title": "Mitigation steps",
+      "level": 3
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 3
+    },
+    {
+      "id": "7-ai-infrastructure-on-call-specifics",
+      "title": "7. AI infrastructure on-call specifics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-on-call-rotation-has-8-engineers-but-only-2-take-it-seriously",
+      "title": "Scenario: On-call rotation has 8 engineers but only 2 take it seriously",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-timeouts-retries-idempotency",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/timeouts-retries-idempotency",
+  "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+  "title": "Timeouts, Retries, and Idempotency",
+  "estimatedDuration": "8m",
+  "script": "Timeouts, retries, and idempotency are one control system. A timeout defines when work stops being useful. A retry spends more of the same budget. Idempotency determines whether repeating the action is safe. If any one of those is vague, the system eventually duplicates work, amplifies overload, or stretches failure into long useless waiting.\n\nHealthy systems start from an end-to-end deadline owned by the caller. Each downstream hop gets a smaller share of that budget. Retries only happen when time remains, when the error is truly transient, and when the operation is safe to repeat. Side-effecting writes need stable identity through idempotency keys, versions, or fencing tokens so replay converges instead of duplicating action.\n\nMost retry disasters come from hidden retries at multiple layers. Client libraries retry, service meshes retry, application code retries, and every layer thinks it is being helpful. The result is retry amplification against a dependency that was already overloaded. Strong design keeps one coherent budget and one clear policy.",
+  "sections": [
+    {
+      "title": "One Budget One Control Loop",
+      "text": "Timeouts and retries should consume a shared end-to-end budget rather than letting each hop invent its own independent failure clock.",
+      "startPercent": 0
+    },
+    {
+      "title": "Replay Must Be Safe",
+      "text": "Retries on side-effecting operations need stable request identity so success and replay collapse to one outcome.",
+      "startPercent": 37
+    },
+    {
+      "title": "Avoid Retry Amplification",
+      "text": "Hidden retries across clients, meshes, and services turn ordinary slowdown into fleet-wide overload unless policy is centralized and bounded.",
+      "startPercent": 73
+    }
+  ]
+}

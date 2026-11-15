@@ -1,0 +1,62 @@
+{
+  "id": "software-engineering/labs/cli-regression-drill",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/cli-regression-drill",
+  "pagePath": "software-engineering/labs/cli-regression-drill.md",
+  "title": "Incident Drill: Python CLI Regression",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/testing-and-tooling.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Python CLI Regression\n\n**Type**: Incident Drill\n**Section**: software-engineering/testing-and-tooling.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA Python CLI used in production automation worked for months, then starts failing only in cron and CI while continuing to work interactively for engineers. You need to determine whether the regression is in input handling, environment assumptions, or subprocess behavior.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/cli-regression\ncd ~/labs/software-engineering/cli-regression\ncat > evidence.txt <<'EOF'\ninteractive run from terminal succeeds\ncron run fails with FileNotFoundError for helper binary\nrecent change replaced absolute path with plain command name\nPATH in cron: /usr/bin:/bin\nPATH in engineer shell: /usr/local/bin:/usr/bin:/bin\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the regression\nState whether this is most likely:\n- data corruption\n- environment/path assumption\n- Python syntax incompatibility\n\n### Exercise 2: Explain why interactive success is misleading\nRelate shell environment differences to subprocess execution.\n\n### Exercise 3: Choose the first fix\nPick one:\n- depend on whatever PATH cron provides\n- use an absolute path or make PATH explicit in the job environment\n- increase retries\n- suppress the exception\n\n## Validation\nYou should conclude the tool relies on shell-specific PATH behavior and should make runtime environment assumptions explicit.\n\n## Discussion\nThis is a common automation failure mode: code is correct, but its execution contract is implicit and only exists in one engineer’s shell.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-regression",
+      "title": "Exercise 1: Classify the regression",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-why-interactive-success-is-misleading",
+      "title": "Exercise 2: Explain why interactive success is misleading",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-fix",
+      "title": "Exercise 3: Choose the first fix",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

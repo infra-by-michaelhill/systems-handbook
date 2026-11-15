@@ -1,0 +1,187 @@
+{
+  "id": "compute-platforms/slurm",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm",
+  "pagePath": "compute-platforms/slurm.md",
+  "title": "Slurm",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "A 256-GPU job is pending for hours while `sinfo` reports many free GPUs. How do you determine whether the blocker is fragmentation, priority, reservation, or partition policy?",
+    "Why can `slurmdbd` fail without immediately stopping running jobs, while `slurmctld` failure blocks new scheduling decisions?",
+    "What does `PENDING (Priority)` vs `PENDING (Resources)` imply about the next debugging step?",
+    "How does inaccurate walltime (`--time`) estimation reduce backfill effectiveness at cluster scale?",
+    "When should preemption use checkpoint-restart vs kill-requeue?",
+    "How do you confirm fairshare is the dominant term in a job's priority score?",
+    "Why can orphaned `slurmstepd` processes after daemon disruption lead to stuck allocations?",
+    "What happens to running MPI/NCCL jobs if one node fails mid-run?",
+    "Which Slurm components must be highly available for scheduler continuity?",
+    "How do prolog/epilog and health check scripts become hidden causes of startup failures?"
+  ],
+  "rawMarkdown": "# Slurm\n\n## Key Questions\n1. A 256-GPU job is pending for hours while `sinfo` reports many free GPUs. How do you determine whether the blocker is fragmentation, priority, reservation, or partition policy?\n2. Why can `slurmdbd` fail without immediately stopping running jobs, while `slurmctld` failure blocks new scheduling decisions?\n3. What does `PENDING (Priority)` vs `PENDING (Resources)` imply about the next debugging step?\n4. How does inaccurate walltime (`--time`) estimation reduce backfill effectiveness at cluster scale?\n5. When should preemption use checkpoint-restart vs kill-requeue?\n6. How do you confirm fairshare is the dominant term in a job's priority score?\n7. Why can orphaned `slurmstepd` processes after daemon disruption lead to stuck allocations?\n8. What happens to running MPI/NCCL jobs if one node fails mid-run?\n9. Which Slurm components must be highly available for scheduler continuity?\n10. How do prolog/epilog and health check scripts become hidden causes of startup failures?\n\n## Mental Model\nSlurm is a control-plane coordinator over a distributed execution substrate.\n\n- `slurmctld` owns desired state and placement decisions.\n- `slurmd` and `slurmstepd` implement execution on nodes.\n- `slurmdbd` persists accounting and fairshare history.\n\nThe scheduler loop is:\n\n1. Admit request under policy.\n2. Rank by priority.\n3. Try fit across partitions/topology constraints.\n4. Reserve and launch.\n5. Reconcile runtime state, failures, and completion.\n\nOperationally, most incidents are not \"Slurm is broken\" but mismatches between job shape, policy, and live node health.\n\n## Control Flow / Architecture\n### Core components\n- `slurmctld` (controller):\n  - Maintains cluster/job/node state.\n  - Runs scheduling and backfill logic.\n  - Handles submission and placement RPCs.\n  - HA mode uses primary/backup controller with shared state mechanism.\n- `slurmd` (node agent):\n  - Runs on each compute node.\n  - Starts/stops job steps and reports node/job state.\n  - Enforces local execution policy and cgroup integration.\n- `slurmstepd` (per-step executor):\n  - Created for each job step (`srun`).\n  - Manages process tree, I/O forwarding, signal handling, cleanup.\n- `slurmdbd` (accounting):\n  - Writes historical usage, associations, and fairshare inputs to DB.\n  - Usually not in immediate scheduling critical path.\n  - Outage impacts accounting/fairshare freshness and reporting.\n\n### Authentication and communication\n- Control traffic primarily TCP between controller and node daemons.\n- Authentication commonly via Munge credentials tied to UID/GID and shared trust domain.\n\n### Submission and execution path\n1. `sbatch` submits script and metadata.\n2. `slurmctld` assigns job ID and transitions to `PENDING` with reason code.\n3. Scheduler loop picks runnable jobs by priority + fit.\n4. Allocation granted on selected nodes.\n5. Prolog hooks run.\n6. `slurmd` starts job script and `srun` steps; step-level `slurmstepd` manages tasks.\n7. Completion path runs epilog hooks, resource release, and accounting updates.\n\n## Internal Mechanics\n### Job lifecycle and states\nCanonical states include:\n\n- `PENDING`\n- `RUNNING`\n- `COMPLETING`\n- Terminal states: `COMPLETED`, `FAILED`, `CANCELLED`, `TIMEOUT`, `NODE_FAIL`, `OUT_OF_MEMORY`\n\nPending reasons often identify subsystem class:\n\n- `Resources`: no valid fit for requested shape now.\n- `Priority`: other jobs are ahead.\n- `Dependency`: blocked by upstream completion.\n- `QOSMaxJobsPerUser` or account/QOS caps.\n- `ReqNodeNotAvail`: required nodes are down, drained, reserved, or filtered.\n\n### Scheduling mechanics\n#### Multifactor priority\nTypical ranking combines weighted terms like age, fairshare, QOS, partition, and job size. Practical outcome depends on weights and normalization, not just raw values.\n\n#### Fairshare\n- Tracks historical consumption relative to entitlement.\n- Usage decays over configured horizon.\n- Prevents a single user/account from monopolizing capacity long-term.\n\n#### Backfill\n- Reserves resources for high-priority jobs.\n- Allows lower-priority jobs that can finish before reservation window.\n- Sensitive to requested walltime accuracy.\n\n#### Gang behavior for tightly coupled jobs\n- MPI/NCCL jobs generally require simultaneous start across allocation.\n- Partial start is not useful; scheduler must secure full set first.\n\n#### Preemption\n- Modes:\n  - Checkpoint + restart.\n  - Kill + requeue.\n  - Suspend/resume (less common for GPU training due memory/state constraints).\n- Tradeoff: urgency vs wasted compute.\n\n### Partitions, QOS, and reservations\n- Partition: node set + policy boundary.\n- QOS: layered constraints/priority controls.\n- Reservation: time-bounded dedicated resource carve-out.\n\nCommon hidden blockers:\n\n- Partition `MaxNodes` and `MaxTime` limits.\n- QOS caps per user/account.\n- Nodes idle but reserved for future windows.\n\n### MPI and NCCL execution details\n- `srun` can serve as MPI launcher with PMI/PMIx integration.\n- For GPU distributed training, environment selection influences communication path:\n  - `NCCL_IB_HCA`\n  - `NCCL_SOCKET_IFNAME`\n  - `NCCL_DEBUG`\n- Node loss during tightly coupled run usually terminates the step/job.\n\n### Prolog/Epilog and health hooks\n- `PrologSlurmctld`, node `Prolog`, `EpilogSlurmctld`, node `Epilog` are high-leverage extension points.\n- Frequent functions:\n  - GPU reset or validation.\n  - Scratch setup/cleanup.\n  - Quota and policy checks.\n- `HealthCheckProgram` can automatically drain unhealthy nodes.\n- Misbehaving hooks are a common source of start delays and false job failures.\n\n## Operational Relevance\n- Scheduler policy is user experience:\n  - Queue wait predictability.\n  - Fair access across teams.\n  - Priority handling for urgent workloads.\n- Walltime discipline matters:\n  - Overestimation hurts backfill and cluster throughput.\n  - Underestimation increases `TIMEOUT` failures.\n- Strong Slurm operations reduce hidden waste:\n  - Fewer jobs blocked by policy misconfiguration.\n  - Faster node quarantine/recovery.\n  - Better delivered GPU-hours per day.\n\nUseful command set for on-call triage:\n\n```bash\nsqueue -j <jobid> -o \"%.18i %.9P %.8j %.8u %.2t %.10M %.6D %R\"\nsqueue -j <jobid> --start\nsprio -j <jobid>\nsshare -u <user>\nsinfo -N -l\nscontrol show job <jobid>\nscontrol show node <node>\nsacct -j <jobid> --format=JobID,State,Elapsed,ExitCode,MaxRSS\n```\n\n## Debugging / Failure Scenarios\n### Scenario: \"PENDING (Resources)\" with apparent free GPUs\n1. Inspect requested shape: node count, `gpus-per-node`, memory, constraints.\n2. Compare against node-level availability, not aggregate free count.\n3. Check reservations and drained/down nodes reducing effective pool.\n4. Validate topology/feature constraints (rack, GPU type, interconnect).\n\n### Scenario: \"PENDING (Priority)\"\n1. Use `sprio` to identify dominant terms.\n2. Check fairshare debt (`sshare`) and QOS/partition weight effects.\n3. Verify starvation protections (age factor, decay settings).\n\n### Scenario: jobs not starting though allocation exists\nPotential causes:\n\n- Prolog timeout/failure.\n- Munge/auth mismatch.\n- Node daemon issues (`slurmd` unhealthy).\n- Stale/orphaned `slurmstepd` or cgroup cleanup failure.\n\nActions:\n\n- Inspect node logs for prolog and launch phases.\n- Validate daemon state and restart if needed.\n- Clean orphaned steps/cgroups carefully.\n\n### Scenario: `NODE_FAIL` terminations\n- Confirm failing node health and hardware logs.\n- Drain node to prevent repeat incidents.\n- For long-running jobs, verify checkpoint restore path and recovery SLO.\n\n### Scenario: controller outage\n- Expected behavior:\n  - Running jobs continue in many environments.\n  - Submissions/new starts stall.\n- Actions:\n  - Trigger HA failover.\n  - Protect state store.\n  - Reconcile queued submissions and accounting after recovery.\n\n## Observability\nTrack Slurm as both control system and workload delivery engine.\n\n### Control-plane SLI/SLO candidates\n- Scheduler loop latency and cycle duration.\n- Submission success rate.\n- Controller failover time.\n- Node heartbeat freshness.\n\n### Queue and policy visibility\n- Pending jobs by reason code.\n- Wait-time distribution by partition and job size.\n- Priority term contribution trends (age/fairshare/QOS).\n\n### Execution reliability\n- Terminal state distribution (`FAILED`, `TIMEOUT`, `NODE_FAIL`, `OOM`).\n- Node drain/down rates and recurrence by node.\n- Prolog/epilog failure counts and duration percentiles.\n\n### Resource efficiency\n- Allocated vs idle CPUs/GPUs by partition.\n- Backfill effectiveness: jobs started via backfill, preserved reservation accuracy.\n- Delivered GPU-hours vs requested GPU-hours.\n\n## References\n- Slurm Workload Manager Documentation: https://slurm.schedmd.com/\n- Slurm Architecture Overview (SchedMD): https://slurm.schedmd.com/overview.html\n- Slurm Priority / Multifactor Scheduling: https://slurm.schedmd.com/priority_multifactor.html\n- Slurm Fair Tree and Fairshare docs: https://slurm.schedmd.com/fair_tree.html\n- Slurm Backfill Scheduling: https://slurm.schedmd.com/sched_config.html\n- Slurm Accounting and `slurmdbd`: https://slurm.schedmd.com/accounting.html\n- PMIx Standard and Documentation: https://pmix.org/\n- [slurm-control-plane-and-ha.md](slurm-control-plane-and-ha.md)\n- [slurm-accounting-fairshare-and-governance.md](slurm-accounting-fairshare-and-governance.md)\n- [slurm-job-launch-and-runtime.md](slurm-job-launch-and-runtime.md)\n- [slurm-command-model-and-daily-usage.md](slurm-command-model-and-daily-usage.md)\n- [slurm-partitions-qos-and-preemption.md](slurm-partitions-qos-and-preemption.md)\n\n## Labs\n- [slurm-pending-job-lab.md](./labs/slurm-pending-job-lab.md)\n- [slurm-controller-failover-drill.md](./labs/slurm-controller-failover-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "core-components",
+      "title": "Core components",
+      "level": 3
+    },
+    {
+      "id": "authentication-and-communication",
+      "title": "Authentication and communication",
+      "level": 3
+    },
+    {
+      "id": "submission-and-execution-path",
+      "title": "Submission and execution path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "job-lifecycle-and-states",
+      "title": "Job lifecycle and states",
+      "level": 3
+    },
+    {
+      "id": "scheduling-mechanics",
+      "title": "Scheduling mechanics",
+      "level": 3
+    },
+    {
+      "id": "multifactor-priority",
+      "title": "Multifactor priority",
+      "level": 4
+    },
+    {
+      "id": "fairshare",
+      "title": "Fairshare",
+      "level": 4
+    },
+    {
+      "id": "backfill",
+      "title": "Backfill",
+      "level": 4
+    },
+    {
+      "id": "gang-behavior-for-tightly-coupled-jobs",
+      "title": "Gang behavior for tightly coupled jobs",
+      "level": 4
+    },
+    {
+      "id": "preemption",
+      "title": "Preemption",
+      "level": 4
+    },
+    {
+      "id": "partitions-qos-and-reservations",
+      "title": "Partitions, QOS, and reservations",
+      "level": 3
+    },
+    {
+      "id": "mpi-and-nccl-execution-details",
+      "title": "MPI and NCCL execution details",
+      "level": 3
+    },
+    {
+      "id": "prologepilog-and-health-hooks",
+      "title": "Prolog/Epilog and health hooks",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pending-resources-with-apparent-free-gpus",
+      "title": "Scenario: \"PENDING (Resources)\" with apparent free GPUs",
+      "level": 3
+    },
+    {
+      "id": "scenario-pending-priority",
+      "title": "Scenario: \"PENDING (Priority)\"",
+      "level": 3
+    },
+    {
+      "id": "scenario-jobs-not-starting-though-allocation-exists",
+      "title": "Scenario: jobs not starting though allocation exists",
+      "level": 3
+    },
+    {
+      "id": "scenario-node_fail-terminations",
+      "title": "Scenario: `NODE_FAIL` terminations",
+      "level": 3
+    },
+    {
+      "id": "scenario-controller-outage",
+      "title": "Scenario: controller outage",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "control-plane-slislo-candidates",
+      "title": "Control-plane SLI/SLO candidates",
+      "level": 3
+    },
+    {
+      "id": "queue-and-policy-visibility",
+      "title": "Queue and policy visibility",
+      "level": 3
+    },
+    {
+      "id": "execution-reliability",
+      "title": "Execution reliability",
+      "level": 3
+    },
+    {
+      "id": "resource-efficiency",
+      "title": "Resource efficiency",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

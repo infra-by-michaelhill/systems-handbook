@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-memory-patterns",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/memory-patterns",
+  "pagePath": "systems-programming/memory-patterns.md",
+  "title": "Memory Patterns",
+  "estimatedDuration": "8m",
+  "script": "Memory behavior in production is shaped by allocation policy, lifetime distribution, and ownership semantics. General-purpose allocators are built for average workloads, not for your specific object graph. That is why real incidents often mix correctness bugs such as use-after-free with performance pathologies such as fragmentation, allocator contention, or garbage-collector pressure.\n\nThe first useful distinction is between leaks, fragmentation, and accounting confusion. RSS much larger than live data does not automatically mean a leak. It may mean thread-local arenas retained free space, pages belong to cache rather than heap, or object lifetimes no longer match allocator shape. Ownership models change which bugs are common, but they do not eliminate cost. RAII, borrow checking, and GC all move complexity into different places.\n\nThe practical move is to reason about lifetime before tuning allocator settings. If the object graph is wrong, a better allocator only masks it. If the lifetime shape is sound, then allocator choice, pools, arenas, or GC tuning may buy substantial wins.",
+  "sections": [
+    {
+      "title": "Allocation Shape Drives Behavior",
+      "text": "Memory correctness and memory performance both depend heavily on how object lifetimes line up with the allocator or runtime model.",
+      "startPercent": 0
+    },
+    {
+      "title": "Leak Versus Fragmentation Versus Accounting",
+      "text": "High RSS alone is ambiguous, so useful diagnosis separates real retention from allocator free-space shape and page ownership confusion.",
+      "startPercent": 37
+    },
+    {
+      "title": "Fix Lifetime Before Tuning",
+      "text": "Allocator swaps and pool tricks help most after the object-lifetime model is already sane and intentionally designed.",
+      "startPercent": 73
+    }
+  ]
+}

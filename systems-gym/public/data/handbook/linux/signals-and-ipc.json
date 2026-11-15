@@ -1,0 +1,168 @@
+{
+  "id": "linux/signals-and-ipc",
+  "topic": "linux",
+  "pageId": "linux/signals-and-ipc",
+  "pagePath": "linux/signals-and-ipc.md",
+  "title": "Signals and IPC",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why can a process ignore `SIGTERM` but never ignore `SIGKILL` or `SIGSTOP`?",
+    "What is the exact difference between process-directed and thread-directed signal delivery in a multithreaded service?",
+    "Why is `sigaction` mandatory for reliable production signal handling, and why is `printf` inside a handler unsafe?",
+    "When should you use `signalfd` or the self-pipe pattern instead of traditional async handlers?",
+    "How do you design zero-copy IPC using shared memory without introducing correctness bugs from missing synchronization?",
+    "Why do futex-backed mutexes scale well uncontended but still fail under priority inversion without PI support?",
+    "When should you choose Unix domain sockets over pipes, POSIX message queues, or shared memory?",
+    "How do you debug `SIGPIPE`, stuck semaphores, or IPC deadlocks under live production load?",
+    "What IPC mechanism best matches low-latency quant control paths versus high-throughput AI/HPC data paths?",
+    "Which kernel/user-space counters prove whether your bottleneck is signaling, copying, lock contention, or scheduler delay?"
+  ],
+  "rawMarkdown": "# Signals and IPC\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Why can a process ignore `SIGTERM` but never ignore `SIGKILL` or `SIGSTOP`?\n2. What is the exact difference between process-directed and thread-directed signal delivery in a multithreaded service?\n3. Why is `sigaction` mandatory for reliable production signal handling, and why is `printf` inside a handler unsafe?\n4. When should you use `signalfd` or the self-pipe pattern instead of traditional async handlers?\n5. How do you design zero-copy IPC using shared memory without introducing correctness bugs from missing synchronization?\n6. Why do futex-backed mutexes scale well uncontended but still fail under priority inversion without PI support?\n7. When should you choose Unix domain sockets over pipes, POSIX message queues, or shared memory?\n8. How do you debug `SIGPIPE`, stuck semaphores, or IPC deadlocks under live production load?\n9. What IPC mechanism best matches low-latency quant control paths versus high-throughput AI/HPC data paths?\n10. Which kernel/user-space counters prove whether your bottleneck is signaling, copying, lock contention, or scheduler delay?\n\n## Mental Model\nSignals and IPC solve different problems:\n\n- Signals are asynchronous control notifications (stop, terminate, reload, fault).\n- IPC moves data and synchronization state between execution contexts.\n\nIn production systems, correctness depends on separating these responsibilities:\n\n- Use signals for lifecycle and exceptional control flow.\n- Use IPC primitives for data transfer and synchronization.\n- Keep signal handlers minimal and defer complex work to normal execution context.\n\n## Control Flow / Architecture\n1. Signal generation:\n   - Kernel or userspace event generates signal (`kill`, fault, terminal event, timer, child exit).\n2. Signal queuing/pending:\n   - Signal marked pending for thread or thread-group.\n3. Delivery point:\n   - Kernel checks pending signals on return-to-user path from syscall/interrupt.\n4. Handling:\n   - Default action, ignore, or user handler (via `sigaction`) executes.\n5. IPC path:\n   - Data/control exchanged through selected mechanism (pipe, Unix socket, shared memory, queue, semaphore).\n6. Synchronization:\n   - Futex/semaphore/condition protocols coordinate access, blocking, and wakeups.\n\n## Internal Mechanics\n### Part 1: Signals\n#### 1) Signal fundamentals\nSignal is an asynchronous notification to a process or specific thread.\n\nCommon standard signals (Linux x86-64 numbering; verify on target arch):\n\n- `SIGHUP(1)`, `SIGINT(2)`, `SIGQUIT(3)`, `SIGILL(4)`, `SIGTRAP(5)`, `SIGABRT(6)`, `SIGBUS(7)`, `SIGFPE(8)`, `SIGKILL(9)`\n- `SIGUSR1(10)`, `SIGSEGV(11)`, `SIGUSR2(12)`, `SIGPIPE(13)`, `SIGALRM(14)`, `SIGTERM(15)`\n- `SIGCHLD(17)`, `SIGCONT(18)`, `SIGSTOP(19)`, `SIGTSTP(20)`\n\nReal-time signals:\n\n- Range: `SIGRTMIN .. SIGRTMAX`.\n- Unlike many standard signals, real-time signals are queued and can carry payloads (`sigqueue`).\n\n#### 2) Delivery mechanics\nSignal state is tracked in kernel task/thread-group structures:\n\n- Standard signals are represented via pending bitmaps in signal-pending state associated with `task_struct` / shared thread-group signal state.\n- Real-time signals are queued (FIFO by signal number/priority rules) with optional payload metadata.\n\nDelivery rules:\n\n- Kernel checks pending unblocked signals before returning to userspace.\n- Blocked signals remain pending until unmasked.\n\nMasking APIs:\n\n- `sigprocmask(2)` for process context (single-threaded or calling-thread semantics in threaded programs).\n- `pthread_sigmask(3)` for thread-specific masks in multithreaded applications.\n\nUnblockable signals:\n\n- `SIGKILL` and `SIGSTOP` cannot be caught, blocked, or ignored.\n\nThread delivery:\n\n- Process-directed signal: can be delivered to any eligible thread in group.\n- Thread-directed signal: targeted thread receives it (`tgkill`).\n\n#### 3) Signal handlers\nAlways prefer `sigaction(2)` over legacy `signal(2)`.\n\nImportant flags:\n\n- `SA_RESTART`: auto-restart many interrupted blocking syscalls.\n- `SA_SIGINFO`: extended handler signature with `siginfo_t` (`si_code`, `si_pid`, `si_addr`, etc.).\n\nAsync-signal safety:\n\n- Handler must only call async-signal-safe functions.\n- `write` is safe; `printf`, `malloc`, and most library calls are unsafe.\n\nAlternatives to heavy handlers:\n\n- Self-pipe trick: handler writes byte to pipe, main event loop consumes and handles safely.\n- `signalfd(2)`: consume signals as FD events integrated with `poll`/`epoll`.\n\n#### 4) Common signal patterns\nGraceful shutdown:\n\n- `SIGTERM` handler sets atomic flag.\n- Main loop checks flag and performs orderly drain/cleanup.\n\nConfig reload:\n\n- `SIGHUP` triggers reload path, often via flag/eventfd/pipe notification.\n\nCrash diagnostics:\n\n- `SIGSEGV`/`SIGBUS` with `SA_SIGINFO` capture fault address (`si_addr`) and context.\n- Some stacks use `sa_sigaction` plus `backtrace()`/`backtrace_symbols_fd()` for crash breadcrumbs, but keep in mind async-signal-safety constraints; prefer minimal safe output or out-of-process crash reporting when possible.\n\n### Part 2: IPC mechanisms\n#### 5) Pipes\nAnonymous pipes:\n\n- `pipe(2)` and `pipe2(2)`.\n- Unidirectional byte stream.\n\nBuffering:\n\n- Typical default capacity is 16 pages (commonly 64 KiB with 4 KiB pages), kernel/version dependent.\n- Resize via `fcntl(F_SETPIPE_SZ)` when permitted.\n\nBlocking behavior:\n\n- `read` blocks when empty.\n- `write` blocks when full (unless nonblocking mode).\n\nBroken pipe behavior:\n\n- Writing to pipe/socket with closed reader may raise `SIGPIPE` and/or return `EPIPE`.\n- On Linux use `MSG_NOSIGNAL` (or ignore/handle `SIGPIPE`); `SO_NOSIGPIPE` is primarily BSD/macOS.\n\nNamed pipes:\n\n- FIFO created with `mkfifo`, persists as filesystem object.\n\n#### 6) Unix domain sockets\nTypes:\n\n- `SOCK_STREAM`: ordered byte stream.\n- `SOCK_DGRAM`: message boundaries preserved.\n- `SOCK_SEQPACKET`: ordered records with boundary preservation.\n\nAddressing:\n\n- Filesystem pathname sockets.\n- Abstract namespace (Linux-specific, leading NUL byte) with no filesystem inode.\n\nCapabilities:\n\n- Peer credential query (`SO_PEERCRED` on connected sockets).\n- FD passing via `SCM_RIGHTS` using `sendmsg`/`recvmsg` + control messages.\n\nPerformance profile:\n\n- Usually lower overhead than loopback TCP for local IPC because no full network path.\n- Still involves kernel mediation and copying unless combined with shared-memory patterns.\n\n#### 7) Shared memory\nPreferred modern approach:\n\n- `mmap(MAP_SHARED)` with file-backed object or `memfd_create`.\n\nPOSIX shared memory:\n\n- `shm_open` / `shm_unlink` (typically under `/dev/shm`).\n\nSysV shared memory:\n\n- `shmget` / `shmat` is legacy; maintain only when required by existing stack.\n\nCritical rule:\n\n- Shared memory provides shared bytes, not synchronization.\n- Must pair with futex/semaphore/mutex protocol to avoid races/corruption.\n\n#### 8) Futex (Fast Userspace Mutex)\nCore design:\n\n- Uncontended path entirely in userspace using atomic operations.\n- Kernel involved only on contention (`futex` wait/wake).\n\nCommon operations:\n\n- `FUTEX_WAIT`\n- `FUTEX_WAKE`\n- `FUTEX_WAIT_BITSET`\n\npthread mapping:\n\n- `pthread_mutex` fast path is user-space CAS; contended path uses futex wait/wake.\n\nAdvanced modes:\n\n- Robust futex lists support recovery when owner dies.\n- PI futex variants provide priority inheritance to mitigate inversion.\n- `FUTEX_WAIT_REQUEUE_PI` is used in advanced lock/condvar requeue patterns.\n\n#### 9) POSIX semaphores\nAPIs:\n\n- Named: `sem_open`.\n- Unnamed: `sem_init` (often stored in shared memory).\n- Wait/post: `sem_wait` / `sem_post`.\n\nUse cases:\n\n- Producer-consumer counters.\n- Barrier-like synchronization and resource gating.\n\n#### 10) Message queues\nPOSIX message queues:\n\n- `mq_open`, `mq_send`, `mq_receive`.\n- Preserve message boundaries and priorities.\n- Blocking/nonblocking behavior configurable.\n\nSysV message queues:\n\n- `msgget`, `msgsnd`, `msgrcv`.\n- Legacy API surface, still present in older enterprise systems.\n\nCompared to pipes:\n\n- Preserve message boundaries and can prioritize messages.\n- Often better for command/control channels than raw byte streams.\n\n#### 11) IPC mechanism comparison\n| Mechanism | Boundaries | Bidirectional | Kernel copy | Sync needed | FD-based |\n|---|---|---|---|---|---|\n| Pipe | No (byte stream) | No (single pipe direction) | 1 copy path | No (for basic transfer) | Yes |\n| Unix socket | Optional (`DGRAM`/`SEQPACKET` preserve) | Yes | 1 copy path | No (for basic transfer) | Yes |\n| Shared memory | No | Yes | 0 data copies after mapping | Yes | Yes |\n| Message queue | Yes | No (per queue direction) | 1 copy path | No (queue semantics built-in) | Yes |\n| Futex | N/A | N/A | 0 in uncontended path | Is synchronization primitive | No |\n\n## Operational Relevance\n- Signal misuse causes brittle shutdown/reload behavior and unsafe crash handlers in production daemons.\n- Wrong IPC choice creates avoidable tail-latency and throughput loss in AI/HPC control paths.\n- Shared memory delivers best copy efficiency but fails catastrophically without synchronization discipline.\n- Futex and semaphore behavior strongly affects scheduler contention and p99 latency under load.\n- Container/runtime signal forwarding and PID 1 behavior are frequent root causes of stuck rollouts.\n\n## Debugging / Failure Scenarios\n### 1) Service ignores graceful shutdown\n```bash\nstrace -f -e trace=rt_sigaction,rt_sigprocmask,rt_sigtimedwait -p <pid>\ncat /proc/<pid>/status | rg 'SigBlk|SigIgn|SigCgt|State'\n```\nLikely causes:\n\n- Signal masked in workers and never handled in control thread.\n- Handler unsafe/hanging in non-async-signal-safe code.\n\n### 2) Unexpected process death with `SIGPIPE`\n```bash\nstrace -f -e trace=write,send,sendmsg -p <pid>\n```\nLikely causes:\n\n- Write to closed peer without `MSG_NOSIGNAL` or explicit `SIGPIPE` handling.\n\n### 3) IPC deadlock on shared memory path\n```bash\nperf sched record -- sleep 10\nperf sched latency\nstrace -f -e trace=futex -p <pid>\n```\nLikely causes:\n\n- Missing wakeup protocol, lost wake race, priority inversion, owner death without robust handling.\n\n### 4) Stuck pipeline using pipes/FIFOs\n```bash\nls -l /proc/<pid>/fd\ncat /proc/<pid>/fdinfo/<fd>\nstrace -f -e trace=read,write,poll,ppoll,epoll_wait -p <pid>\n```\nLikely causes:\n\n- Reader/writer imbalance and full/empty buffer blocking.\n- FIFO endpoint lifecycle mismatch.\n\n### 5) Unix socket credential/FD handoff failure\n```bash\nss -xlpn\nstrace -f -e trace=sendmsg,recvmsg,getsockopt -p <pid>\n```\nLikely causes:\n\n- Incorrect CMSG packing/parsing.\n- Peer credential expectation mismatch.\n\n## Observability\nCore command surfaces:\n\n```bash\n# Signal dispositions and masks\ncat /proc/<pid>/status | rg 'SigQ|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt'\n\n# Live syscall view for signal/IPC activity\ncat /proc/<pid>/syscall\nstrace -f -tt -e trace=signal,futex,pipe,read,write,sendmsg,recvmsg -p <pid>\n\n# IPC object visibility\nls -l /dev/shm\nipcs -a\nss -xlpn\n\n# Scheduler impact from IPC contention\nperf sched record -- sleep 10\nperf sched latency\n```\n\nHigh-signal metrics to track:\n\n- Signal delivery/handling failures during deploy/termination windows.\n- Futex wait time and contention rate.\n- IPC queue depth/backlog and blocked writer/reader counts.\n- `EPIPE`, `EINTR`, `EAGAIN` error rates on IPC syscalls.\n\n## References\n- man page: `signal(7)`: https://man7.org/linux/man-pages/man7/signal.7.html\n- man page: `sigaction(2)`: https://man7.org/linux/man-pages/man2/sigaction.2.html\n- man pages: `sigprocmask(2)`, `pthread_sigmask(3)`, `signalfd(2)`, `tgkill(2)`: https://man7.org/linux/man-pages/man2/sigprocmask.2.html, https://man7.org/linux/man-pages/man3/pthread_sigmask.3.html, https://man7.org/linux/man-pages/man2/signalfd.2.html, https://man7.org/linux/man-pages/man2/tgkill.2.html\n- man page: `pipe(7)` and `pipe(2)`: https://man7.org/linux/man-pages/man7/pipe.7.html and https://man7.org/linux/man-pages/man2/pipe.2.html\n- man page: `mkfifo(1)`: https://man7.org/linux/man-pages/man1/mkfifo.1.html\n- man page: `unix(7)`: https://man7.org/linux/man-pages/man7/unix.7.html\n- man pages: `sendmsg(2)`, `recvmsg(2)` (`SCM_RIGHTS`): https://man7.org/linux/man-pages/man2/sendmsg.2.html, https://man7.org/linux/man-pages/man2/recvmsg.2.html\n- man pages: `mmap(2)`, `memfd_create(2)`, `shm_open(3)`, `shmget(2)`, `shmat(2)`: https://man7.org/linux/man-pages/man2/mmap.2.html, https://man7.org/linux/man-pages/man2/memfd_create.2.html, https://man7.org/linux/man-pages/man3/shm_open.3.html, https://man7.org/linux/man-pages/man2/shmget.2.html, https://man7.org/linux/man-pages/man2/shmat.2.html\n- man page: `futex(2)`: https://man7.org/linux/man-pages/man2/futex.2.html\n- man pages: `sem_overview(7)`, `sem_open(3)`, `sem_init(3)`, `sem_wait(3)`, `sem_post(3)`: https://man7.org/linux/man-pages/man7/sem_overview.7.html, https://man7.org/linux/man-pages/man3/sem_open.3.html, https://man7.org/linux/man-pages/man3/sem_init.3.html, https://man7.org/linux/man-pages/man3/sem_wait.3.html, https://man7.org/linux/man-pages/man3/sem_post.3.html\n- man pages: `mq_overview(7)`, `mq_open(3)`, `msgget(2)`, `msgsnd(2)`, `msgrcv(2)`: https://man7.org/linux/man-pages/man7/mq_overview.7.html, https://man7.org/linux/man-pages/man3/mq_open.3.html, https://man7.org/linux/man-pages/man2/msgget.2.html, https://man7.org/linux/man-pages/man2/msgsnd.2.html, https://man7.org/linux/man-pages/man2/msgrcv.2.html\n- POSIX IPC overview (glibc): https://www.gnu.org/software/libc/manual/html_node/POSIX-MQ-Overview.html\n- Ulrich Drepper, *Futexes Are Tricky*: https://akkadia.org/drepper/futex.pdf\n- LWN: *A futex overview and update*: https://lwn.net/Articles/360699/\n- LWN: *Rethinking the futex API*: https://lwn.net/Articles/823513/\n- Brendan Gregg Linux performance resources: https://www.brendangregg.com/linuxperf.html\n- Brendan Gregg perf and off-CPU analysis pages: https://www.brendangregg.com/perf.html and https://www.brendangregg.com/offcpuanalysis.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Signals and IPC on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Signals and IPC is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Signals and IPC is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "part-1-signals",
+      "title": "Part 1: Signals",
+      "level": 3
+    },
+    {
+      "id": "1-signal-fundamentals",
+      "title": "1) Signal fundamentals",
+      "level": 4
+    },
+    {
+      "id": "2-delivery-mechanics",
+      "title": "2) Delivery mechanics",
+      "level": 4
+    },
+    {
+      "id": "3-signal-handlers",
+      "title": "3) Signal handlers",
+      "level": 4
+    },
+    {
+      "id": "4-common-signal-patterns",
+      "title": "4) Common signal patterns",
+      "level": 4
+    },
+    {
+      "id": "part-2-ipc-mechanisms",
+      "title": "Part 2: IPC mechanisms",
+      "level": 3
+    },
+    {
+      "id": "5-pipes",
+      "title": "5) Pipes",
+      "level": 4
+    },
+    {
+      "id": "6-unix-domain-sockets",
+      "title": "6) Unix domain sockets",
+      "level": 4
+    },
+    {
+      "id": "7-shared-memory",
+      "title": "7) Shared memory",
+      "level": 4
+    },
+    {
+      "id": "8-futex-fast-userspace-mutex",
+      "title": "8) Futex (Fast Userspace Mutex)",
+      "level": 4
+    },
+    {
+      "id": "9-posix-semaphores",
+      "title": "9) POSIX semaphores",
+      "level": 4
+    },
+    {
+      "id": "10-message-queues",
+      "title": "10) Message queues",
+      "level": 4
+    },
+    {
+      "id": "11-ipc-mechanism-comparison",
+      "title": "11) IPC mechanism comparison",
+      "level": 4
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-service-ignores-graceful-shutdown",
+      "title": "1) Service ignores graceful shutdown",
+      "level": 3
+    },
+    {
+      "id": "2-unexpected-process-death-with-sigpipe",
+      "title": "2) Unexpected process death with `SIGPIPE`",
+      "level": 3
+    },
+    {
+      "id": "3-ipc-deadlock-on-shared-memory-path",
+      "title": "3) IPC deadlock on shared memory path",
+      "level": 3
+    },
+    {
+      "id": "4-stuck-pipeline-using-pipesfifos",
+      "title": "4) Stuck pipeline using pipes/FIFOs",
+      "level": 3
+    },
+    {
+      "id": "5-unix-socket-credentialfd-handoff-failure",
+      "title": "5) Unix socket credential/FD handoff failure",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-gpu-node-bringup-and-health",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-node-bringup-and-health",
+  "pagePath": "compute-platforms/gpu-node-bringup-and-health.md",
+  "title": "GPU Node Bringup and Health",
+  "estimatedDuration": "12m",
+  "script": "A new cohort of GPU nodes arrives. They boot fine. nvidia-smi shows all 8 GPUs on each node. The scheduler adds them to the production partition. A week later, every 64-node training job that touches the new cohort runs 15 percent slower than it should. Nobody changed any code. The nodes never crash. And it takes three weeks of straggler debugging before someone discovers that the new nodes have a BIOS power profile that limits PCIe bandwidth under sustained load. That scenario is what happens when GPU node bring-up is treated as a boot problem instead of an admission-control problem.\n\nThe mental model is simple but important: the question is not whether the host booted. The question is whether the node can be trusted with expensive distributed work without turning into a straggler, a silent bandwidth sink, or a repeated source of aborts. nvidia-smi showing 8 GPUs is necessary but wildly insufficient. A node can look fine in nvidia-smi while having a degraded PCIe link width, a broken GPUDirect path, stale firmware, a missing telemetry exporter, or thermal issues that only manifest under load. Each of those failures is invisible to a simple presence check and expensive at cluster scale.\n\nThe bring-up pipeline should be a gate sequence, not a grab bag. Firmware and BIOS baseline first. Then OS image and drivers. Then GPU inventory and topology validation. Then fabric and storage path validation. Then telemetry and health agent confirmation. Then a short burn-in and bandwidth test. Then, and only then, admission to the scheduler. A useful post-image health run is typically 5 to 15 minutes, not hours. The goal is not exhaustive qualification at every boot. The goal is catching the most expensive classes of bad admission.\n\nLet me make the admission gates concrete, because the value is in the specifics. All expected GPUs must be present with the expected driver and runtime versions loaded. PCIe topology must match the node design — and that means validated, not assumed. NIC affinity and fabric devices must match the expected mapping. Clocks, thermals, and power draw must be sane under load, not just at idle. DCGM or equivalent telemetry must be functioning. And a short collective or bandwidth validation must pass. Run nvidia-smi topo -m, nvidia-smi nvlink -s, nvidia-smi -q -d ECC,PERFORMANCE,TEMPERATURE, dcgmi diag -r 3, and ibstat. Those five checks together tell you whether the node has the right physical shape, whether links are degraded, whether thermals are sane under load, and whether the fabric view matches the design.\n\nThe quarantine rules are where admission becomes real protection. Any uncorrectable ECC event should block admission until hardware triage completes — not because one event necessarily means the GPU is dead, but because uncorrectable errors are the leading indicators of failures that will abort large jobs at expensive points in their runtime. NVLink or PCIe throughput materially below baseline — commonly under about 80 percent of expected — should keep the node out of distributed jobs. And missing telemetry is an admission failure, not a nice-to-have warning. A node you cannot observe is a node you cannot safely return to service after a fault.\n\nHere is the insight that separates strong GPU platforms from weak ones: a node that never crashes but consistently underperforms is often more dangerous than a dead node. A dead node fails loudly. The scheduler drains it. The job restarts. But a marginal node leaks bad work into large jobs. It creates straggler behavior that slows every synchronous collective. It causes expensive training runs to complete, but 15 percent slower than they should have. And it looks like normal performance variance until someone finally benchmarks the individual node and discovers the degradation.\n\nReturn-to-service discipline completes the admission contract. After a node fault, the clear reason for drain must be known. The corrective action must be recorded. And validation should be stricter than normal boot checks, not weaker. If a node had an uncorrectable ECC error, fixing it and returning it to the fleet with only a presence check is recycling the risk. The return-to-service check should include the full benchmark suite plus any targeted validation for the specific failure class.\n\nThe staff-level lesson is that good node bring-up reduces recurring training failures more effectively than heroic mid-incident debugging. Health policy should protect delivered GPU-hours, not just keep nominal capacity high. Cohort-aware validation is especially important after firmware, driver, or image changes — if the new cohort from the opening had been benchmarked against a known-good baseline before admission, the PCIe power profile issue would have been caught in minutes instead of weeks. Elite GPU platform operations treat admission checks as production risk controls, not checklist theater.",
+  "sections": [
+    {
+      "title": "Admission, Not Just Boot",
+      "text": "The question is not whether nvidia-smi shows GPUs. It is whether the node can be trusted with expensive distributed work without becoming a straggler or abort source.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Gate Sequence",
+      "text": "Firmware, drivers, topology, fabric, telemetry, then burn-in — in order. A 5 to 15 minute health run catches the most expensive classes of bad admission.",
+      "startPercent": 14
+    },
+    {
+      "title": "Five Checks That Prove Readiness",
+      "text": "nvidia-smi topo, nvlink status, ECC and thermal queries, dcgmi diag, and ibstat together reveal shape, link health, thermal behavior, and fabric state.",
+      "startPercent": 30
+    },
+    {
+      "title": "Quarantine Rules That Protect Delivered Work",
+      "text": "Uncorrectable ECC blocks admission. Throughput under 80 percent of baseline excludes from distributed jobs. Missing telemetry is an admission failure, not a warning.",
+      "startPercent": 46
+    },
+    {
+      "title": "Marginal Nodes Are More Dangerous Than Dead Ones",
+      "text": "A node that never crashes but consistently underperforms leaks straggler behavior into every synchronous job. It costs more than a clean failure that gets drained.",
+      "startPercent": 62
+    },
+    {
+      "title": "Return-To-Service Must Be Stricter Than Boot",
+      "text": "After a fault, validation should be harder, not easier. Full benchmark plus targeted checks for the failure class prevent recycling the same risk back into production.",
+      "startPercent": 80
+    }
+  ]
+}

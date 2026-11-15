@@ -1,0 +1,62 @@
+{
+  "id": "distributed-systems/labs/replica-staleness-drill",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/labs/replica-staleness-drill",
+  "pagePath": "distributed-systems/labs/replica-staleness-drill.md",
+  "title": "Incident Drill: Replica Staleness Under Partial Failure",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "distributed-systems/replication.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Replica Staleness Under Partial Failure\n\n**Type**: Incident Drill\n**Section**: distributed-systems/replication.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nUsers report reading old state after a primary failover. Writes appear durable, and the service is up. You need to determine whether the system is serving a stale replica, replaying from an old leader, or violating fencing.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/distributed-systems/replica-staleness\ncd ~/labs/distributed-systems/replica-staleness\ncat > evidence.txt <<'EOF'\nprimary failed over at 12:04\nread traffic shifted to replicas at 12:05\nreplica lag on one zone peaked at 47s\nold leader briefly remained reachable from one app tier\nsome users saw old values for ~30s\nwrite audit log shows no duplicate commits\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Narrow the strongest branch\nState whether the best first branch is:\n- duplicate committed writes\n- stale reads from lagging replica set\n- total data loss\n\n### Exercise 2: Explain the decisive evidence\nWhy do replica lag and absence of duplicate commits matter together?\n\n### Exercise 3: Choose the first mitigation\nPick one:\n- force all reads to the most up-to-date source until lag clears\n- widen load balancing across all replicas\n- increase retry count\n- delete the old leader immediately without checking fencing state\n\n## Validation\nYou should conclude this is primarily a stale-read exposure during failover, not evidence of duplicate committed writes.\n\n## Discussion\nThis complements the Raft split-brain drill by focusing on the user-visible effect of lag and read routing after failover.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-narrow-the-strongest-branch",
+      "title": "Exercise 1: Narrow the strongest branch",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-decisive-evidence",
+      "title": "Exercise 2: Explain the decisive evidence",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-mitigation",
+      "title": "Exercise 3: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

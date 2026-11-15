@@ -1,0 +1,152 @@
+{
+  "id": "hardware/cpu-architecture",
+  "topic": "hardware",
+  "pageId": "hardware/cpu-architecture",
+  "pagePath": "hardware/cpu-architecture.md",
+  "title": "CPU Architecture",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why does a branch misprediction cost on the order of tens of cycles on modern server CPUs?",
+    "A workload has high LLC miss rate and low IPC. Which CPU mechanisms are actually stalling progress?",
+    "How can out-of-order execution hide latency, and what still forces in-order retirement bottlenecks?",
+    "Why can two threads on one SMT core increase total throughput but worsen p99 latency?",
+    "When does enabling huge pages reduce runtime materially, and when does it not help?",
+    "Why does false sharing on a 64-byte line cause disproportionate slowdown even with low lock contention?",
+    "How do KPTI/retpoline/IBRS mitigations change syscall-heavy workload performance?",
+    "Why can adding cores stop helping well before socket core count is exhausted?",
+    "What is the practical difference between CPU utilization and useful work retired?",
+    "Which microarchitectural generation differences (Intel/AMD) should influence infrastructure tuning choices?"
+  ],
+  "rawMarkdown": "# CPU Architecture\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Why does a branch misprediction cost on the order of tens of cycles on modern server CPUs?\n2. A workload has high LLC miss rate and low IPC. Which CPU mechanisms are actually stalling progress?\n3. How can out-of-order execution hide latency, and what still forces in-order retirement bottlenecks?\n4. Why can two threads on one SMT core increase total throughput but worsen p99 latency?\n5. When does enabling huge pages reduce runtime materially, and when does it not help?\n6. Why does false sharing on a 64-byte line cause disproportionate slowdown even with low lock contention?\n7. How do KPTI/retpoline/IBRS mitigations change syscall-heavy workload performance?\n8. Why can adding cores stop helping well before socket core count is exhausted?\n9. What is the practical difference between CPU utilization and useful work retired?\n10. Which microarchitectural generation differences (Intel/AMD) should influence infrastructure tuning choices?\n\n## Mental Model\nModern server CPU performance is governed by three interacting subsystems:\n\n1. Frontend: fetch, decode, branch prediction, micro-op delivery.\n2. Backend: out-of-order scheduler, execution ports, load/store subsystem.\n3. Memory hierarchy: caches, coherence, TLB/page walks, DRAM.\n\nThe CPU is fastest when it keeps all three fed without stalls. Most real workloads lose performance not because peak GHz is low, but because frontend bubbles, backend dependency stalls, cache misses, coherence traffic, or TLB pressure limit retirement.\n\n## Control Flow / Architecture\nExecution lifecycle (high level):\n\n1. Fetch and predict control flow.\n2. Decode to internal micro-ops.\n3. Rename registers and allocate ROB/scheduler entries.\n4. Issue micro-ops when operands/ports are ready.\n5. Execute and access memory hierarchy.\n6. Complete out of order but retire in program order.\n\nWhere throughput is lost:\n\n- frontend: i-cache misses, decoder limits, branch mispredicts\n- backend: execution port contention, unresolved dependencies\n- memory: cache miss latency, TLB miss/page walks, coherence invalidations\n- system-level: frequency throttling, SMT contention, mitigation overhead\n\n## Internal Mechanics\n### 1) Instruction pipeline\nClassic conceptual pipeline:\n\n1. fetch\n2. decode\n3. execute\n4. memory\n5. writeback\n\nHazard classes:\n\n- structural: two operations need same hardware resource\n- data: RAW/WAR/WAW dependencies\n- control: branch path uncertainty\n\nWhy deeper pipelines exist:\n\n- shorter per-stage work allows higher clock targets in steady state.\n\nWhy hazards are expensive:\n\n- a flush or stall wastes more in-flight work when the pipeline is deep.\n- modern server cores often have roughly 14-20+ effective stages depending on path.\n\n### 2) Out-of-order execution (OOO)\nOOO keeps units busy while long-latency ops are pending.\n\nKey structures:\n\n- ROB (reorder buffer): tracks in-flight ops; enables in-order retirement.\n- register renaming: maps architectural registers to physical registers, removing false WAR/WAW dependencies.\n- reservation stations / issue queues: hold ready and waiting micro-ops until operands and ports are available.\n\nWhy retirement order matters:\n\n- precise exceptions require architectural state to appear as if executed in program order.\n- memory-order constraints and store visibility rules rely on controlled commit behavior.\n- store buffers let stores complete later while preserving ordering semantics.\n\n### 3) Branch prediction\nModern predictors are highly accurate (>99% on many workloads), but misses are still expensive.\n\nPredictor concepts:\n\n- two-bit saturating counters for local branch direction stability.\n- TAGE-style predictors use multiple geometric history lengths to improve long-history patterns.\n\nMisprediction cost:\n\n- frontend and pipeline flush + refetch/redirection.\n- commonly around ~15-20 pipeline stages (often ~5-15 ns at ~3 GHz scale, path-dependent).\n\nIndirect branches:\n\n- harder than direct conditional branches due to dynamic targets.\n- post-Spectre mitigations (retpoline/eIBRS and related controls) changed indirect-branch behavior and cost.\n\nOperational implication:\n\n- branch-heavy code, unpredictable conditionals, and pointer-driven control flow can reduce effective throughput substantially.\n\n### 4) Speculative execution and side-channel vulnerabilities\nSpectre and Meltdown families exposed speculative side-channel leakage paths.\n\n- Spectre v1/v2:\n  - manipulate branch prediction or indirect target prediction\n  - transiently execute secret-dependent accesses\n  - leak via cache-timing side channels\n- Meltdown (v3):\n  - transiently bypass privilege checks on some CPUs\n  - mitigated primarily by KPTI (kernel page-table isolation)\n\nCommon mitigations:\n\n- KPTI\n- retpoline\n- IBRS/STIBP\n- MDS-class mitigations on affected CPUs\n\nTypical overhead ranges (workload dependent):\n\n- KPTI: often ~5-30% for syscall/context-switch-heavy paths\n- retpoline-class effects: often ~5-15% on branch-sensitive paths\n\nAudit current mitigation state:\n\n```bash\nls /sys/devices/system/cpu/vulnerabilities/\ncat /sys/devices/system/cpu/vulnerabilities/*\n```\n\n### 5) Cache hierarchy\nTypical server-core hierarchy (approximate):\n\n- L1I/L1D: ~32-64 KiB each, ~1-4 cycle class latency\n- L2: ~256 KiB to 1 MiB/core, ~5-12 cycle class latency\n- L3: ~8-96+ MiB/socket shared, ~30-50 cycle class latency\n\nFundamental unit:\n\n- 64-byte cache line on x86 server platforms.\n\nPolicy models:\n\n- inclusive\n- exclusive\n- NINE (non-inclusive, non-exclusive)\n\nThese policies influence eviction behavior and inter-level residency guarantees.\n\nPrefetching:\n\n- hardware prefetchers detect stride/stream patterns and pull data early.\n- software prefetch instructions exist, but are workload-specific and often less impactful than data-layout fixes.\n\n### 6) MESI coherence and variants\nMESI states:\n\n- M: modified (dirty, exclusive owner)\n- E: exclusive (clean, sole copy)\n- S: shared (clean, multiple copies)\n- I: invalid\n\nState transitions happen on reads/writes and snoop invalidations.\n\nVariants:\n\n- MESIF (Intel-style extension)\n- MOESI (common AMD-style variant)\n\nWhy cross-socket coherence hurts:\n\n- ownership transfer and invalidation require inter-socket fabric traffic.\n- local L1 hit can be a few ns; remote modified-line transfer can be on the order of hundreds of ns in worst paths.\n\nOperational implication:\n\n- false sharing (different variables in same 64-byte line, different writers) creates coherence ping-pong and severe slowdown.\n\n### 7) TLB and address translation\nTLB caches virtual->physical translations.\n\nTypical capacities (approximate, generation-dependent):\n\n- L1 ITLB/DTLB: ~64-256 entries class\n- second-level/shared TLB: ~1000-2000 entries class\n\nMiss cost:\n\n- TLB miss triggers page-table walk (often 100+ cycles, worse under cache misses).\n\nShootdowns:\n\n- mapping changes can require remote CPU TLB invalidation via IPI.\n- frequent map/unmap on many cores can produce measurable tail latency.\n\nHuge pages:\n\n- 2 MiB page maps 512x more memory than 4 KiB page per TLB entry.\n- often reduces TLB miss rate for large working sets.\n\nOperational impact:\n\n- irregular memory footprints can spend 10-30% time in translation/page-walk overhead without careful paging strategy.\n\n### 8) SMT (Hyperthreading)\nSMT exposes two logical threads per physical core sharing execution resources.\n\nBenefit:\n\n- hides stalls when one thread waits on memory or dependencies.\n\nCosts:\n\n- per-thread throughput can fall due to competition for execution ports, caches, and buffers.\n- interference can hurt tail-latency-sensitive services.\n\nCommon disable scenarios:\n\n- strict latency/SLO real-time paths\n- side-channel-sensitive deployments\n- compute-bound workloads already saturating core resources\n\n### 9) CPU frequency and power management\nTurbo behavior:\n\n- single-core turbo > all-core sustained frequency.\n- sustained turbo depends on thermal and power headroom.\n\nP-states:\n\n- performance states control voltage/frequency operating points.\n- typically managed through `intel_pstate` or `acpi-cpufreq` and governor policy.\n\nC-states:\n\n- deeper idle states save power but increase wake latency.\n- C0 active, C1 halt/light idle, deeper states (for example C6 class) can add significant wake delays (often ~100-300 us class in deep idle scenarios).\n\nLatency-sensitive tuning:\n\n- favor performance governor\n- limit deep C-states where wake latency dominates budget\n\nExample controls:\n\n```bash\n# Kernel boot parameter (example): cpu_idle.off=1\ncpupower frequency-info\ncpupower frequency-set -g performance\ncat /sys/devices/system/cpu/cpuidle/current_driver\n```\n\n### 10) Server microarchitecture reference points\nIntel server progression (example markers):\n\n- Skylake-SP -> Ice Lake-SP -> Sapphire Rapids\n- trends include higher core counts, cache/uncore changes, ISA additions (for example AMX in newer generations), and newer PCIe generations.\n\nAMD server progression (example markers):\n\n- Zen 2 (Rome) -> Zen 3 (Milan) -> Zen 4 (Genoa)\n- chiplet-based scaling, large socket-level L3 structures, and variants with 3D V-Cache in EPYC families.\n\nMacro trend:\n\n- socket core counts moved from single-digit/low-double-digit eras to ~64-128 class in top-end server generations.\n- implications: stronger NUMA effects, higher lock-contention risk, more scheduler-topology complexity.\n\nExecution-port model:\n\n- modern OoO cores expose multiple specialized execution ports (roughly mid-single-digits to low-double-digits).\n- throughput can be port-limited even when instruction count looks low-level efficient.\n\n## Operational Relevance\n- AI model-serving control paths often become branch, cache, and TLB sensitive before hitting nominal CPU utilization limits.\n- HPC/quant workloads can lose deterministic latency due to SMT sharing, deep C-state wake delays, and coherence traffic.\n- Fleet-wide mitigation posture (Spectre/Meltdown classes) changes capacity planning for syscall-heavy and network-intensive services.\n- Generation changes in cache, TLB, and uncore behavior can require retuning pinning, huge pages, and governor policy.\n\n## Debugging / Failure Scenarios\n### 1) High CPU utilization, low useful throughput\n1. Check IPC and miss behavior:\n   - `perf stat -e cycles,instructions,cache-misses,LLC-load-misses -p <pid> -- sleep 10`\n2. If IPC is low with high miss cost, treat as memory/coherence issue, not pure compute shortage.\n\n### 2) Latency regressions after security updates\n1. Inspect mitigation status:\n   - `cat /sys/devices/system/cpu/vulnerabilities/*`\n2. Compare syscall/context-switch heavy benchmarks pre/post update.\n3. Evaluate whether KPTI/retpoline/IBRS policy aligns with threat model and latency goals.\n\n### 3) Throughput gains flatten after adding threads\n1. Check per-core scaling and runqueue pressure.\n2. Look for port contention, LLC pressure, and false sharing signatures.\n3. Test SMT on/off for workload class.\n\n### 4) p99 spikes on otherwise idle nodes\n1. Check C-state residency and governor.\n2. Pin critical threads and reduce deep idle states for test cohort.\n3. Compare wake-latency-sensitive tail metrics.\n\n### 5) Large-memory app underperforms despite free DRAM\n1. Measure dTLB/itlb misses and page walks.\n2. Test huge pages and NUMA-local allocation.\n3. Re-check with identical workload phase and footprint.\n\n## Observability\nHigh-signal CPU microarchitecture metrics:\n\n1. IPC (`instructions/cycles`)\n2. cache and LLC miss rates\n3. branch miss rate\n4. frontend vs backend stall indicators\n5. TLB miss/page walk events\n6. context-switch and migration rates\n7. throttling/frequency residency\n\nRepresentative commands:\n\n```bash\nperf stat -a -e cycles,instructions,branches,branch-misses,cache-misses,LLC-load-misses -- sleep 10\nperf top -a\nperf record -F 99 -g -p <pid> -- sleep 30\nlscpu\ngrep . /sys/devices/system/cpu/vulnerabilities/*\ncpupower frequency-info\n```\n\nInterpretation rule:\n\n- prioritize metrics that explain retired-work efficiency (IPC and stall sources), not raw utilization alone.\n\n## References\n- Intel 64 and IA-32 Architectures Optimization Reference Manual: https://www.intel.com/content/www/us/en/developer/articles/technical/intel64-and-ia32-architectures-optimization.html\n- AMD Software Optimization Guide for AMD EPYC Processors (public AMD mirror PDF): https://devhub.amd.com/wp-content/uploads/Docs/58412_0.78.pdf\n- Agner Fog microarchitecture manual: https://www.agner.org/optimize/microarchitecture.pdf\n- Brendan Gregg, Systems Performance (2nd ed.): https://www.brendangregg.com/systems-performance-2nd-edition-book.html\n- LWN mitigation coverage (Spectre/Meltdown/KPTI context):\n  - https://lwn.net/Articles/738975/\n  - https://lwn.net/Articles/741878/\n  - https://lwn.net/Articles/749064/\n- Paul McKenney (memory ordering/coherence context), perfbook: https://mirrors.edge.kernel.org/pub/linux/kernel/people/paulmck/perfbook/perfbook.html\n- Linux kernel memory-barrier documentation: https://docs.kernel.org/core-api/wrappers/memory-barriers.html\n- `perf(1)` man page: https://man7.org/linux/man-pages/man1/perf.1.html\n- perf wiki: https://perf.wiki.kernel.org/index.php/Main_Page\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from CPU Architecture on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where CPU Architecture is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where CPU Architecture is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-instruction-pipeline",
+      "title": "1) Instruction pipeline",
+      "level": 3
+    },
+    {
+      "id": "2-out-of-order-execution-ooo",
+      "title": "2) Out-of-order execution (OOO)",
+      "level": 3
+    },
+    {
+      "id": "3-branch-prediction",
+      "title": "3) Branch prediction",
+      "level": 3
+    },
+    {
+      "id": "4-speculative-execution-and-side-channel-vulnerabilities",
+      "title": "4) Speculative execution and side-channel vulnerabilities",
+      "level": 3
+    },
+    {
+      "id": "5-cache-hierarchy",
+      "title": "5) Cache hierarchy",
+      "level": 3
+    },
+    {
+      "id": "6-mesi-coherence-and-variants",
+      "title": "6) MESI coherence and variants",
+      "level": 3
+    },
+    {
+      "id": "7-tlb-and-address-translation",
+      "title": "7) TLB and address translation",
+      "level": 3
+    },
+    {
+      "id": "8-smt-hyperthreading",
+      "title": "8) SMT (Hyperthreading)",
+      "level": 3
+    },
+    {
+      "id": "9-cpu-frequency-and-power-management",
+      "title": "9) CPU frequency and power management",
+      "level": 3
+    },
+    {
+      "id": "10-server-microarchitecture-reference-points",
+      "title": "10) Server microarchitecture reference points",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-high-cpu-utilization-low-useful-throughput",
+      "title": "1) High CPU utilization, low useful throughput",
+      "level": 3
+    },
+    {
+      "id": "2-latency-regressions-after-security-updates",
+      "title": "2) Latency regressions after security updates",
+      "level": 3
+    },
+    {
+      "id": "3-throughput-gains-flatten-after-adding-threads",
+      "title": "3) Throughput gains flatten after adding threads",
+      "level": 3
+    },
+    {
+      "id": "4-p99-spikes-on-otherwise-idle-nodes",
+      "title": "4) p99 spikes on otherwise idle nodes",
+      "level": 3
+    },
+    {
+      "id": "5-large-memory-app-underperforms-despite-free-dram",
+      "title": "5) Large-memory app underperforms despite free DRAM",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

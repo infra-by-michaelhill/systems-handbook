@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-sorting-intervals-and-greedy",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/sorting-intervals-and-greedy",
+  "pagePath": "software-engineering/sorting-intervals-and-greedy.md",
+  "title": "Sorting, Intervals, and Greedy",
+  "estimatedDuration": "7m",
+  "script": "Sorting is a normalization step. It changes a messy input into an order where local comparisons become meaningful. Once the order is right, interval merge logic becomes linear, overlap counting becomes clearer, and many greedy choices become explainable instead of intuitive guesses.\n\nGreedy reasoning is only sound when the local choice preserves global optimality. That means you need a real argument, not just a good-looking example. Python's stable sort helps because it lets you compose ordering decisions cleanly and keep ties predictable.\n\nThe practical habit is to ask whether one upfront sort removes most of the edge-case complexity. If it does, `O(n log n)` is often the better engineering answer than a more fragile online strategy. Clarity and correctness matter as much as asymptotic minimality.",
+  "sections": [
+    {
+      "title": "Normalize First",
+      "text": "A well-chosen ordering often reveals the structure of interval and selection problems better than more complex online logic.",
+      "startPercent": 0
+    },
+    {
+      "title": "Greedy Needs A Reason",
+      "text": "A local choice is only defensible when you can explain why it preserves the best possible future options.",
+      "startPercent": 37
+    },
+    {
+      "title": "Prefer Clear O n Log n To Fragile Cleverness",
+      "text": "When sorting removes edge cases and makes correctness obvious, the extra log factor is often the right trade.",
+      "startPercent": 73
+    }
+  ]
+}

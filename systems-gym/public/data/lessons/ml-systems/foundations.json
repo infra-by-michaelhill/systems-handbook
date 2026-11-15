@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-foundations",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/foundations",
+  "pagePath": "ml-systems/foundations.md",
+  "title": "Ml Systems Foundations",
+  "estimatedDuration": "8m",
+  "script": "ML systems work is about turning scarce accelerators, storage, networks, and control planes into predictable training and inference behavior. The right starting point is not model architecture theory. It is the operational shape of the workload.\n\nTraining is a synchronized throughput problem. Inference is a latency and admission problem. Both are constrained by data movement, memory budgets, scheduling policy, and failure behavior more than by raw peak FLOPs alone. That is why ML systems engineering sits at the boundary between hardware, distributed systems, storage, and control planes.\n\nThe most useful lens is end-to-end step or request decomposition. For training, split time into compute, communication, input wait, and checkpoint or restart overhead. For inference, split latency into queueing, prefill, decode, memory pressure, and rollout effects. Once those budgets are visible, the right optimization path becomes much clearer.\n\nThe goal of this section is to provide that map. It teaches where the real bottlenecks and failure surfaces live so that later pages on training, inference, scaling, and fleet management all connect back to one coherent model.",
+  "sections": [
+    {
+      "title": "Ml Systems Are Infrastructure Problems",
+      "text": "Training and inference behavior are dominated by memory, network, storage, and scheduler realities as much as by model math.",
+      "startPercent": 0
+    },
+    {
+      "title": "Decompose The Budget",
+      "text": "Training and serving become tractable when you break them into compute, movement, queueing, and control-plane cost instead of treating them as monoliths.",
+      "startPercent": 36
+    },
+    {
+      "title": "Use One Coherent Map",
+      "text": "The section is designed to connect accelerators, pipelines, parallelism, control planes, and failure handling into one operator-oriented model.",
+      "startPercent": 72
+    }
+  ]
+}

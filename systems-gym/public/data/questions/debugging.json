@@ -1,0 +1,604 @@
+{
+  "topic": "debugging",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "debugging-methodology-q01",
+      "topic": "debugging",
+      "pageId": "debugging/methodology",
+      "pagePath": "debugging/methodology.md",
+      "pageTitle": "Example deployment/config timeline commands (adapt to your environment)",
+      "question": "What is the most important first split in a real incident where impact is confirmed but root cause is unknown?",
+      "answer": "The first split is not by favorite subsystem. It is by evidence-reducing hypothesis space: recent change, latent defect triggered by scale or traffic shape, dependency degradation, resource saturation, control-plane fault, or telemetry failure. Good debugging starts by ranking plausible branches by prior probability and check cost, then running the cheapest discriminating checks first.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "methodology",
+        "hypotheses",
+        "triage"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/methodology.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Scenario",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "rank hypotheses by probability and check cost",
+        "run discriminating checks before deep inspection"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-methodology-q02",
+      "topic": "debugging",
+      "pageId": "debugging/methodology",
+      "pagePath": "debugging/methodology.md",
+      "pageTitle": "Example deployment/config timeline commands (adapt to your environment)",
+      "question": "Why is 'what changed' usually the highest-value early question in production debugging?",
+      "answer": "Because many incidents are regressions, not mysterious spontaneous failures. A deploy, config change, feature flag, dependency version, or traffic-policy update that lines up with incident onset collapses the search space faster than blind subsystem spelunking. Even when the answer is 'nothing obvious changed,' explicitly ruling that branch out is valuable.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "methodology",
+        "change-analysis",
+        "incident-response"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/methodology.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "recent changes explain many incidents",
+        "confirming or ruling out change collapses the search space"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "debugging-methodology-q03",
+      "topic": "debugging",
+      "pageId": "debugging/methodology",
+      "pagePath": "debugging/methodology.md",
+      "pageTitle": "Example deployment/config timeline commands (adapt to your environment)",
+      "question": "Why should responders capture immutable snapshots before mitigation rather than relying on memory later?",
+      "answer": "Because mitigations change state and often destroy the evidence that makes root cause reconstruction possible. Dashboards roll forward, logs rotate, queues drain, and control-plane state converges after intervention. Pre-change snapshots preserve the incident frame for both diagnosis and postmortem reconstruction.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "evidence",
+        "forensics",
+        "postmortems"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/methodology.md",
+        "sre/postmortems.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "High-Signal Commands",
+        "Debrief"
+      ],
+      "answerChecklist": [
+        "mitigation mutates the evidence field",
+        "snapshots are needed for root cause and postmortem accuracy"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-methodology-q04",
+      "topic": "debugging",
+      "pageId": "debugging/methodology",
+      "pagePath": "debugging/methodology.md",
+      "pageTitle": "Example deployment/config timeline commands (adapt to your environment)",
+      "question": "What does it mean to use scope bisection in debugging, and why is it so powerful?",
+      "answer": "Scope bisection means reducing the problem space by time, instance, zone, tenant, route, or traffic segment until the failure is no longer global and amorphous. It is powerful because it turns one giant outage narrative into a narrower branch with different candidate causes. A single bad instance, zone, or tenant shape often points at a completely different failure class than an everywhere-at-once regression.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scope",
+        "bisection",
+        "triage"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/high-latency.md",
+        "debugging/network-failure.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "reduce by time, instance, region, tenant, or route",
+        "narrow scope changes the likely cause class"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "debugging-methodology-q05",
+      "topic": "debugging",
+      "pageId": "debugging/methodology",
+      "pagePath": "debugging/methodology.md",
+      "pageTitle": "Example deployment/config timeline commands (adapt to your environment)",
+      "question": "Why is a 30-minute escalation rule a debugging quality tool rather than just process overhead?",
+      "answer": "Because it prevents responders from burning time inside a stagnant hypothesis loop. If the hypothesis space is not narrowing, the current responder is no longer buying down uncertainty efficiently. Structured escalation brings fresh priors, broader privileges, and often a different subsystem viewpoint before evidence goes stale and impact compounds.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "escalation",
+        "incident-response",
+        "decision-quality"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/methodology.md",
+        "sre/incident-management.md"
+      ],
+      "sourceSections": [
+        "Decision Tree",
+        "High-Signal Commands",
+        "Escalation"
+      ],
+      "answerChecklist": [
+        "stalled hypothesis reduction is itself a signal",
+        "timely escalation preserves evidence and reduces wasted time"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-high-latency-q01",
+      "topic": "debugging",
+      "pageId": "debugging/high-latency",
+      "pagePath": "debugging/high-latency.md",
+      "pageTitle": "Compare p99 with raw histogram buckets and request volume",
+      "question": "Why should you verify the latency signal itself before explaining a p99 spike?",
+      "answer": "Because high-percentile metrics can lie when request count is tiny, histogram buckets are missing, or the query itself is malformed. If the underlying count and bucket series are not trustworthy, you can waste time chasing a quantile artifact. The first check is whether the latency signal is statistically and mechanically valid before treating it as production truth.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "latency",
+        "percentiles",
+        "telemetry"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/high-latency.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "check request volume and bucket integrity first",
+        "a percentile spike may be a telemetry artifact"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "debugging-high-latency-q02",
+      "topic": "debugging",
+      "pageId": "debugging/high-latency",
+      "pagePath": "debugging/high-latency.md",
+      "pageTitle": "Compare p99 with raw histogram buckets and request volume",
+      "question": "What is the fastest useful split between a local latency problem and a downstream latency problem?",
+      "answer": "Use traces to separate parent self-time from child-span wait time. If the parent span spends most of its time waiting on one child span, the dominant bottleneck is downstream or on the path to that dependency. If self-time dominates, the problem is local compute, lock, runtime, or queue behavior inside the service itself.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "latency",
+        "tracing",
+        "dependencies"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/high-latency.md",
+        "observability/distributed-tracing.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "High-Signal Commands",
+        "Likely Root Causes"
+      ],
+      "answerChecklist": [
+        "child-span dominance implies downstream or path wait",
+        "self-time dominance implies local bottleneck"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-high-latency-q03",
+      "topic": "debugging",
+      "pageId": "debugging/high-latency",
+      "pagePath": "debugging/high-latency.md",
+      "pageTitle": "Compare p99 with raw histogram buckets and request volume",
+      "question": "If p99 is high but CPU is low, what classes of latency cause should move up your list immediately?",
+      "answer": "Queueing, dependency wait, connection-pool wait, GC pauses, lock contention, I/O wait, and network retransmit paths should all move up. Low CPU rules out only one branch of latency causes. Tail latency is often dominated by waiting rather than local compute saturation.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "latency",
+        "queueing",
+        "waiting"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/high-latency.md",
+        "debugging/io-bottleneck.md",
+        "debugging/network-failure.md"
+      ],
+      "sourceSections": [
+        "Decision Tree",
+        "High-Signal Commands",
+        "Likely Root Causes"
+      ],
+      "answerChecklist": [
+        "low CPU does not clear latency incidents",
+        "waiting branches should move up immediately"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "debugging-oom-q01",
+      "topic": "debugging",
+      "pageId": "debugging/oom-and-memory",
+      "pagePath": "debugging/oom-and-memory.md",
+      "pageTitle": "cgroup v2 context",
+      "question": "What is the first useful distinction when a workload is repeatedly dying with OOM-like symptoms?",
+      "answer": "First distinguish cgroup-limited OOM from node-wide OOM or a non-OOM crash entirely. Kernel logs and cgroup `memory.events` tell you whether the process exceeded its container limit, the whole node exhausted memory, or the restart reason is being mislabeled. That split determines whether you debug policy, workload growth, or a completely different failure class.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory",
+        "oom",
+        "cgroups"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/oom-and-memory.md",
+        "linux/memory-management.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "separate cgroup OOM from node-wide OOM",
+        "verify it was actually an OOM and not a different restart path"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "debugging-oom-q02",
+      "topic": "debugging",
+      "pageId": "debugging/oom-and-memory",
+      "pagePath": "debugging/oom-and-memory.md",
+      "pageTitle": "cgroup v2 context",
+      "question": "Why is RSS by itself a weak proof that an application is leaking memory?",
+      "answer": "Because RSS includes more than live unique heap: shared mappings, allocator fragmentation, caches, file-backed pages, and mmap-heavy regions can all inflate RSS. A real leak diagnosis needs time trend plus better accounting such as PSS or runtime heap evidence. Otherwise teams often misclassify intentional cache growth or allocator behavior as a leak.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory",
+        "rss",
+        "leaks"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/oom-and-memory.md",
+        "linux/memory-management.md"
+      ],
+      "sourceSections": [
+        "Decision Tree",
+        "High-Signal Commands",
+        "Likely Root Causes"
+      ],
+      "answerChecklist": [
+        "RSS is not the same as live unique heap",
+        "need trend and better accounting before calling it a leak"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-cpu-q01",
+      "topic": "debugging",
+      "pageId": "debugging/cpu-saturation",
+      "pagePath": "debugging/cpu-saturation.md",
+      "pageTitle": "syscall-heavy workload check",
+      "question": "Why is high CPU utilization not enough by itself to prove CPU saturation?",
+      "answer": "Because high utilization can still be healthy if run queues are short and useful work is flowing. Saturation means demand is outrunning available service, which usually appears as persistent run-queue pressure, throttling, or growing latency and throughput plateau. Debugging should distinguish 'busy CPU' from 'CPU is the bottleneck.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cpu",
+        "saturation",
+        "run-queue"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/cpu-saturation.md",
+        "linux/scheduler.md"
+      ],
+      "sourceSections": [
+        "Scenario",
+        "Fast Triage",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "high utilization alone is not saturation",
+        "run queue and useful work determine whether CPU is the bottleneck"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-cpu-q02",
+      "topic": "debugging",
+      "pageId": "debugging/cpu-saturation",
+      "pagePath": "debugging/cpu-saturation.md",
+      "pageTitle": "syscall-heavy workload check",
+      "question": "What does low IPC with high cache-miss rate tell you in a CPU incident?",
+      "answer": "It tells you the workload is likely memory-bound rather than compute-bound. The CPU is spending much of its time waiting on data movement and cache misses instead of retiring useful instructions. In that case, scaling core count alone may not help much; locality, data layout, or memory-access patterns often matter more.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cpu",
+        "ipc",
+        "cache-misses"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/cpu-saturation.md",
+        "hardware/memory-architecture.md"
+      ],
+      "sourceSections": [
+        "Decision Tree",
+        "High-Signal Commands",
+        "Likely Root Causes"
+      ],
+      "answerChecklist": [
+        "low IPC plus high misses implies memory-bound execution",
+        "locality fixes may matter more than adding CPU"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-io-q01",
+      "topic": "debugging",
+      "pageId": "debugging/io-bottleneck",
+      "pagePath": "debugging/io-bottleneck.md",
+      "pageTitle": "Io Bottleneck",
+      "question": "Why is elevated `iowait` alone a weak reason to conclude that storage is the root bottleneck?",
+      "answer": "Because `iowait` is only a CPU-state symptom. It tells you some threads are waiting on I/O, not whether the underlying block device is saturated, whether writeback is storming, whether fsync policy is the hot path, or whether the actual issue is a filesystem or cache interaction. Device-level latency and queue metrics are the next proof step.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "io",
+        "iowait",
+        "storage"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/io-bottleneck.md",
+        "linux/io-subsystem.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "iowait is a symptom, not proof of root cause",
+        "device latency and queue evidence are needed next"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "debugging-network-q01",
+      "topic": "debugging",
+      "pageId": "debugging/network-failure",
+      "pagePath": "debugging/network-failure.md",
+      "pageTitle": "Network Failure",
+      "question": "Why is the fastest useful first move in a network incident to identify the failing layer rather than immediately collecting a large packet capture?",
+      "answer": "Because layer identification collapses the search space before you spend time on deep tools. If ping and traceroute fail early, the problem is lower in the stack. If TCP connect fails but IP reachability works, the problem is higher up around transport, policy, or listener state. If TCP works and the app protocol fails, the issue may be L7. A packet capture is much more useful once the likely layer is known.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "networking",
+        "layers",
+        "triage"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/network-failure.md",
+        "networking/foundations.md",
+        "networking/tcp-internals.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "identify L2/L3/L4/L7 branch first",
+        "capture becomes more valuable after layer narrowing"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "debugging-kubernetes-q01",
+      "topic": "debugging",
+      "pageId": "debugging/kubernetes-pod-stuck",
+      "pagePath": "debugging/kubernetes-pod-stuck.md",
+      "pageTitle": "Kubernetes Pod Stuck",
+      "question": "Why is pod phase and latest event reason the highest-value early evidence for a stuck pod?",
+      "answer": "Because the exact phase and event reason already encode the main branch of the failure tree. `FailedScheduling`, image pull failures, mount errors, CNI setup failures, termination deadlocks, and CrashLoop behavior each point to different owners and diagnostics. Treating all stuck pods as the same problem wastes time immediately.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "pods",
+        "events"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "debugging/kubernetes-pod-stuck.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "phase and reason already select the main branch",
+        "scheduling, image, volume, network, and crash loops are different classes"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "debugging-node-q01",
+      "topic": "debugging",
+      "pageId": "debugging/node-unhealthy",
+      "pagePath": "debugging/node-unhealthy.md",
+      "pageTitle": "Node Unhealthy",
+      "question": "What is the key first distinction when a node becomes `NotReady`?",
+      "answer": "Distinguish whether the host is actually down, only unreachable from the control plane, or alive but with kubelet/runtime or resource-pressure problems. A dead node, a network-isolated node, and a kubelet-only failure all look similar from the scheduler’s perspective but require very different mitigation and escalation paths.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "nodes",
+        "kubernetes",
+        "health"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "debugging/node-unhealthy.md",
+        "debugging/network-failure.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "split host-down from network-isolated from kubelet/runtime failure",
+        "the same NotReady symptom hides different owners and mitigations"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "debugging-gpu-q01",
+      "topic": "debugging",
+      "pageId": "debugging/gpu-training-degradation",
+      "pagePath": "debugging/gpu-training-degradation.md",
+      "pageTitle": "run short representative step or nccl-tests",
+      "question": "When training step time regresses, what is the highest-value first split before tuning anything?",
+      "answer": "Split the regression into compute, communication, or input-pipeline bottleneck. If GPU utilization is low while step time rises, the job is likely waiting on communication or data feed. If collective tests degrade, focus on NCCL and fabric. If the loader or CPU preprocessing dominates, the bottleneck is upstream of the GPU. This split prevents blind tuning of the wrong subsystem.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "training",
+        "performance"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "debugging/gpu-training-degradation.md",
+        "ml-systems/training-performance-engineering.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Fast Triage",
+        "Decision Tree",
+        "High-Signal Commands"
+      ],
+      "answerChecklist": [
+        "separate compute from comms from input pipeline",
+        "low GPU utilization usually means waiting somewhere else"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

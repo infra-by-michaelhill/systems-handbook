@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-foundations",
+  "topic": "data-systems",
+  "pageId": "data-systems/foundations",
+  "pagePath": "data-systems/foundations.md",
+  "title": "Data Systems Foundations",
+  "estimatedDuration": "8m",
+  "script": "Data systems are tradeoff machines. The useful starting point is not vendor names. It is four axes: data model, access pattern, consistency model, and operational burden. Once you think in those axes, storage choices stop looking arbitrary.\n\nA relational engine is good when integrity, transactions, and structured queries matter. A key-value system is good when low-latency lookups dominate. A log is good when ordered replay matters. Object storage is good when large immutable artifacts matter. Problems start when teams force one system to do all jobs and then act surprised by the operational burden.\n\nThe next layer is guarantees. ACID is not marketing vocabulary. Atomicity, consistency, isolation, and durability each cost something. Isolation is usually the most contested because weakening it improves throughput while allowing anomalies. BASE-style systems choose different failure behavior: stale reads, conflict repair, or merge logic later. That is acceptable only when the application can tolerate temporary divergence.\n\nThen come engine and replication choices. B trees usually give predictable point and range reads but ask you to manage bloat and vacuum-like maintenance. LSM engines absorb writes well but ask you to manage compaction debt and read amplification. Single-leader replication simplifies writes but makes leader failover critical. Multi-leader and leaderless systems buy availability by shifting conflict resolution or reconciliation burden elsewhere.\n\nWhen a team says the database is slow, the right first question is usually not about raw engine speed. It is about access pattern mismatch, contention, replication semantics, or maintenance debt. Choosing a data system is choosing what kind of operational pain you are willing to own later.",
+  "sections": [
+    {
+      "title": "Four Axes",
+      "text": "Pick data systems by data model, access pattern, consistency needs, and operational burden rather than by brand familiarity.",
+      "startPercent": 0
+    },
+    {
+      "title": "Guarantees Have Cost",
+      "text": "ACID and BASE are not slogans; they describe which anomalies, failover behaviors, and operator duties the system will expose under pressure.",
+      "startPercent": 33
+    },
+    {
+      "title": "Engines And Replication",
+      "text": "Storage-engine shape and replication model determine what degrades first: write amplification, read amplification, reconciliation burden, or failover simplicity.",
+      "startPercent": 69
+    }
+  ]
+}

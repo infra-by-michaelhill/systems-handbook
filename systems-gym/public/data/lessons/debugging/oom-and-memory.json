@@ -1,0 +1,26 @@
+{
+  "id": "debugging-oom-and-memory",
+  "topic": "debugging",
+  "pageId": "debugging/oom-and-memory",
+  "pagePath": "debugging/oom-and-memory.md",
+  "title": "Oom and Memory",
+  "estimatedDuration": "7m",
+  "script": "Memory incidents become simpler once you stop treating every growth curve as a leak. The first split is global OOM versus cgroup or container OOM. The second is leak versus plateau versus cache growth versus fragmentation. Those distinctions are what determine whether you need a rollback, a limit change, a cache cap, or a deeper runtime investigation.\n\nStart with the kernel and cgroup evidence. If the kernel never recorded an OOM kill, the restart may be a different failure class. If the cgroup counters are advancing, you know the limit boundary is involved. Then move to accounting. RSS alone is often misleading. PSS, USS, mapping shape, and cgroup memory composition tell you whether anonymous memory, file cache, slab, or mapped regions are dominating.\n\nPlateaus matter. A process that steps up and then stabilizes is different from one with monotonic growth. Large caches or memory-mapped regions can look scary but be intentional. Fragmentation can make resident memory much larger than live data. Kernel slab growth can put pressure on the node even when the application heap looks stable.\n\nThe useful pattern is to classify first, then mitigate. Raise a too-low limit only when the workload shape justifies it. Roll back or restart a leaking build while preserving evidence. Cap caches when page cache or object-cache growth is the issue. Memory debugging is really about accounting boundaries and ownership, not just total gigabytes consumed.",
+  "sections": [
+    {
+      "title": "Classify The Oom",
+      "text": "Separate global memory exhaustion from cgroup-limit OOMs before assuming the application itself is leaking.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Real Memory Accounting",
+      "text": "PSS, USS, mappings, and cgroup composition explain whether memory belongs to heap, cache, file mappings, slab, or fragmentation.",
+      "startPercent": 35
+    },
+    {
+      "title": "Match Mitigation To Growth Shape",
+      "text": "Leaks, plateaus, cache growth, and fragmentation each need different responses, so classify the pattern before changing limits or restarting blindly.",
+      "startPercent": 71
+    }
+  ]
+}

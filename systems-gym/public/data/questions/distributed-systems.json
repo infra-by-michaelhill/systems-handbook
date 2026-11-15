@@ -1,0 +1,818 @@
+{
+  "topic": "distributed-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "distributed-systems-foundations-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/foundations",
+      "pagePath": "distributed-systems/foundations.md",
+      "pageTitle": "Distributed Systems Foundations",
+      "question": "Why is the hardest part of a distributed system not normal operation but ambiguous failure states?",
+      "answer": "Because the system must make irreversible decisions while 'slow' and 'down' are observationally hard to distinguish. Under delay, packet loss, and partial partitions, the same symptom can mean crash, congestion, GC pause, routing asymmetry, or control-plane lag. The costliest failures usually come from the system reacting incorrectly to ambiguity, not from the original fault itself.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "foundations",
+        "ambiguity",
+        "failure-models"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "distributed systems fail under ambiguity, not only hard crashes",
+        "bad reactions to uncertainty often amplify the original fault"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-foundations-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/foundations",
+      "pagePath": "distributed-systems/foundations.md",
+      "pageTitle": "Distributed Systems Foundations",
+      "question": "In a 5-node cluster partitioned into 3 and 2, what should happen to writes, and what failure mode appears if both sides keep accepting them?",
+      "answer": "Only the majority side should continue accepting writes if the system is preserving one authoritative history. The minority should stall strict writes because it cannot prove safety. If both sides keep accepting writes, you have created split-brain and now own divergent histories, replay, rollback, or merge work later.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "quorum",
+        "partitions",
+        "split-brain"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/consensus.md",
+        "distributed-systems/replication.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "majority should remain authoritative",
+        "dual writable sides create split-brain and divergent history"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-foundations-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/foundations",
+      "pagePath": "distributed-systems/foundations.md",
+      "pageTitle": "Distributed Systems Foundations",
+      "question": "Why does FLP not make production consensus systems useless?",
+      "answer": "Because FLP says deterministic consensus cannot guarantee termination in a fully asynchronous model with even one crash fault. Production systems preserve safety always and rely on partial synchrony for liveness: timeouts may be wrong for a while, but eventually timing stabilizes enough for progress. FLP rules out certainty under worst-case timing, not practical consensus under real-world assumptions.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "flp",
+        "consensus",
+        "partial-synchrony"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "FLP blocks guaranteed liveness in pure asynchrony",
+        "production systems assume eventual timing stability for progress"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-foundations-q04",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/foundations",
+      "pagePath": "distributed-systems/foundations.md",
+      "pageTitle": "Distributed Systems Foundations",
+      "question": "Why can clock skew break leases, lock expiry, and ordering logic even when consensus itself is healthy?",
+      "answer": "Because many higher-level mechanisms rely on bounded time assumptions rather than pure quorum proof. A fast clock can expire a lease early, a slow clock can overhold one, and wall-clock order can appear reversed across nodes. Consensus may still agree on log order while lease-based or timestamp-based logic outside that path becomes unsafe.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "time",
+        "clock-skew",
+        "leases"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Time and Causality",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "consensus order and wall-clock assumptions are different things",
+        "leases and expiry logic can fail under skew even when quorum is healthy"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-foundations-q05",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/foundations",
+      "pagePath": "distributed-systems/foundations.md",
+      "pageTitle": "Distributed Systems Foundations",
+      "question": "What does phi accrual failure detection buy you over a fixed heartbeat timeout?",
+      "answer": "It adapts suspicion to the observed heartbeat distribution instead of pretending one timeout fits all latency regimes. Under bursty or jittery links, that reduces false positives compared with a rigid threshold. The trade is more statistical complexity in exchange for failure detection that better matches real network behavior.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "failure-detection",
+        "phi-accrual",
+        "timeouts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Failure Detection",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "phi accrual adapts to observed heartbeat jitter",
+        "fixed thresholds create more false positives under bursty latency"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-consistency-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consistency-models",
+      "pagePath": "distributed-systems/consistency-models.md",
+      "pageTitle": "Consistency Models",
+      "question": "Why is 'strong consistency' a weak engineering statement unless you know the exact API path and read mode?",
+      "answer": "Because consistency behavior is determined by the actual write path, commit rule, read source, and session-routing policy, not by a marketing label. A system may offer linearizable reads only on certain APIs or only when strict read modes are selected. Without the exact operation and path, 'strong consistency' says very little about what a caller will actually observe.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "consistency",
+        "linearizability",
+        "read-modes"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "consistency is path-specific, not just a product label",
+        "read source and mode determine what callers can observe"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-consistency-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consistency-models",
+      "pagePath": "distributed-systems/consistency-models.md",
+      "pageTitle": "Consistency Models",
+      "question": "A client writes and then immediately reads from another replica and misses its own write. Which guarantee is missing, and what usually fixes it?",
+      "answer": "The missing guarantee is read-your-writes. The common fixes are session stickiness, version or revision tokens that enforce a minimum read point, or routing that sends freshness-sensitive reads back through the authoritative path. Without that, replica switching under lag naturally violates user expectations.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "session-guarantees",
+        "read-your-writes",
+        "staleness"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/replication.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Session Guarantees (Client-Centric)",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "the missing property is read-your-writes",
+        "stickiness or minimum-version routing usually restores it"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-consistency-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consistency-models",
+      "pagePath": "distributed-systems/consistency-models.md",
+      "pageTitle": "Consistency Models",
+      "question": "Why does eventual consistency say almost nothing useful about how stale a read might be during an incident?",
+      "answer": "Because eventual consistency guarantees only convergence if writes stop. It says nothing about bounded staleness, convergence time, or what conflict policy will do in the meantime. During an incident, that means you must measure replica lag, version skew, or stale-read exposure directly rather than assuming 'eventual' implies 'soon enough.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "eventual-consistency",
+        "staleness",
+        "incidents"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/replication.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Eventual Consistency",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "eventual consistency gives no staleness bound",
+        "incident response needs direct lag or divergence evidence"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "distributed-systems-consistency-q04",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consistency-models",
+      "pagePath": "distributed-systems/consistency-models.md",
+      "pageTitle": "Consistency Models",
+      "question": "Why can snapshot isolation still break invariants even though every transaction sees a stable snapshot?",
+      "answer": "Because snapshot isolation prevents some anomalies but still permits write skew. Two concurrent transactions can each read a valid snapshot, make individually legal decisions, and then commit updates that together violate a higher-level invariant. Stable snapshot visibility is not the same thing as serializable global behavior.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "snapshot-isolation",
+        "write-skew",
+        "transactions"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/distributed-transactions.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Isolation Levels Are Different From Replication Consistency"
+      ],
+      "answerChecklist": [
+        "snapshot isolation is not serializability",
+        "write skew can violate multi-row or cross-entity invariants"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-replication-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/replication",
+      "pagePath": "distributed-systems/replication.md",
+      "pageTitle": "Replication",
+      "question": "Why can synchronous replication improve durability while still reducing availability?",
+      "answer": "Because the primary must wait for replica acknowledgment before declaring success. That shrinks the acknowledged-write loss window, but it also makes write availability and latency depend on replica health and quorum path RTT. A slow or unavailable replica can now block progress that async replication would have allowed.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "replication",
+        "durability",
+        "availability"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "distributed-systems/replication.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Single-Leader (Primary-Replica)",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "sync replication lowers acknowledged data-loss risk",
+        "it raises dependency on replica responsiveness"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-replication-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/replication",
+      "pagePath": "distributed-systems/replication.md",
+      "pageTitle": "Replication",
+      "question": "Why do read-your-writes and monotonic reads fail when clients bounce across lagging replicas?",
+      "answer": "Because those guarantees are client-observation properties, not automatic side effects of having replicas. If a client writes through one path and then reads from a different lagging replica, it may see older state. If it later lands on an even staler replica, it can violate monotonic reads too. Replica routing and version fencing are part of correctness.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "replication-lag",
+        "session-guarantees",
+        "routing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/replication.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Replication Lag Pathologies",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "replica hopping breaks client-centric guarantees under lag",
+        "routing and minimum-version logic are correctness tools"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-replication-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/replication",
+      "pagePath": "distributed-systems/replication.md",
+      "pageTitle": "Replication",
+      "question": "In leaderless replication with `N=3, W=2, R=2`, why can anomalies still happen even though `W+R>N`?",
+      "answer": "Because quorum overlap reduces stale-read risk but does not eliminate concurrent-write ambiguity, clock-order problems, or conflict-resolution pathologies. You can still observe divergent versions that require reconciliation, especially when writes race or replicas temporarily accept different histories. Quorum math helps, but it is not a blanket guarantee of single-copy behavior.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "leaderless-replication",
+        "quorum",
+        "anomalies"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/replication.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Leaderless Replication (Dynamo Family)"
+      ],
+      "answerChecklist": [
+        "quorum overlap is not the same as linearizability",
+        "concurrent writes and reconciliation still create anomalies"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "distributed-systems-consensus-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consensus",
+      "pagePath": "distributed-systems/consensus.md",
+      "pageTitle": "Consensus",
+      "question": "Why is it safe for a new Raft leader to overwrite entries from an old leader?",
+      "answer": "Because Raft only guarantees permanence for committed history, not for every appended entry. Uncommitted entries from an old leader may be rolled back during log reconciliation if they were never replicated strongly enough to become committed. The protocol’s term rules, vote constraints, and log-matching property ensure that committed entries survive while unstable history can be safely replaced.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "raft",
+        "consensus",
+        "log-reconciliation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/consensus.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Raft Mechanics",
+        "Raft Failure Handling"
+      ],
+      "answerChecklist": [
+        "only committed entries are guaranteed durable in Raft history",
+        "uncommitted suffixes can be overwritten safely"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-consensus-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consensus",
+      "pagePath": "distributed-systems/consensus.md",
+      "pageTitle": "Consensus",
+      "question": "Why does Raft require majority replication in the current term before the leader can mark entries committed?",
+      "answer": "Because committing purely on 'stored on a majority somewhere' is not enough across leadership changes. The current-term commit rule prevents subtle cross-term cases where an entry appears durable but can still be overturned by a future leader with a different safe history. Once a current-term entry is majority-replicated, the leader can safely infer commitment of the preceding prefix too.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "raft",
+        "commit-rule",
+        "safety"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Raft Mechanics"
+      ],
+      "answerChecklist": [
+        "current-term majority is a safety rule, not an optimization",
+        "it prevents cross-term false commitment"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-consensus-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consensus",
+      "pagePath": "distributed-systems/consensus.md",
+      "pageTitle": "Consensus",
+      "question": "In a 5-member etcd cluster where 2 members are partitioned away, what should happen to writes and linearizable reads on the remaining 3?",
+      "answer": "The remaining 3 still form a majority, so they can continue serving writes and linearizable reads if the leader is on that side or can be reelected there. The minority 2 must not continue strict progress because they cannot prove quorum. Watch progress follows the committed history on the majority side; the minority side can only stall or serve stale local state if clients use weaker paths.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "etcd",
+        "quorum",
+        "linearizable-reads"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/consensus.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Consensus-backed control plane architecture (etcd/Consul/TiKV-like)",
+        "etcd Operational Mechanics"
+      ],
+      "answerChecklist": [
+        "majority side can continue strict progress",
+        "minority side must not continue authoritative writes"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "distributed-systems-failures-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-failures",
+      "pagePath": "distributed-systems/distributed-failures.md",
+      "pageTitle": "Distributed Failures",
+      "question": "Why are gray failures often more dangerous operationally than clean crash-stop failures?",
+      "answer": "Because binary health checks often pass while the node is still degrading user-visible correctness or tail latency. A gray-failing component can stay in rotation, trigger retries, distort load balancing, and poison failover decisions longer than a hard crash would. Clean crashes are easier to route around than inconsistent slowness.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gray-failures",
+        "tail-latency",
+        "health-checks"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/distributed-failures.md",
+        "debugging/high-latency.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Failure Taxonomy",
+        "Gray Failures"
+      ],
+      "answerChecklist": [
+        "gray failures evade binary health checks",
+        "they often amplify through retries and bad control-loop reactions"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-failures-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-failures",
+      "pagePath": "distributed-systems/distributed-failures.md",
+      "pageTitle": "Distributed Failures",
+      "question": "Why can retry storms prevent a degraded service from recovering even after the original fault is fixed?",
+      "answer": "Because retries convert one failing request stream into a larger synthetic load stream. Once the dependency starts to recover, the piled-up clients can immediately hammer it again, consuming the very capacity it needs to stabilize. Without budgets, jitter, and caps, retries become an amplifier rather than a resilience mechanism.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "retries",
+        "cascading-failure",
+        "recovery"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/distributed-failures.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Cascading Failures",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "retries multiply load on an already hurt dependency",
+        "recovery can be repeatedly crushed without retry budgets and jitter"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-failures-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-failures",
+      "pagePath": "distributed-systems/distributed-failures.md",
+      "pageTitle": "Distributed Failures",
+      "question": "Why do fencing tokens matter after leader replacement or failover, instead of relying only on the old leader noticing it lost ownership?",
+      "answer": "Because the old leader may be partitioned, paused, or simply late to learn the truth. Fencing turns authority into a monotonic token that downstream systems can check independently, so stale owners cannot continue writing after a replacement takes over. Without fencing, safety depends on hope that the old owner stops in time.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "fencing",
+        "failover",
+        "ownership"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/distributed-failures.md",
+        "distributed-systems/distributed-transactions.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Split-Brain",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "old owners may keep acting after losing authority",
+        "fencing lets downstream systems reject stale epochs explicitly"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-transactions-q01",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-transactions",
+      "pagePath": "distributed-systems/distributed-transactions.md",
+      "pageTitle": "Distributed Transactions",
+      "question": "Why do participants in 2PC block in an in-doubt state after the coordinator fails?",
+      "answer": "Because they have durably promised to commit if instructed, but they do not yet know the final decision. If they unilaterally guess, they can violate atomicity relative to peers that may have seen a different outcome. The blocking behavior is not an implementation accident; it is the price of preserving atomic commit under coordinator failure.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "2pc",
+        "blocking",
+        "atomic-commit"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/distributed-transactions.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Two-Phase Commit (2PC)",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "prepared participants know they voted yes but not the final decision",
+        "blocking preserves atomicity under uncertainty"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-transactions-q02",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-transactions",
+      "pagePath": "distributed-systems/distributed-transactions.md",
+      "pageTitle": "Distributed Transactions",
+      "question": "What does an idempotency key actually protect, and what still breaks without broader system discipline?",
+      "answer": "An idempotency key protects one operation boundary by making retries return the same externally visible result instead of replaying the side effect. It does not automatically fix downstream duplicate processing, stale lock holders, compensation bugs, or cross-system ordering races. Idempotency helps at the API boundary, but the rest of the pipeline still needs dedupe or safe side-effect design.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "idempotency",
+        "retries",
+        "side-effects"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "distributed-systems/distributed-transactions.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Idempotency",
+        "Exactly-Once Delivery and Processing"
+      ],
+      "answerChecklist": [
+        "idempotency keys protect one operation boundary",
+        "downstream duplication and ordering still require separate controls"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "distributed-systems-transactions-q03",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/distributed-transactions",
+      "pagePath": "distributed-systems/distributed-transactions.md",
+      "pageTitle": "Distributed Transactions",
+      "question": "Why is outbox plus CDC often the more practical choice than XA or 2PC across services?",
+      "answer": "Because it keeps strong atomicity local to one database transaction, then uses log-based publication and idempotent consumers to move state outward. That avoids long-lived distributed locks and coordinator blocking while still closing the classic dual-write race between a database commit and message publish. The trade is eventual propagation and the need for consumer dedupe instead of global synchronous atomicity.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "outbox",
+        "cdc",
+        "distributed-transactions"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/distributed-transactions.md",
+        "distributed-systems/replication.md",
+        "data-systems/kafka.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Outbox + CDC path",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "outbox keeps atomicity local to one durable transaction",
+        "it avoids dual-write races without full cross-service 2PC"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "distributed-systems-consensus-q04",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/consensus",
+      "pagePath": "distributed-systems/consensus.md",
+      "pageTitle": "Consensus",
+      "question": "Why can correct Raft consensus still produce split-brain behavior at the application level?",
+      "answer": "Because Raft only governs the replicated log and leadership of the consensus group, not every side effect the application may perform around it. The log can remain safe while clients, caches, external storage systems, or downstream workers still act on stale leadership or stale epoch information. If the application does not fence old leaders, gate writes on committed epochs, or align external side effects with the consensus boundary, two actors can appear authoritative even though the Raft cluster itself never violated safety. The split-brain is therefore often in ownership enforcement outside the replicated state machine, not in the consensus algorithm.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "raft",
+        "consensus",
+        "split-brain",
+        "fencing",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/consensus.md",
+        "distributed-systems/distributed-failures.md",
+        "service-architecture/sharding-discovery-and-config.md",
+        "distributed-systems/distributed-transactions.md"
+      ],
+      "sourceSections": [
+        "Safety properties",
+        "Leader authority",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "separate consensus safety from application-side authority and side effects",
+        "recognize that stale leaders can keep acting unless fencing or epoch checks exist",
+        "check whether external systems honor committed ownership boundaries",
+        "treat caches, service discovery, and client routing as possible split-brain amplifiers",
+        "understand that correct Raft does not automatically make the whole application single-writer safe"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "distributed-systems-replication-q04",
+      "topic": "distributed-systems",
+      "pageId": "distributed-systems/replication",
+      "pagePath": "distributed-systems/replication.md",
+      "pageTitle": "Replication",
+      "question": "A distributed cache shows stale reads even though replication lag is under 10ms. What's happening?",
+      "answer": "Replication lag alone does not define what a reader is allowed to observe. A cache can return stale data because the client is reading from a replica without session guarantees, because invalidation paths are asynchronous, because local TTL or lease policy preserved an old value, or because read routing and write acknowledgment semantics are weaker than operators assume. Ten milliseconds of lag is small in wall-clock terms but still enough for read-after-write violations, and some stale reads are caused by cache-coherency or client-affinity rules rather than by log shipping delay at all. The right diagnosis is to trace the read-consistency contract end to end, from write acknowledgment and replica application to invalidation and client routing.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "replication",
+        "stale-reads",
+        "cache",
+        "consistency",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "distributed-systems/replication.md",
+        "distributed-systems/consistency-models.md",
+        "data-systems/redis.md",
+        "service-architecture/caching-queues-and-backpressure.md"
+      ],
+      "sourceSections": [
+        "Replication semantics",
+        "Consistency expectations",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "replication lag is only one contributor to observed staleness",
+        "check read-after-write and session-guarantee assumptions, not just lag metrics",
+        "include invalidation, TTL, lease, and client-routing behavior in the diagnosis",
+        "separate replica-apply delay from cache-coherency and acknowledgment-boundary issues",
+        "trace the consistency contract from write acceptance to the reader actually consulted"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

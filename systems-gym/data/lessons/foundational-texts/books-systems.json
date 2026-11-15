@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-books-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-systems",
+  "pagePath": "foundational-texts/books-systems.md",
+  "title": "Books Systems",
+  "estimatedDuration": "6m",
+  "script": "Systems books are most useful when you stop asking whether they are canonical and start asking what part of your judgment they repair. The mental model for this page is that each strong systems book gives you one durable lens. OSTEP gives you the operating-system lens: virtualization, concurrency, and persistence as resource-management control problems. Systems Performance gives you the evidence lens: CPU, memory, storage, and network as measurable bottlenecks rather than hunches. CS:APP gives you the machine lens: bits, memory hierarchy, virtual memory, and exceptional control flow as the reasons high-level code behaves the way it does under pressure.\n\nThe important teaching move is not to read these as separate genres. OSTEP explains why kernel behavior under load is predictable. Systems Performance teaches you how to observe that behavior without guessing. CS:APP explains why locality, memory hierarchy, and VM details keep showing up in incidents that look at first like application problems. Together they close a common senior-engineer gap: plenty of tool familiarity, but no unified model for why the tools are showing what they are showing.\n\nUse these books as companions, not trophies. Read them with a concrete question in mind and extract the invariant that transfers across stacks. If a book makes Linux pages, perf traces, cache misses, or VM behavior feel less magical, it is doing its job. The goal is not to finish a shelf. It is to make future debugging and design work feel less like folklore and more like explanation.",
+  "sections": [
+    {
+      "title": "Each Book Repairs A Lens",
+      "text": "OSTEP builds the OS lens, Systems Performance builds the evidence lens, and CS:APP builds the machine lens.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Them Together",
+      "text": "These books are strongest when combined: one explains the mechanism, one explains the evidence, and one explains the machine-level cause.",
+      "startPercent": 38
+    },
+    {
+      "title": "Read For Transfer",
+      "text": "Treat systems books as references that sharpen invariants you can carry into incidents and design reviews, not as one-time prestige reads.",
+      "startPercent": 75
+    }
+  ]
+}

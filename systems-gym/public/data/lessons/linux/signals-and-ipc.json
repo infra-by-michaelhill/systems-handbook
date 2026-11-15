@@ -1,0 +1,26 @@
+{
+  "id": "linux-signals-and-ipc",
+  "topic": "linux",
+  "pageId": "linux/signals-and-ipc",
+  "pagePath": "linux/signals-and-ipc.md",
+  "title": "Signals and Ipc",
+  "estimatedDuration": "7m",
+  "script": "Signals and IPC are control-flow mechanisms, not just APIs. Signals interrupt execution asynchronously. Pipes, sockets, shared memory, message queues, and other IPC primitives each carry different buffering, ordering, and failure semantics.\n\nSignals are especially dangerous when engineers treat them like normal function calls. Handler safety, restart behavior, pending masks, and delivery rules shape whether a program shuts down cleanly or becomes flaky under load. IPC choices matter just as much because they define how producers and consumers coordinate, block, and fail when buffers fill or peers disappear.\n\nThe useful mental model is that every IPC primitive encodes a contract. Pipes are byte streams with backpressure. Shared memory is fast but shifts synchronization burden onto the application. Signals are lightweight notifications but poor vehicles for complex work. Good production behavior depends on matching that contract to the workload.\n\nOperationally, many strange hangs and shutdown bugs are really signal or IPC semantics made visible. Once you identify the primitive and its contract, the incident becomes much easier to reason about.",
+  "sections": [
+    {
+      "title": "Control Flow Is Part Of The Interface",
+      "text": "Signals and IPC mechanisms change how code blocks, wakes, retries, and fails, so they should be treated as behavior contracts rather than plumbing.",
+      "startPercent": 0
+    },
+    {
+      "title": "Handlers And Buffers Have Semantics",
+      "text": "Async-signal safety, restart behavior, buffer capacity, and peer shutdown rules explain many production edge cases.",
+      "startPercent": 36
+    },
+    {
+      "title": "Match Primitive To Workload",
+      "text": "Reliable systems come from using each IPC mechanism for the kind of coordination it is actually good at rather than forcing one primitive to do everything.",
+      "startPercent": 72
+    }
+  ]
+}

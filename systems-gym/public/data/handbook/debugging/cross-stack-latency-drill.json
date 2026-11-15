@@ -1,0 +1,67 @@
+{
+  "id": "debugging/labs/cross-stack-latency-drill",
+  "topic": "debugging",
+  "pageId": "debugging/labs/cross-stack-latency-drill",
+  "pagePath": "debugging/labs/cross-stack-latency-drill.md",
+  "title": "Incident Drill: API Latency, Kernel Root Cause",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "debugging/methodology.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: API Latency, Kernel Root Cause\n\n**Type**: Incident Drill\n**Section**: debugging/methodology.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA user-facing API shows rising p99 latency and intermittent timeouts. Application CPU is moderate and error logs are sparse. The real root cause is later found in kernel-level packet processing on one host class. Your task is to get there without wasting time on false leads.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/debugging/cross-stack-latency\ncd ~/labs/debugging/cross-stack-latency\ncat > evidence.txt <<'EOF'\ningress qps steady\napi p99: 180ms -> 2.4s\napi error rate: 0.4% -> 2.1%\napp cpu: 42%\ndb latency unchanged\ntrace waterfall: request time mostly before first downstream span\n/proc/net/softnet_stat shows dropped packets increasing on affected nodes\none CPU core per node near 100% softirq\nNIC rx_dropped low\nrecent change: irq affinity tuning script rolled out to this node group\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Narrow the layer\nState which branch you would deprioritize first:\n- database slowdown\n- application hot path\n- network/kernel receive path\n\n### Exercise 2: Explain the key evidence\nWhy do these two clues matter together?\n- trace time spent before downstream spans\n- one core pegged in softirq on affected nodes\n\n### Exercise 3: Choose the first mitigation\nPick one:\n- roll back the IRQ affinity change\n- scale the API deployment\n- add database replicas\n- tune request timeouts higher\n\n### Exercise 4: Define the confirmation signals\nName the first three metrics or commands you would watch after mitigation.\n\n## Validation\nYou should conclude:\n- the symptom starts at the API layer\n- the decisive evidence points into host receive-path imbalance\n- rolling back or correcting IRQ affinity is the best first mitigation\n\n## Discussion\nThis is an explicit cross-stack drill: user-visible latency originates in the application, but the causal bottleneck is below the application entirely.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-narrow-the-layer",
+      "title": "Exercise 1: Narrow the layer",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-key-evidence",
+      "title": "Exercise 2: Explain the key evidence",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-mitigation",
+      "title": "Exercise 3: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-confirmation-signals",
+      "title": "Exercise 4: Define the confirmation signals",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

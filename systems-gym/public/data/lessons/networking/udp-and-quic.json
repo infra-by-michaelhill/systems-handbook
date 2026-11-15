@@ -1,0 +1,26 @@
+{
+  "id": "networking-udp-and-quic",
+  "topic": "networking",
+  "pageId": "networking/udp-and-quic",
+  "pagePath": "networking/udp-and-quic.md",
+  "title": "Udp and Quic",
+  "estimatedDuration": "7m",
+  "script": "UDP and QUIC solve different problems even though QUIC rides on top of UDP. UDP is a minimal datagram substrate with almost no built-in guarantees. QUIC is a full transport protocol implemented in user space, using UDP as its packet carrier.\n\nThat distinction matters operationally. With plain UDP, reliability, ordering, and congestion behavior are your responsibility. With QUIC, those controls exist, but they now live outside the kernel’s traditional TCP machinery and observability paths. That changes how you debug, load-balance, and secure the traffic.\n\nUDP failures are often silent because drops, buffer overflow, and firewall behavior do not always produce rich feedback. QUIC adds stream multiplexing, retransmission, congestion control, and TLS, but it also pushes more CPU and telemetry responsibility to endpoints and libraries. Traditional packet tools often lose semantic visibility because payloads are encrypted and transport logic is in user space.\n\nOperationally, the question is not whether UDP or QUIC is modern. It is which side should own transport semantics and whether your platform can observe and govern them effectively.",
+  "sections": [
+    {
+      "title": "Udp Is A Substrate, Quic Is A Transport",
+      "text": "UDP provides datagrams with minimal guarantees, while QUIC builds reliability, streams, congestion control, and TLS on top of it in user space.",
+      "startPercent": 0
+    },
+    {
+      "title": "Silence Is A Common Failure Mode",
+      "text": "Drops, buffer overflow, middleboxes, and path quirks often affect UDP-family protocols without producing the kind of feedback TCP operators are used to.",
+      "startPercent": 36
+    },
+    {
+      "title": "Observability Must Move Upstack",
+      "text": "Because QUIC hides transport behavior inside encrypted user-space logic, endpoint telemetry becomes critical for debugging and capacity work.",
+      "startPercent": 72
+    }
+  ]
+}

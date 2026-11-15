@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-cluster-observability",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/cluster-observability",
+  "pagePath": "compute-platforms/cluster-observability.md",
+  "title": "Cluster Observability",
+  "estimatedDuration": "7m",
+  "script": "This lesson explains observability for compute platforms as a way to separate useful work from apparent activity. The platform view that matters most is not whether GPUs are allocated. It is whether the cluster is delivering the expected work cleanly, fairly, and predictably.\n\nOperators need signals that separate capacity shortage from fragmentation, stragglers from averages, and healthy utilization from silent waste. Queue growth, delivered GPU-hours, canary-job behavior, ECC trends, XID patterns, and node-health churn often tell the truth earlier than high-level allocation metrics.\n\nThe important point is that averages lie easily in clustered systems. One bad node or one hot shard can hurt a synchronous workload while fleet-wide dashboards still look acceptable. Observability must therefore include skew, outliers, and trend changes, not just global means.\n\nA useful cluster-observability program helps answer three questions quickly: are we short on capacity, are we losing work to health or policy problems, and where is the asymmetry that averages are hiding?",
+  "sections": [
+    {
+      "title": "Allocated Is Not Delivered",
+      "text": "Cluster observability must distinguish assigned resources from useful work completed at the quality the platform promises.",
+      "startPercent": 0
+    },
+    {
+      "title": "Averages Hide Stragglers",
+      "text": "Outliers and skew often explain synchronous-job pain long before global utilization dashboards look obviously broken.",
+      "startPercent": 39
+    },
+    {
+      "title": "Ask The Platform-Level Questions",
+      "text": "Good observability tells you whether the problem is capacity, health, policy, or imbalance rather than only showing that the cluster is busy.",
+      "startPercent": 75
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "id": "sre/labs/error-budget-review-lab",
+  "topic": "sre",
+  "pageId": "sre/labs/error-budget-review-lab",
+  "pagePath": "sre/labs/error-budget-review-lab.md",
+  "title": "Lab: Error Budget Review",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Error Budget Review\n\n**Type**: Hands-on Lab\n**Section**: sre/foundations.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor\n\n## Objective\n\nTranslate an SLO into an explicit monthly error budget and define what actions are allowed when the budget is healthy, at risk, or exhausted.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/sre/error-budget\ncd ~/labs/sre/error-budget\ncat > slo.txt <<'EOF'\nService objective: 99.9% monthly availability\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Compute the monthly budget\nWrite down the allowed monthly downtime for 99.9%.\n\n### Exercise 2: Define three policy states\nDescribe:\n- healthy budget\n- fast-burn / at-risk\n- exhausted\n\n### Exercise 3: Tie policy to change\nState what rollout or launch policy changes at each state.\n\n## Validation\n- the policy should connect error budget state to operational decision, not only to reporting\n\n## Teardown\n\n```bash\nrm -rf ~/labs/sre/error-budget\n```\n\n## Discussion\nAn error budget is only useful if it changes what the team does.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-compute-the-monthly-budget",
+      "title": "Exercise 1: Compute the monthly budget",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-define-three-policy-states",
+      "title": "Exercise 2: Define three policy states",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-tie-policy-to-change",
+      "title": "Exercise 3: Tie policy to change",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "data-systems-workflow-orchestration-and-backfills",
+  "topic": "data-systems",
+  "pageId": "data-systems/workflow-orchestration-and-backfills",
+  "pagePath": "data-systems/workflow-orchestration-and-backfills.md",
+  "title": "Workflow Orchestration and Backfills",
+  "estimatedDuration": "9m",
+  "script": "Workflow orchestrators are often overcredited. They are control planes for coordinating desired order, retries, and execution history, but they do not make downstream systems transactional by themselves. That distinction matters because many data incidents start with green scheduler state and end with missing partitions, duplicate rows, or partially applied side effects.\n\nA useful mental model is to separate the orchestrator from the data plane. The orchestrator knows that task A should run before task B and that a run happened at a particular interval. The data plane owns the actual durable effects in object storage, tables, queues, or databases. If those two layers drift apart, the scheduler can report success while the system users care about is wrong. That is why reconciliation between control-plane history and data-plane artifacts is a first-class reliability concern, not a nice-to-have.\n\nBackfills make this gap much more dangerous. A backfill is not merely rerunning old work. It is a controlled replay of historical intervals or partitions using current code, current schemas, current infrastructure, and current downstream dependencies. That means every backfill is both a capacity event and a correctness event. You are asking the platform to revisit history under today’s assumptions, which may no longer match the original execution environment.\n\nThe two most dangerous knobs are concurrency and idempotence. Concurrency determines how much pressure the replay puts on object stores, catalogs, cluster schedulers, and sinks. Idempotence determines whether retries and replays are safe or whether they duplicate rows, resend notifications, or overwrite good data with partial results. A workflow engine can fan out historical runs easily. That does not mean the rest of the system can absorb them safely.\n\nCatchup policy deserves the same seriousness. Automatic generation of missed intervals may look convenient, but it can create surprise load spikes or replay semantics no one intended. The operator question is not \"can the scheduler create runs?\" It is \"what downstream work becomes visible, and at what rate, if it does?\"\n\nThis is why safe backfill design starts with explicit boundaries. What exact interval or partition set is being replayed? What destinations will it write to? Are tasks using deterministic overwrite, manifest swaps, merge keys, or append-only writes? What validation proves the durable result rather than just task completion? If those answers are vague, the backfill is not ready.\n\nThe staff-level lesson is that orchestration reliability is less about DAG prettiness and more about governance over replay. Treat backfills like controlled production changes. Bound the scope, cap the concurrency, define replay-safe output semantics, and verify data-plane state independently of scheduler green lights. That is what turns a workflow engine from a task launcher into a trustworthy control plane.",
+  "sections": [
+    {
+      "title": "Orchestrators Coordinate But Do Not Commit",
+      "text": "Schedulers track desired execution order and history, but the real durable outputs still live in external systems that must be verified separately.",
+      "startPercent": 0
+    },
+    {
+      "title": "Backfills Replay History Under Today’s Assumptions",
+      "text": "Historical replay multiplies load and side-effect risk because current code and infrastructure are being pointed at past intervals.",
+      "startPercent": 28
+    },
+    {
+      "title": "Concurrency And Idempotence Are The Dangerous Knobs",
+      "text": "Replay becomes unsafe when control-plane fanout exceeds infrastructure capacity or when task outputs cannot tolerate retry and duplicate execution.",
+      "startPercent": 56
+    },
+    {
+      "title": "Govern Replay Like A Production Change",
+      "text": "Safe backfills require bounded scope, explicit concurrency, replay-safe task semantics, and validation of durable output rather than just green task state.",
+      "startPercent": 83
+    }
+  ]
+}

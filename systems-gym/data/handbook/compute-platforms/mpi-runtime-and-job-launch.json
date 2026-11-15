@@ -1,0 +1,116 @@
+{
+  "id": "compute-platforms/mpi-runtime-and-job-launch",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/mpi-runtime-and-job-launch",
+  "pagePath": "compute-platforms/mpi-runtime-and-job-launch.md",
+  "title": "MPI Runtime and Job Launch",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md",
+    "compute-platforms/slurm.md"
+  ],
+  "keyQuestions": [
+    "Why does an MPI job hang at launch even though every allocated node is healthy?",
+    "What is the operational difference between `mpirun`, `srun`, and PMIx-backed launch paths?",
+    "How do rank placement and CPU binding decisions change collective performance and tail latency?",
+    "Why can one bad environment variable create a full-cluster job failure with no obvious hardware issue?",
+    "What happens when one rank exits early in a tightly coupled job?",
+    "How do you distinguish transport bootstrap failure from application deadlock?",
+    "When should MPI runtime state be delegated to Slurm, and when should it remain inside the MPI stack?",
+    "Which signals prove a launch failure is auth, fabric, hostlist, or process-manager related?"
+  ],
+  "rawMarkdown": "# MPI Runtime and Job Launch\n\n## Key Questions\n1. Why does an MPI job hang at launch even though every allocated node is healthy?\n2. What is the operational difference between `mpirun`, `srun`, and PMIx-backed launch paths?\n3. How do rank placement and CPU binding decisions change collective performance and tail latency?\n4. Why can one bad environment variable create a full-cluster job failure with no obvious hardware issue?\n5. What happens when one rank exits early in a tightly coupled job?\n6. How do you distinguish transport bootstrap failure from application deadlock?\n7. When should MPI runtime state be delegated to Slurm, and when should it remain inside the MPI stack?\n8. Which signals prove a launch failure is auth, fabric, hostlist, or process-manager related?\n\n## Mental Model\nMPI launch is a distributed control-plane event before it is an application event. The runtime must discover nodes, create process managers, propagate environment, establish out-of-band control channels, and then bind ranks to CPUs, memory, and NICs correctly. If any of those steps is inconsistent across nodes, the job can fail before useful compute begins.\n\n## Control Flow / Architecture\nTypical Slurm-backed MPI launch path:\n\n1. Scheduler grants an allocation and exposes node list and task layout.\n2. Launcher (`srun`, `mpirun`, or wrapper) starts per-node agents.\n3. Process manager exchanges rank metadata and bootstrap addresses.\n4. PMIx or PMI wireup shares environment, rank IDs, and job topology.\n5. MPI library selects transport:\n   - shared memory for local ranks\n   - TCP or RDMA fabric for remote ranks\n6. Ranks enter `MPI_Init`, establish communicators, and begin application work.\n\nOperational control points:\n- hostlist correctness\n- rank count and slot count agreement\n- environment propagation\n- CPU and NUMA binding\n- fabric bootstrap endpoint reachability\n\n## Internal Mechanics\n### Launchers and process managers\n- `srun`:\n  - Slurm-native launcher\n  - good when scheduler should own task startup and accounting\n- `mpirun` / `mpiexec`:\n  - MPI-stack launcher\n  - common when runtime-specific startup or mapping rules matter\n- PMIx / PMI:\n  - metadata exchange layer between scheduler and MPI runtime\n  - mismatched versions are a common cause of startup failure\n\n### Rank mapping and binding\nRank placement choices:\n- by slot\n- by core\n- by socket\n- by NUMA domain\n\nBad placement causes:\n- remote NUMA memory access\n- shared LLC contention\n- NIC or GPU affinity mismatch\n- inconsistent collective timing across ranks\n\nUseful commands:\n\n```bash\nsrun --cpu-bind=verbose -n 8 hostname\nlstopo\nnumactl --hardware\n```\n\n### Environment propagation\nMPI jobs depend on more environment than most services:\n- `LD_LIBRARY_PATH`\n- module-injected compiler or MPI paths\n- fabric selectors such as `UCX_NET_DEVICES` or `NCCL_SOCKET_IFNAME`\n- PMI and PMIx library paths\n\nOne node with stale environment can fail the whole job because communicator setup is global.\n\n### Failure modes at `MPI_Init`\nCommon launch failures:\n- PMI/PMIx handshake mismatch\n- Munge or scheduler auth mismatch\n- hostlist resolves to wrong interface\n- firewall or security policy blocking bootstrap ports\n- fabric library chooses unusable device\n- rank oversubscription or slot mismatch\n\n### Early-rank failure semantics\nIn tightly coupled jobs, one rank exiting usually means:\n- communicator failure\n- collective hang or abort\n- job teardown by launcher or scheduler\n\nThis is operationally different from queue-based batch systems where one worker failure may be tolerated. MPI launch and teardown should be treated as all-or-nothing unless the runtime explicitly supports failure-tolerant execution.\n\n## Operational Relevance\n- Startup failures waste expensive cluster time before useful work begins.\n- Correct binding and environment propagation often matter more than incremental code tuning for large jobs.\n- MPI launch paths are a frequent integration boundary between Slurm, fabric libraries, container runtimes, and user environments.\n- Stable launch behavior is a prerequisite for AI training jobs that still rely on MPI-style bootstrap even when collectives are handled by NCCL or UCX.\n\n## Debugging / Failure Scenarios\n### Scenario: job hangs in `MPI_Init`\n- Check:\n  - PMI/PMIx compatibility\n  - launcher output from all nodes\n  - bootstrap interface selection\n  - firewall and security policy on ephemeral control ports\n\n### Scenario: launch succeeds, performance is erratic\n- Likely placement or binding issue.\n- Validate:\n  - rank-to-core mapping\n  - NUMA locality\n  - NIC/GPU affinity\n\n### Scenario: one node works interactively but fails under scheduler launch\n- Usually environment or auth drift between login shell and batch environment.\n- Compare:\n  - module state\n  - exported variables\n  - effective launcher command inside allocation\n\n## Observability\n- launch latency from allocation granted to first application log line\n- `MPI_Init` duration by job size\n- rank startup skew\n- failed launch reason by runtime, fabric, or auth category\n- CPU and NUMA binding reports\n- fabric device chosen per rank\n\nHigh-signal evidence:\n- launcher stderr with per-node timestamps\n- PMIx/PMI version and library path\n- rank mapping and binding dump\n\n## References\n- [compute-platforms/slurm.md](slurm.md)\n- [networking/rdma-and-hpc-fabric.md](../networking/rdma-and-hpc-fabric.md)\n- [linux/processes-and-threads.md](../linux/processes-and-threads.md)\n- [orchestration/container-runtimes.md](../orchestration/container-runtimes.md)\n- MPI and PMIx implementation documentation for the runtime in use\n\n## Labs\n- Design prompt: write the exact launch path for one production MPI or NCCL job, including scheduler, process manager, environment source, binding policy, and failure boundary.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "launchers-and-process-managers",
+      "title": "Launchers and process managers",
+      "level": 3
+    },
+    {
+      "id": "rank-mapping-and-binding",
+      "title": "Rank mapping and binding",
+      "level": 3
+    },
+    {
+      "id": "environment-propagation",
+      "title": "Environment propagation",
+      "level": 3
+    },
+    {
+      "id": "failure-modes-at-mpi_init",
+      "title": "Failure modes at `MPI_Init`",
+      "level": 3
+    },
+    {
+      "id": "early-rank-failure-semantics",
+      "title": "Early-rank failure semantics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-job-hangs-in-mpi_init",
+      "title": "Scenario: job hangs in `MPI_Init`",
+      "level": 3
+    },
+    {
+      "id": "scenario-launch-succeeds-performance-is-erratic",
+      "title": "Scenario: launch succeeds, performance is erratic",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-node-works-interactively-but-fails-under-scheduler-launch",
+      "title": "Scenario: one node works interactively but fails under scheduler launch",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

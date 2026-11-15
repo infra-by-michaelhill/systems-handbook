@@ -1,0 +1,114 @@
+{
+  "id": "security/foundations",
+  "topic": "security",
+  "pageId": "security/foundations",
+  "pagePath": "security/foundations.md",
+  "title": "Security Foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "A new internal service handles model weights. Walk through STRIDE for this service. Which threat categories are highest priority?",
+    "\"Our network is private so we don't need mTLS between services.\" What threat does this reasoning fail to address?",
+    "You need to grant a third-party vendor access to a monitoring dashboard. How do you apply least-privilege to this access grant?"
+  ],
+  "rawMarkdown": "# Security Foundations\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A new internal service handles model weights. Walk through STRIDE for this service. Which threat categories are highest priority?\n2. \"Our network is private so we don't need mTLS between services.\" What threat does this reasoning fail to address?\n3. You need to grant a third-party vendor access to a monitoring dashboard. How do you apply least-privilege to this access grant?\n\n## Mental Model\n\nSecurity engineering is about **making attacks expensive relative to the value they yield**. A perfectly secure system is unusable; a usable system has an attack surface. The discipline is not eliminating risk — it is understanding which risks are worth accepting, which can be reduced cheaply, and which require investment.\n\nThe infrastructure engineer's frame: security failures are system design failures. A misconfigured IAM role, an unencrypted secret in an environment variable, or an unauthenticated internal API are engineering mistakes, not failures of vigilance. The right fix is automation and secure defaults, not telling engineers to be more careful.\n\n## Control Flow / Architecture\n\n### STRIDE threat categories\n\n| Category | Question | Infrastructure example |\n|---|---|---|\n| **S**poofing | Can an attacker impersonate a legitimate identity? | Stolen JWT, forged service account token |\n| **T**ampering | Can an attacker modify data in transit or at rest? | MitM on unencrypted internal HTTP, model weight file modification |\n| **R**epudiation | Can an attacker deny having taken an action? | API call with no audit log, anonymous access to management plane |\n| **I**nformation Disclosure | Can an attacker read data they shouldn't? | Unencrypted S3 bucket, secrets in environment variables, overly verbose error messages |\n| **D**enial of Service | Can an attacker exhaust resources? | Unbounded GPU memory request, unauthenticated API with no rate limit |\n| **E**levation of Privilege | Can an attacker gain capabilities beyond their authorization? | Container running as root, overly permissive IAM role |\n\n### Data flow diagram (DFD) with trust boundaries\n\nA DFD with trust boundaries is the starting artifact for threat modeling. Draw every component, every data flow, and every boundary where the trust level changes.\n\n```\nInternet\n  │\n  │  (untrusted)\n  ▼\n[API Gateway]  ──── jwt auth, rate limit, TLS termination\n  │\n  │  (authenticated, rate-limited)\n  ▼\n[Inference Service]  ──── reads weights, logs requests\n  │                │\n  ▼                ▼\n[Model Storage]  [Logging Pipeline]\n(S3/NFS)        (Kafka → S3)\n```\n\nTrust boundaries:\n- Internet → API gateway: do not trust anything from the internet; validate everything.\n- API gateway → inference service: trust that authentication has been done; do not trust the content of the request.\n- Inference service → model storage: trust that the caller is the inference service (mTLS/IAM); do not trust files read from storage (validate before loading).\n\n## Internal Mechanics\n\n### 1. STRIDE applied to model weight service\n\nFor a service that stores and serves model weights:\n\n**Spoofing (High priority)**: an attacker impersonates a legitimate service to retrieve weights. Mitigation: mutual authentication (mTLS or IAM role trust policy) for every request to the weight storage service. No unauthenticated read path.\n\n**Tampering (High priority)**: an attacker modifies weights in storage to change model behavior. Mitigation: S3 Object Lock (WORM policy), weight file integrity verification (SHA256 hash checked at load time), immutable artifact registry with signed images.\n\n**Repudiation (Medium)**: an engineer downloads weights without leaving an audit trail. Mitigation: S3 access logging and CloudTrail enabled; access logs shipped to an immutable store; alerts on unusual download patterns.\n\n**Information Disclosure (Critical)**: weights exfiltrated to unauthorized parties. Mitigation: bucket policy restricts access to specific IAM roles; no public ACL; VPC endpoint access only (no public internet path); encryption at rest; DLP monitoring on outbound traffic from storage network.\n\n**Denial of Service (Medium)**: a runaway job requests weights repeatedly, exhausting storage I/O bandwidth. Mitigation: rate limiting on the weight-serving endpoint; quota on data egress per service account per hour.\n\n**Elevation of Privilege (High)**: a compromised inference service uses its storage access credentials to access other buckets or modify IAM policies. Mitigation: inference service IAM role restricted to read-only on the specific weight bucket; no IAM write permissions anywhere; resource-based bucket policy explicitly denies all other principals.\n\n**Highest priority for weight service**: Information Disclosure and Tampering. Weights are the highest-value asset; exfiltration or corruption has irreversible consequences.\n\n### 2. Why \"private network\" does not eliminate the need for mTLS\n\nThe claim \"our network is private so we don't need mTLS\" fails to address **lateral movement**: the threat from an attacker who has already compromised one component inside the network.\n\nConcrete failure scenario:\n1. An inference container is compromised via a vulnerability in a dependency (e.g., a deserialization exploit in an HTTP client library).\n2. The attacker has network access to all other services on the same internal network.\n3. Because internal services accept plain HTTP without authentication, the attacker can: read from the database, call internal admin APIs, read secrets from the metadata service.\n4. Without mTLS, there is no mechanism to verify that the request comes from the inference service rather than from the compromised container.\n\nmTLS addresses this because: every service must present a valid certificate issued by a trusted CA. A compromised container cannot forge a certificate for a different service. Even if the attacker has network access, they cannot impersonate a legitimate service.\n\n**The assume-breach principle**: design systems under the assumption that at least one component is already compromised. \"Private network\" does not mean \"uncompromised network.\" Defense in depth means that compromise of one component does not give access to all other components.\n\n### 3. Defense-in-depth for AI infrastructure\n\nNo single control is sufficient. The layers:\n\n```\nLayer 1: Network isolation\n  Training network, inference network, and management network on separate VLANs/subnets\n  Default-deny network policy\n\nLayer 2: Authentication\n  mTLS between all internal services (Istio or SPIFFE/SPIRE)\n  JWT for all external API requests\n\nLayer 3: Authorization\n  RBAC / IAM least-privilege per service\n  No wildcard permissions\n\nLayer 4: Secrets management\n  Vault dynamic credentials\n  No long-lived secrets in environment variables or config files\n\nLayer 5: Audit logging\n  Every request to sensitive endpoints logged (model weight access, inference API, admin APIs)\n  Logs shipped to an immutable store in a separate account/environment\n\nLayer 6: Supply chain\n  Signed container images\n  SBOM generation\n  Dependency pinning\n```\n\nAn attacker who defeats Layer 1 (network isolation) still encounters Layer 2 (authentication). An attacker who compromises a container with valid mTLS credentials is still limited by Layer 3 (authorization). Each layer is an independent stopping point.\n\n### 4. Least-privilege for third-party vendor access\n\nConcrete steps for granting a vendor access to a monitoring dashboard:\n\n1. **Create a dedicated identity**: a service account or IAM user scoped only to this vendor. Never share an account used for other purposes.\n2. **Scope the permission to the exact resource**: read access to the specific Grafana dashboard folder only; no access to alert configuration, data source management, or other dashboards.\n3. **Use a time-bounded credential**: OAuth token with a 30-day expiry, or a session token that expires when the engagement ends. Document the expiry date.\n4. **Require MFA** if the vendor access is interactive (human logging in, not a programmatic integration).\n5. **Enable audit logging**: log every dashboard access (user, timestamp, resource, action). This is the evidence trail if the vendor's credentials are later compromised.\n6. **Review and revoke at engagement end**: calendar reminder to revoke access when the vendor contract ends. Do not rely on the vendor to notify you.\n\n**Principle**: grant the minimum access needed for the stated purpose, for the minimum time required, with the maximum visibility (audit logging).\n\n### 5. Audit logging as a security primitive\n\nAudit logs are the foundation of: incident investigation (what happened?), access governance (who has accessed what?), and compliance (can you prove access controls are working?).\n\n**Minimum requirements for AI infrastructure audit logs**:\n- **Who**: user identity, service account, or workload identity.\n- **What**: resource accessed (model name, bucket path, API endpoint), action (read/write/delete), result (success/denied/error).\n- **When**: UTC timestamp to millisecond precision.\n- **Where**: source IP, source service name.\n\n**Log integrity**: audit logs are useless if they can be modified by the entity being audited. Logs must be shipped to a separate environment where the infrastructure operator cannot modify them (a separate AWS account with Object Lock, a SIEM with write-once storage).\n\n**Alert on audit log gaps**: if the audit log stream goes silent for > 5 minutes, alert. An attacker who can silence the audit log has effectively defeated this layer.\n\n### 6. Security vs velocity\n\nSecurity controls that block deployments or require manual approval for routine operations will be bypassed or worked around. The correct approach:\n\n- **Secure defaults**: the default behavior is secure; insecure behavior requires explicit opt-in with visibility.\n- **Automation over policy**: an automated admission webhook that rejects unsigned images is more reliable than a policy that says \"engineers must only deploy signed images.\"\n- **Visibility over blocking**: where automated blocking is not feasible, automated visibility (alerting on deviation from policy) still reduces risk.\n- **Fix the sharp edges**: a secret accidentally committed to git is usually an engineer trying to do something quickly. The fix is to make the secure path (Vault, ESO) as easy as the insecure path.\n\n## Operational Relevance\n\n- **Threat models rot.** A threat model written at service launch is outdated when a new endpoint is added or a new data type is processed. Attach threat model reviews to architecture change reviews.\n- **Security incidents are reliability incidents.** A DDoS attack, a credential compromise, or a data exfiltration are all production incidents. The incident management process applies: IC, timeline, mitigation-first, postmortem.\n- **\"Security debt\" compounds.** Each deferred security control is an accepted risk. Track security debt the same way you track reliability debt — explicitly, with owners and due dates.\n\n## Debugging / Failure Scenarios\n\n### Scenario: Unauthorized access detected in audit logs\n\n1. Identify the scope: what resources were accessed, when, by which identity?\n2. Determine if the identity is legitimate: is this a known service account? Was this access expected?\n3. If credential compromise suspected: revoke the credential immediately, even before root cause is known. The cost of a false positive (brief service disruption) is lower than the cost of continued unauthorized access.\n4. Preserve evidence: take snapshots of audit logs before they roll over. Do not modify any affected resources until forensic review is complete.\n5. Postmortem: how was this credential obtained? What data was accessed? What was the blast radius?\n\n## Observability\n\n- **Authentication failure rate**: alert on > 5× baseline authentication failures per service. Indicates credential scanning or brute-force attempt.\n- **Unusual access patterns**: access to model weights outside business hours or from unexpected source IPs.\n- **Audit log completeness**: monitor that audit log delivery is continuous; gap detection.\n- **Overprivileged credentials in use**: regularly audit which IAM permissions are actually being used vs granted (AWS Access Analyzer, GCP Policy Analyzer).\n\n## References\n- Microsoft STRIDE documentation (microsoft.com/security/blog/2007/09/11/stride-chart).\n- NIST SP 800-207: Zero Trust Architecture.\n- CISA Zero Trust Maturity Model (cisa.gov).\n- Anderson, Ross. \"Security Engineering\". Third edition. Wiley.\n- OWASP Top 10 (owasp.org/www-project-top-ten).\n\n## Labs\n- [rbac-scope-lab.md](labs/rbac-scope-lab.md)\n- [token-scope-drill.md](labs/token-scope-drill.md)\n- [stride-threat-model-lab.md](labs/stride-threat-model-lab.md)\n- [vault-kubernetes-auth-lab.md](labs/vault-kubernetes-auth-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "stride-threat-categories",
+      "title": "STRIDE threat categories",
+      "level": 3
+    },
+    {
+      "id": "data-flow-diagram-dfd-with-trust-boundaries",
+      "title": "Data flow diagram (DFD) with trust boundaries",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-stride-applied-to-model-weight-service",
+      "title": "1. STRIDE applied to model weight service",
+      "level": 3
+    },
+    {
+      "id": "2-why-private-network-does-not-eliminate-the-need-for-mtls",
+      "title": "2. Why \"private network\" does not eliminate the need for mTLS",
+      "level": 3
+    },
+    {
+      "id": "3-defense-in-depth-for-ai-infrastructure",
+      "title": "3. Defense-in-depth for AI infrastructure",
+      "level": 3
+    },
+    {
+      "id": "4-least-privilege-for-third-party-vendor-access",
+      "title": "4. Least-privilege for third-party vendor access",
+      "level": 3
+    },
+    {
+      "id": "5-audit-logging-as-a-security-primitive",
+      "title": "5. Audit logging as a security primitive",
+      "level": 3
+    },
+    {
+      "id": "6-security-vs-velocity",
+      "title": "6. Security vs velocity",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-unauthorized-access-detected-in-audit-logs",
+      "title": "Scenario: Unauthorized access detected in audit logs",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

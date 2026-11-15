@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/async-worker-pool-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/async-worker-pool-lab",
+  "pagePath": "software-engineering/labs/async-worker-pool-lab.md",
+  "title": "Lab: Async Worker Pool in Python",
+  "type": "lab",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/concurrency-and-parallelism.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Async Worker Pool in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/concurrency-and-parallelism.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.11+; CPU-only\n\n## Objective\n\nBuild a bounded `asyncio` worker pool with explicit queue limits, task deadlines, and simple progress metrics.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.11+)\n\n### Prior Reading\n- [Concurrency and Parallelism](../concurrency-and-parallelism.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/async-worker-pool\ncd ~/labs/software-engineering/async-worker-pool\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src\ntouch src/worker_pool.py\n```\n\n## Exercises\n\n### Exercise 1: Build the bounded pool\n\nCreate `src/worker_pool.py`:\n\n```python\nimport asyncio\nfrom dataclasses import dataclass, field\n\n\n@dataclass\nclass Metrics:\n    submitted: int = 0\n    completed: int = 0\n    timed_out: int = 0\n    max_queue_depth: int = 0\n    results: list[str] = field(default_factory=list)\n\n\nasync def fake_io(job: str) -> str:\n    delay = 0.05 if \"slow\" not in job else 0.3\n    await asyncio.sleep(delay)\n    return job.upper()\n\n\nasync def worker(queue: asyncio.Queue[str], metrics: Metrics) -> None:\n    while True:\n        job = await queue.get()\n        if job == \"__STOP__\":\n            queue.task_done()\n            return\n        try:\n            result = await asyncio.wait_for(fake_io(job), timeout=0.15)\n            metrics.completed += 1\n            metrics.results.append(result)\n        except asyncio.TimeoutError:\n            metrics.timed_out += 1\n        finally:\n            queue.task_done()\n\n\nasync def main() -> None:\n    jobs = [\"a\", \"b\", \"slow-c\", \"d\", \"slow-e\"]\n    metrics = Metrics()\n    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=2)\n    workers = [asyncio.create_task(worker(queue, metrics)) for _ in range(2)]\n\n    for job in jobs:\n        await queue.put(job)\n        metrics.submitted += 1\n        metrics.max_queue_depth = max(metrics.max_queue_depth, queue.qsize())\n\n    for _ in workers:\n        await queue.put(\"__STOP__\")\n\n    await queue.join()\n    await asyncio.gather(*workers)\n    print(metrics)\n\n\nif __name__ == \"__main__\":\n    asyncio.run(main())\n```\n\n### Exercise 2: Run the pool\n\nRun:\n\n```bash\npython3 src/worker_pool.py\n```\n\nExpected outcome:\n\n- fast jobs complete\n- slow jobs time out\n- queue depth never exceeds `2`\n- metrics report submitted, completed, timed-out, and max queue depth\n\n### Exercise 3: Explore the failure mode\n\nModify one variable at a time:\n\n- raise `maxsize` from `2` to `100`\n- remove the timeout wrapper\n- increase the number of slow jobs\n\nObserve how bounded work and deadlines change memory pressure and completion latency.\n\n## Validation\n\n- queue depth remains bounded\n- timed-out jobs are counted explicitly\n- the worker pool exits cleanly without dangling tasks\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/async-worker-pool\n```\n\n## Discussion\n\nThis lab shows why concurrency is not just \"more tasks.\" The real controls are the queue bound, the timeout, and the visibility into what happened when work could not complete.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-build-the-bounded-pool",
+      "title": "Exercise 1: Build the bounded pool",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-run-the-pool",
+      "title": "Exercise 2: Run the pool",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-explore-the-failure-mode",
+      "title": "Exercise 3: Explore the failure mode",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

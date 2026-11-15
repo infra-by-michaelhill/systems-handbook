@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-foundations",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/foundations",
+  "pagePath": "service-architecture/foundations.md",
+  "title": "Service Architecture Foundations",
+  "estimatedDuration": "8m",
+  "script": "A service is not just a binary behind a port. It is a control loop that admits work, spends a finite budget, depends on other control loops, and has to fail in a way that operators can reason about. Good service architecture is mostly about making those budgets and boundaries explicit before production traffic teaches you where they really are.\n\nThe most important questions are ownership and failure behavior. Who owns state? Which dependencies are hard requirements and which are optional or deferrable? Where is time spent on the request path: local compute, queueing, network transit, downstream wait, or persistence? If you cannot draw that critical path clearly, you will misdiagnose latency and overload later.\n\nStrong service design also separates planes. Control plane, data plane, and background plane should not fail in one tangled knot. A request path that depends on hot config churn or unstable discovery will look random until you realize the wrong plane sits in the critical path. Service architecture becomes much easier once those boundaries are visible.",
+  "sections": [
+    {
+      "title": "Service As Control Loop",
+      "text": "A service spends limited resources under deadlines and dependencies, so architecture should expose those budgets instead of hiding them.",
+      "startPercent": 0
+    },
+    {
+      "title": "Critical Path And Ownership",
+      "text": "Latency and reliability work start with knowing who owns state and where time is actually being consumed along the request path.",
+      "startPercent": 36
+    },
+    {
+      "title": "Separate The Planes",
+      "text": "Control, data, and background work should not depend on each other in the wrong direction or incidents become hard to reason about.",
+      "startPercent": 72
+    }
+  ]
+}

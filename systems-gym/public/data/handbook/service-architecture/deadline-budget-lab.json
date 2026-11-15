@@ -1,0 +1,88 @@
+{
+  "id": "service-architecture/labs/deadline-budget-lab",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/labs/deadline-budget-lab",
+  "pagePath": "service-architecture/labs/deadline-budget-lab.md",
+  "title": "Lab: Deadline Budgets and Bounded Retries",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "service-architecture/timeouts-retries-idempotency.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Deadline Budgets and Bounded Retries\n\n**Type**: Hands-on Lab\n**Section**: service-architecture/timeouts-retries-idempotency.md\n**Difficulty**: Intermediate\n**Time**: 60-90 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\nBuild a tiny two-hop service path in Python and observe how unbounded waits differ from explicit deadlines, bounded retries, and jittered backoff.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Service Architecture Foundations](../foundations.md)\n- [Timeouts, Retries, and Idempotency](../timeouts-retries-idempotency.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/service-architecture/deadline-budget\ncd ~/labs/service-architecture/deadline-budget\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p app\ntouch app/downstream.py app/client.py\n```\n\nCreate `app/downstream.py`:\n\n```python\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom time import sleep\n\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self) -> None:\n        if self.path == \"/fast\":\n            delay = 0.05\n            code = 200\n        elif self.path == \"/slow\":\n            delay = 1.20\n            code = 200\n        elif self.path == \"/flaky\":\n            delay = 0.40\n            code = 503\n        else:\n            delay = 0.02\n            code = 404\n\n        sleep(delay)\n        self.send_response(code)\n        self.end_headers()\n        self.wfile.write(f\"{self.path} {code}\\n\".encode())\n\n\nif __name__ == \"__main__\":\n    ThreadingHTTPServer((\"127.0.0.1\", 8081), Handler).serve_forever()\n```\n\nCreate `app/client.py`:\n\n```python\nimport random\nimport time\nimport urllib.error\nimport urllib.request\n\n\ndef fetch(path: str, timeout: float) -> tuple[int, str]:\n    started = time.monotonic()\n    req = urllib.request.Request(f\"http://127.0.0.1:8081{path}\")\n    try:\n        with urllib.request.urlopen(req, timeout=timeout) as resp:\n            body = resp.read().decode().strip()\n            return resp.status, f\"{body} in {time.monotonic() - started:.2f}s\"\n    except urllib.error.HTTPError as exc:\n        return exc.code, f\"http {exc.code} in {time.monotonic() - started:.2f}s\"\n    except Exception as exc:\n        return 599, f\"{type(exc).__name__} in {time.monotonic() - started:.2f}s\"\n\n\ndef call_with_budget(path: str, total_budget: float, retries: int) -> None:\n    deadline = time.monotonic() + total_budget\n    attempt = 0\n    while True:\n        remaining = deadline - time.monotonic()\n        if remaining <= 0:\n            print(f\"{path}: budget exhausted before attempt {attempt + 1}\")\n            return\n\n        per_hop = min(remaining, 0.35)\n        attempt += 1\n        status, detail = fetch(path, per_hop)\n        print(f\"{path}: attempt={attempt} status={status} {detail}\")\n\n        if status == 200:\n            return\n        if attempt > retries:\n            return\n\n        sleep_for = min(0.05 * (2 ** (attempt - 1)), 0.20)\n        sleep_for += random.uniform(0.0, 0.03)\n        time.sleep(sleep_for)\n\n\nif __name__ == \"__main__\":\n    print(\"No budget:\")\n    print(fetch(\"/slow\", 2.0))\n    print(fetch(\"/flaky\", 2.0))\n    print(\"\\nBounded budgets:\")\n    call_with_budget(\"/slow\", total_budget=0.80, retries=1)\n    call_with_budget(\"/flaky\", total_budget=0.80, retries=1)\n```\n\nRun the downstream service in one terminal:\n\n```bash\npython3 app/downstream.py\n```\n\nRun the client in another:\n\n```bash\npython3 app/client.py\n```\n\n## Exercises\n\n### Exercise 1: Observe the baseline\n- Run the client exactly as written.\n- Notice that `/slow` consumes most of the caller budget in a single attempt.\n- Notice that `/flaky` fails fast enough that one bounded retry fits inside the total deadline.\n\n### Exercise 2: Remove the budget discipline\n- In `call_with_budget`, change `per_hop = min(remaining, 0.35)` to `per_hop = 2.0`.\n- Rerun the client.\n- Observe how a single slow attempt destroys the end-to-end budget and makes retries meaningless.\n\n### Exercise 3: Turn retries into amplification\n- Change `retries=1` to `retries=4`.\n- Lower the backoff cap or remove jitter.\n- Rerun the client several times.\n- Observe how the attempt count grows while success probability does not improve.\n\n### Exercise 4: Add local concurrency control\n- Wrap the `fetch` call behind a `threading.Semaphore(2)`.\n- Start several client processes against `/slow`.\n- Compare bounded local concurrency against an unbounded loop of callers.\n\n## Validation\n- `/slow` should demonstrate budget exhaustion before many attempts are possible.\n- `/flaky` should show that bounded retries are useful only when the total deadline remains intact.\n- Larger retry counts should increase attempt rate more than they increase success rate.\n- Adding a semaphore should reduce local pile-up compared with unbounded concurrent callers.\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/service-architecture/deadline-budget\n```\n\n## Discussion\nThe point of this lab is not Python HTTP mechanics. The point is to make deadline budgeting visible. A retry policy is only healthy when it spends a shared budget and stops before failed work multiplies into more failed work.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-observe-the-baseline",
+      "title": "Exercise 1: Observe the baseline",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-remove-the-budget-discipline",
+      "title": "Exercise 2: Remove the budget discipline",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-turn-retries-into-amplification",
+      "title": "Exercise 3: Turn retries into amplification",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-add-local-concurrency-control",
+      "title": "Exercise 4: Add local concurrency control",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

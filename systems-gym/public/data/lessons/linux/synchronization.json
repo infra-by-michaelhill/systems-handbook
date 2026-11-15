@@ -1,0 +1,26 @@
+{
+  "id": "linux-synchronization",
+  "topic": "linux",
+  "pageId": "linux/synchronization",
+  "pagePath": "linux/synchronization.md",
+  "title": "Synchronization",
+  "estimatedDuration": "8m",
+  "script": "Synchronization is really four related problems: memory ordering, mutual exclusion, coordination, and safe reclamation. Many failures happen when one of those is optimized while another is ignored.\n\nOrdering matters because CPU and compiler reordering can violate assumptions that look safe in source code. Exclusion matters because shared updates need controlled ownership. Coordination matters because wait and wake behavior determines latency under load. Reclamation matters because readers can outlive the writer’s idea of when memory is safe to free.\n\nLinux gives you many primitives for these jobs: atomics, futex-backed mutexes, spinlocks, rwlocks, semaphores, condition variables, RCU, and lock-free structures. Each has a cost model. A spinlock avoids sleep and wake overhead but burns CPU and can explode under contention or NUMA. RCU makes read paths very cheap, but grace-period handling becomes its own operational concern.\n\nOperationally, synchronization bugs often surface as p99 spikes, CPU burn, or apparent scheduler weirdness. The fastest way through them is to decide whether the problem is ordering, contention, wakeup policy, or cache-line ownership rather than treating synchronization as one generic domain.",
+  "sections": [
+    {
+      "title": "Synchronization Is Four Problems",
+      "text": "Ordering, exclusion, coordination, and reclamation each need to be correct, and optimizing one does not guarantee the others.",
+      "startPercent": 0
+    },
+    {
+      "title": "Every Primitive Has A Cost Model",
+      "text": "Spinlocks, mutexes, futexes, RCU, and lock-free designs trade latency, fairness, CPU burn, and complexity differently.",
+      "startPercent": 36
+    },
+    {
+      "title": "Classify The Failure First",
+      "text": "Contention, wakeup delay, false sharing, and memory-ordering bugs look different once you stop treating synchronization as one undifferentiated issue.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-failure-aware-python",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/failure-aware-python",
+  "pagePath": "software-engineering/failure-aware-python.md",
+  "title": "Failure-Aware Python",
+  "estimatedDuration": "7m",
+  "script": "Failure-aware Python is ordinary Python with explicit recovery boundaries. The key questions are what work may be retried, what state must survive a crash, what side effects need idempotence, and what cleanup must happen if execution stops midway.\n\nReliable long-running tools separate planning from side effects, move one explicit phase at a time, and checkpoint only at durable boundaries. Retries without budgets are just loops that hide failure. State machines without named transitions are difficult to resume or debug. Structured logs are more valuable than scattered prints because they preserve meaning under interruption and replay.\n\nThe practical move is to design the recovery story before adding automation. If the program dies after step three, can it resume, verify, or roll back predictably? If not, the tool is not yet ready to carry important production work.",
+  "sections": [
+    {
+      "title": "Recovery Boundaries First",
+      "text": "Before adding retries or automation, decide which actions are safe to repeat, which state must persist, and where cleanup is mandatory.",
+      "startPercent": 0
+    },
+    {
+      "title": "Phase The Workflow",
+      "text": "Explicit discover, plan, apply, verify, and finalize stages make checkpointing and resumption much easier to reason about.",
+      "startPercent": 37
+    },
+    {
+      "title": "Budgets And Structure Beat Hope",
+      "text": "Bounded retries, atomic writes, and structured logs are what keep long-running Python tools survivable under partial failure.",
+      "startPercent": 73
+    }
+  ]
+}

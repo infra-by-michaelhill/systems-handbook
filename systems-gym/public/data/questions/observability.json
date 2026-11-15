@@ -1,0 +1,1046 @@
+{
+  "topic": "observability",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "observability-foundations-q01",
+      "topic": "observability",
+      "pageId": "observability/foundations",
+      "pagePath": "observability/foundations.md",
+      "pageTitle": "Series growth guardrail",
+      "question": "What is the operational difference between monitoring and observability?",
+      "answer": "Monitoring answers predefined questions about known failure modes. Observability preserves enough structured evidence that operators can ask new questions of a running system without redeploying it. In practice, monitoring tells you that something crossed a threshold, while observability helps you explain why an unfamiliar incident is happening.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "observability",
+        "monitoring",
+        "debugging",
+        "telemetry"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/foundations.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "monitoring answers predefined questions",
+        "observability supports new questions during real incidents"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-foundations-q02",
+      "topic": "observability",
+      "pageId": "observability/foundations",
+      "pagePath": "observability/foundations.md",
+      "pageTitle": "Series growth guardrail",
+      "question": "Why is the 'three pillars' model useful for communication but weak as an architecture model?",
+      "answer": "Because metrics, logs, traces, and profiles are better understood as different projections of the same underlying event stream, not independent silos. If teams treat them as separate architectures, context gets duplicated or lost and correlation becomes harder. Good observability starts from coherent event context and derives multiple signal types from it.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "three-pillars",
+        "event-model",
+        "correlation",
+        "architecture"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/distributed-tracing.md",
+        "observability/logging.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Signal taxonomy and operational utility",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "events are the primitive",
+        "metrics, logs, traces, and profiles are derived views"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-foundations-q03",
+      "topic": "observability",
+      "pageId": "observability/foundations",
+      "pagePath": "observability/foundations.md",
+      "pageTitle": "Series growth guardrail",
+      "question": "Why does adding `user_id` as a metric label create instability in Prometheus-style systems?",
+      "answer": "Because each unique label combination creates a separate time series, so unbounded identifiers explode cardinality. That drives memory growth, indexing cost, query fanout, and compaction overhead. High-entropy identity belongs in logs or traces, not in fleet-wide metrics labels.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "cardinality",
+        "prometheus",
+        "labels",
+        "metrics"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/metrics.md",
+        "observability/logging.md"
+      ],
+      "sourceSections": [
+        "Cardinality mechanics",
+        "Cost model (first-order)",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "unbounded labels create too many unique series",
+        "series explosion drives memory and query instability"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-foundations-q04",
+      "topic": "observability",
+      "pageId": "observability/foundations",
+      "pagePath": "observability/foundations.md",
+      "pageTitle": "Series growth guardrail",
+      "question": "Where do silent data-loss failures usually appear first in an observability pipeline?",
+      "answer": "They often appear first at collection and pipeline boundaries, where queues fill, exporters fail, or batching and routing logic silently drops telemetry under backpressure. Instrumentation gaps matter too, but the collector and exporter path is where apparently healthy applications can start losing evidence without obvious user-facing failure.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "data-loss",
+        "collectors",
+        "backpressure",
+        "pipelines"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Failure boundaries",
+        "Observability",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "collector and exporter boundaries are high-risk drop points",
+        "silent loss often starts before storage or dashboards show obvious failure"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-foundations-q05",
+      "topic": "observability",
+      "pageId": "observability/foundations",
+      "pagePath": "observability/foundations.md",
+      "pageTitle": "Series growth guardrail",
+      "question": "Why can 100% logging become an availability risk for the logging system itself?",
+      "answer": "Because high-volume logs are a data pipeline load, not just free forensic detail. At scale, indiscriminate logging can saturate agents, queues, storage, and network paths, turning observability into a self-inflicted outage amplifier. Good logging policy treats fidelity as something to budget, not maximize blindly.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "logging",
+        "backpressure",
+        "cost",
+        "availability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/foundations.md",
+        "observability/logging.md"
+      ],
+      "sourceSections": [
+        "Cost model (first-order)",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "full logging can overload agents, networks, or storage",
+        "logging fidelity must be balanced against pipeline reliability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-metrics-q01",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Scrape failure ratio",
+      "question": "Why are histograms aggregatable across replicas while summary quantiles are not?",
+      "answer": "Because histograms export bucket counters, so you can sum matching buckets across replicas before calculating a quantile. Summaries export quantiles already computed locally inside each process, and those local quantiles cannot be merged into a mathematically correct fleet-wide p99 or p99.9. If you need global percentile math, use histograms.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "histograms",
+        "summaries",
+        "quantiles",
+        "prometheus"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Histogram vs summary",
+        "PromQL semantics that matter",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "histograms emit aggregatable buckets",
+        "summary quantiles are local and non-mergeable"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-metrics-q02",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Scrape failure ratio",
+      "question": "Why can `rate()` still look sensible after a counter resets on restart?",
+      "answer": "Because Prometheus treats counters as monotonic series with occasional resets and estimates the slope over the selected range accordingly. A restart makes the raw value drop, but `rate()` is designed to infer the underlying increment behavior across that reset instead of treating the drop as negative business activity. Raw counters and rates answer different questions.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "counters",
+        "rate",
+        "restarts",
+        "promql"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "PromQL semantics that matter",
+        "Scraping and staleness",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "rate is counter-aware and handles resets",
+        "raw counter values and rates are not interchangeable"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-metrics-q03",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Scrape failure ratio",
+      "question": "If Prometheus memory grows dramatically, what are the first three suspects before blaming raw CPU?",
+      "answer": "First suspect active series cardinality, then sample ingest rate, then query or rule fanout against the TSDB head. Prometheus incidents are usually shaped by too many unique series or expensive query patterns, not by some abstract CPU shortage. The fastest path is to inspect head series count, churn, and high-cardinality metrics first.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "prometheus",
+        "memory",
+        "cardinality",
+        "tsdb"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "TSDB internals (operator-relevant)",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "check cardinality first",
+        "then sample ingest rate",
+        "then query or rule amplification against the head block"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-metrics-q04",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Scrape failure ratio",
+      "question": "What happens operationally when remote write stays slow and the WAL keeps growing?",
+      "answer": "Remote write backlog accumulates in queues and pushes pressure back toward local storage and the mutable TSDB path. If the downstream remains slow long enough, Prometheus can spend increasing effort on backlog management, risk local instability, or eventually drop data depending on configured limits. Remote write is an asynchronous replication path with backpressure consequences, not a free export channel.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "remote-write",
+        "wal",
+        "backpressure",
+        "prometheus"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Remote write behavior",
+        "Scaling patterns",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "slow remote write creates queue backlog and WAL pressure",
+        "it can destabilize local Prometheus if not controlled"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-logging-q01",
+      "topic": "observability",
+      "pageId": "observability/logging",
+      "pagePath": "observability/logging.md",
+      "pageTitle": "logging",
+      "question": "Why is DEBUG logging in a hot path dangerous beyond the obvious CPU formatting cost?",
+      "answer": "Because it can amplify lock contention, I/O, network traffic, agent queue pressure, indexing cost, and retention churn all at once. A DEBUG flood can therefore both slow the service and degrade the logging pipeline that operators need during the incident. The danger is systemic amplification, not just extra string formatting.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "debug-logging",
+        "backpressure",
+        "hot-paths",
+        "logging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/logging.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Log levels as operational policy",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "debug floods can saturate more than CPU",
+        "they can damage both service performance and observability reliability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-logging-q02",
+      "topic": "observability",
+      "pageId": "observability/logging",
+      "pagePath": "observability/logging.md",
+      "pageTitle": "logging",
+      "question": "Why does Loki complain about 'too many streams' when label design is wrong?",
+      "answer": "Because a stream in Loki is defined by the full label set, so unbounded dimensions such as request IDs or user IDs create huge numbers of distinct streams. That explodes memory and index pressure. In Loki, low-cardinality labels belong in the stream identity and high-entropy values belong in the log body.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "loki",
+        "streams",
+        "labels",
+        "cardinality"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/logging.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Loki mechanics",
+        "Cardinality risk",
+        "Scenario: Loki \"too many streams\""
+      ],
+      "answerChecklist": [
+        "Loki stream identity is the label set",
+        "high-cardinality labels cause stream explosion"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-logging-q03",
+      "topic": "observability",
+      "pageId": "observability/logging",
+      "pagePath": "observability/logging.md",
+      "pageTitle": "logging",
+      "question": "When should logs be sampled at the source instead of downstream in the aggregator?",
+      "answer": "Sample at the source when emit volume itself is the problem and you need to protect application, node, or transport resources before the records even hit the rest of the pipeline. Downstream sampling still helps storage cost, but it does not protect the upstream bottlenecks that already had to process or transmit the logs. Keep high-value error and security events unsampled.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "sampling",
+        "source-sampling",
+        "logging",
+        "backpressure"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/logging.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Sampling strategies",
+        "Backpressure surfaces",
+        "Scenario: pipeline dropping logs under load"
+      ],
+      "answerChecklist": [
+        "source sampling protects upstream emitters and transport paths",
+        "downstream sampling only helps after the logs were already produced"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-distributed-tracing-q01",
+      "topic": "observability",
+      "pageId": "observability/distributed-tracing",
+      "pagePath": "observability/distributed-tracing.md",
+      "pageTitle": "distributed-tracing",
+      "question": "What does distributed tracing answer that metrics and logs usually cannot answer as quickly?",
+      "answer": "It answers where time went across service boundaries and which dependency chain produced user-visible latency. Metrics can show that latency is bad and logs can show detailed events, but tracing gives a causal graph of work across calls, queues, and async boundaries. That makes it the fastest tool for dependency-path attribution when propagation is intact.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "distributed-tracing",
+        "causality",
+        "latency",
+        "dependencies"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/distributed-tracing.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Trace lifecycle",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "traces show causal request structure across boundaries",
+        "they localize latency to the dependency chain, not just a service aggregate"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-distributed-tracing-q02",
+      "topic": "observability",
+      "pageId": "observability/distributed-tracing",
+      "pagePath": "observability/distributed-tracing.md",
+      "pageTitle": "distributed-tracing",
+      "question": "Why is broken context propagation such a severe tracing failure mode?",
+      "answer": "Because tracing is only useful if the causal graph stays connected across hops. If a service, queue, or consumer drops or fails to extract trace context, downstream work becomes an unrelated trace and the original path looks artificially clean or incomplete. Broken propagation destroys the very dependency map tracing exists to provide.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "trace-context",
+        "propagation",
+        "async-systems",
+        "otlp"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/distributed-tracing.md",
+        "observability/logging.md"
+      ],
+      "sourceSections": [
+        "W3C TraceContext",
+        "Propagation across async systems",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "trace context continuity is required for causal graphs",
+        "broken propagation makes downstream work disappear from the original trace"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-distributed-tracing-q03",
+      "topic": "observability",
+      "pageId": "observability/distributed-tracing",
+      "pagePath": "observability/distributed-tracing.md",
+      "pageTitle": "distributed-tracing",
+      "question": "Why is tail sampling operationally more powerful but harder than head sampling?",
+      "answer": "It is more powerful because it can keep error and slow traces based on the completed outcome, which is exactly what operators care about in rare incident traffic. It is harder because the collector has to buffer and inspect trace state before deciding, which increases memory, pipeline complexity, and latency in the collection path. Better incident capture costs more infrastructure discipline.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "tail-sampling",
+        "head-sampling",
+        "collectors",
+        "tracing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/distributed-tracing.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Sampling strategies",
+        "OpenTelemetry SDK pipeline",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "tail sampling chooses with full outcome visibility",
+        "it requires buffering and more complex collector behavior"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-continuous-profiling-q01",
+      "topic": "observability",
+      "pageId": "observability/continuous-profiling",
+      "pagePath": "observability/continuous-profiling.md",
+      "pageTitle": "continuous-profiling",
+      "question": "Why is an on-CPU profile often the wrong first tool when latency is high but CPU utilization is low?",
+      "answer": "Because low CPU with bad latency often means the process is waiting rather than computing. On-CPU profiling will show little useful heat if the real bottleneck is off-CPU time in locks, I/O, scheduler delay, or blocking calls. In that situation, off-CPU profiling or wait-path evidence is the correct next step.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "profiling",
+        "off-cpu",
+        "latency",
+        "blocking"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/continuous-profiling.md",
+        "debugging/high-latency.md"
+      ],
+      "sourceSections": [
+        "On-CPU vs off-CPU profiling",
+        "Mental Model",
+        "Common findings and what they imply"
+      ],
+      "answerChecklist": [
+        "low CPU can mean waiting rather than healthy",
+        "off-CPU evidence is needed for blocking bottlenecks"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-continuous-profiling-q02",
+      "topic": "observability",
+      "pageId": "observability/continuous-profiling",
+      "pagePath": "observability/continuous-profiling.md",
+      "pageTitle": "continuous-profiling",
+      "question": "What does a wide frame in a flame graph actually mean?",
+      "answer": "It means that stack frame accumulated a large share of sampled weight across the chosen time window. It does not mean the code executed continuously in one long contiguous wall-clock span, and it does not by itself tell you whether the time was productive or blocked unless you know the profile type. Flame graphs are statistical aggregates, not timelines.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "flame-graphs",
+        "sampling",
+        "profiling",
+        "interpretation"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/continuous-profiling.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "sourceSections": [
+        "Sampling model",
+        "Flame graph interpretation",
+        "On-demand vs continuous profiling"
+      ],
+      "answerChecklist": [
+        "width means cumulative sample weight",
+        "the x-axis is not a timeline"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-slo-and-error-budgets-q01",
+      "topic": "observability",
+      "pageId": "observability/slo-and-error-budgets",
+      "pagePath": "observability/slo-and-error-budgets.md",
+      "pageTitle": "slo-and-error-budgets",
+      "question": "What is the most important thing to remember about SLOs operationally?",
+      "answer": "They are risk budgets, not vanity availability numbers. An SLO converts tolerated failure into an explicit budget that teams can spend on change velocity or consume through incidents. That turns reliability from vague aspiration into a quantitative policy tool.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slos",
+        "error-budgets",
+        "risk",
+        "policy"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "observability/slo-and-error-budgets.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Error budget policy mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "SLOs define allowable risk",
+        "error budgets govern change and response policy"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-slo-and-error-budgets-q02",
+      "topic": "observability",
+      "pageId": "observability/slo-and-error-budgets",
+      "pagePath": "observability/slo-and-error-budgets.md",
+      "pageTitle": "slo-and-error-budgets",
+      "question": "Why should internal platform systems such as DNS, auth, or schedulers have explicit SLOs even without direct end users?",
+      "answer": "Because they still produce user-visible reliability through dependency chains. If those internal services are not measured and governed explicitly, product teams inherit hidden failure risk that appears 'downstream' without clear ownership. Internal platform SLOs make dependency reliability visible and actionable before it becomes product damage.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "internal-services",
+        "slos",
+        "dependencies",
+        "ownership"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/slo-and-error-budgets.md",
+        "networking/dns.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "SLI selection"
+      ],
+      "answerChecklist": [
+        "internal services still shape user-visible reliability",
+        "explicit SLOs expose dependency risk and ownership"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-slo-and-error-budgets-q03",
+      "topic": "observability",
+      "pageId": "observability/slo-and-error-budgets",
+      "pagePath": "observability/slo-and-error-budgets.md",
+      "pageTitle": "slo-and-error-budgets",
+      "question": "Why can p99.9 latency objectives become statistically unstable for lower-volume services?",
+      "answer": "Because the deeper the percentile, the more traffic volume and bucket resolution you need to estimate it reliably. At lower request rates, the relevant tail region may contain too few samples per window, so small distribution changes create noisy or misleading results. The SLO becomes mathematically fragile even before the system itself changes much.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "latency-slos",
+        "percentiles",
+        "statistics",
+        "histograms"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/slo-and-error-budgets.md",
+        "observability/metrics.md"
+      ],
+      "sourceSections": [
+        "Scenario: p99.9 SLO unstable",
+        "SLI selection",
+        "Definitions and math"
+      ],
+      "answerChecklist": [
+        "deep percentiles need more sample volume",
+        "bucket layout and window length affect stability too"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-alerting-q01",
+      "topic": "observability",
+      "pageId": "observability/alerting",
+      "pagePath": "observability/alerting.md",
+      "pageTitle": "fast burn example expression skeleton",
+      "question": "Why is 'CPU > 80%' usually a poor paging alert?",
+      "answer": "Because it is a cause-like symptom with weak direct connection to user harm and usually no immediate action path by itself. High CPU can be healthy load, intentional batch work, or a transient condition. Paging should be driven by user-impact or error-budget-burn signals, with CPU used as supporting diagnostic evidence.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "alerting",
+        "paging",
+        "symptom-alerts",
+        "cpu"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/alerting.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Symptom-first design",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "CPU is usually diagnostic, not direct user-impact evidence",
+        "pages should be tied to symptoms or burn risk"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-alerting-q02",
+      "topic": "observability",
+      "pageId": "observability/alerting",
+      "pagePath": "observability/alerting.md",
+      "pageTitle": "fast burn example expression skeleton",
+      "question": "Why are grouping, inhibition, and silence rules part of alert quality rather than merely notification polish?",
+      "answer": "Because alert quality is a system property that includes whether the right human is interrupted the right number of times. Without grouping and inhibition, one root cause can create a page storm that degrades response quality. Without careful silence logic, you can suppress critical signals accidentally. Notification mechanics shape operational correctness.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "alertmanager",
+        "grouping",
+        "inhibition",
+        "silences"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/alerting.md",
+        "sre/incident-management.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Alertmanager core controls",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "routing and suppression shape whether alerts are actionable",
+        "poor grouping or inhibition creates storms or blind spots"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-alerting-q03",
+      "topic": "observability",
+      "pageId": "observability/alerting",
+      "pagePath": "observability/alerting.md",
+      "pageTitle": "fast burn example expression skeleton",
+      "question": "What is a dead man's switch and why does it belong in a mature alerting system?",
+      "answer": "It is an alert that fires when expected telemetry or heartbeat signals disappear, proving the alerting or collection path itself may be blind. Without it, a dead telemetry pipeline can fail silently and none of the threshold alerts you rely on will ever fire. It is how the observability system monitors its own liveness.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "dead-mans-switch",
+        "telemetry-failure",
+        "alerting",
+        "self-observability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/alerting.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Dead man's switch",
+        "Alert pipeline",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "it detects pipeline blindness, not service health directly",
+        "it is required because missing data otherwise suppresses ordinary alerts"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-gpu-health-and-failure-signals-q01",
+      "topic": "observability",
+      "pageId": "observability/gpu-health-and-failure-signals",
+      "pagePath": "observability/gpu-health-and-failure-signals.md",
+      "pageTitle": "GPU Health and Failure Signals",
+      "question": "Why is GPU utilization telemetry insufficient as a health signal for a serious AI or HPC platform?",
+      "answer": "Because utilization only tells you that work was scheduled, not whether the device is reliable or should continue receiving work. A GPU can look busy while accumulating XIDs, ECC issues, resets, or interconnect faults that make the node untrustworthy. Mature GPU operations separate performance telemetry from failure telemetry and act on both.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "utilization",
+        "reliability",
+        "health-signals"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/gpu-health-and-failure-signals.md",
+        "hardware/gpu-reliability-and-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Performance versus reliability",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "utilization is not reliability",
+        "failure signals must influence scheduling and node lifecycle"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "observability-gpu-health-and-failure-signals-q02",
+      "topic": "observability",
+      "pageId": "observability/gpu-health-and-failure-signals",
+      "pagePath": "observability/gpu-health-and-failure-signals.md",
+      "pageTitle": "GPU Health and Failure Signals",
+      "question": "Why are correlated views such as XIDs plus job failures plus interconnect errors stronger than any single GPU metric?",
+      "answer": "Because single counters are weak evidence on their own. When severe GPU events line up with job failures, replay errors, resets, or topology-specific degradation on the same node or cohort, the signal becomes lifecycle-grade evidence. Correlation turns raw device noise into something operators can trust to drain or investigate.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "correlation",
+        "xid",
+        "fleet-health"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "observability/gpu-health-and-failure-signals.md",
+        "compute-platforms/gpu-node-bringup-and-health.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Correlation",
+        "Alert classes",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "single counters are weak evidence",
+        "cross-signal correlation makes automated or human action more trustworthy"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-metrics-q05",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Metrics",
+      "question": "Why does 'add more metrics' usually make debugging harder, not easier? What's the right instrumentation design?",
+      "answer": "Because more metrics often means more uncurated dimensions, more ambiguous dashboards, and more time spent deciding which signal to trust. Raw volume does not create understanding if the instrumentation does not reflect the system's control points, resource boundaries, and user-impact surfaces. The right design starts from decisions and failure modes: instrument the key queues, budgets, state transitions, and stage boundaries that let an operator distinguish one class of fault from another. That usually means fewer but sharper metrics with disciplined cardinality, naming, and ownership, supported by logs or traces where high-dimensional detail is actually needed. Good instrumentation reduces hypothesis space; bad instrumentation expands it.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "metrics",
+        "instrumentation",
+        "cardinality",
+        "debugging",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/foundations.md",
+        "service-architecture/foundations.md",
+        "observability/distributed-tracing.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Metric design",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "more metrics can increase ambiguity and cognitive load instead of increasing clarity",
+        "instrumentation should be designed around decisions, boundaries, and failure modes",
+        "use disciplined cardinality and ownership so signals stay interpretable and affordable",
+        "prefer metrics for stable shape and health signals, not for every high-dimensional detail",
+        "combine metrics with logs or traces intentionally rather than trying to force one tool to answer everything"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-alerting-q04",
+      "topic": "observability",
+      "pageId": "observability/alerting",
+      "pagePath": "observability/alerting.md",
+      "pageTitle": "fast burn example expression skeleton",
+      "question": "Design an alerting policy that adapts to traffic volume without creating false positives during low-traffic windows.",
+      "answer": "Start from user-impact or error-budget intent, then make the alert conditional on enough traffic or enough samples for the statistic to mean something. At high traffic, short-window burn or rate alerts can be sensitive because the sample size is large and fast detection matters. At low traffic, the policy should either widen the window, switch to slower burn evaluation, aggregate across routes or cohorts, or suppress paging in favor of ticket or dashboard signals unless the absolute symptom is severe. The design must also account for missing-data behavior, maintenance silence, and dead-man coverage so 'quiet' does not become blind. Adaptive alerting is therefore a statistics and operational-policy problem together, not just a threshold-tuning problem.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "alerting",
+        "slo",
+        "traffic-aware",
+        "false-positives",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "observability/alerting.md",
+        "observability/slo-and-error-budgets.md",
+        "sre/on-call-design.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Burn-rate alerts",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "tie the alert to user-impact or budget-burn intent rather than raw symptom thresholds",
+        "require enough traffic or sample volume before short-window paging signals are trusted",
+        "change windows, aggregation, or severity when traffic is low instead of paging on noise",
+        "handle missing-data and silence semantics explicitly so low traffic is not mistaken for health",
+        "balance fast detection at high volume with statistical stability at low volume"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-metrics-q06",
+      "topic": "observability",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Metrics",
+      "question": "Why does 'add more metrics' usually make debugging harder, not easier? What's the right instrumentation design?",
+      "answer": "Because unbounded instrumentation expands the search space faster than it improves understanding. More metrics can mean more redundant counters, higher-cardinality dimensions, inconsistent naming, and dashboards that show activity without clarifying which layer is actually failing. Debugging gets easier when metrics are designed around system boundaries and operator decisions: queues, concurrency limits, state transitions, dependency outcomes, and user-visible symptoms. That gives you signals that distinguish one class of failure from another instead of just proving the system was busy. The right design uses a small set of stable, owned metrics for health and control-plane reasoning, then relies on logs or traces where high-cardinality detail is genuinely needed.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "metrics",
+        "instrumentation",
+        "debugging",
+        "cardinality",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/foundations.md",
+        "service-architecture/foundations.md",
+        "observability/distributed-tracing.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Metric design",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "more metrics can increase ambiguity and cognitive load rather than clarity",
+        "design metrics around control points, queues, and failure boundaries",
+        "keep cardinality and ownership disciplined so metrics remain usable and affordable",
+        "use metrics to narrow hypotheses, not to mirror every possible internal detail",
+        "pair focused metrics with logs or traces where high-dimensional context is actually required"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "observability-alerting-q05",
+      "topic": "observability",
+      "pageId": "observability/alerting",
+      "pagePath": "observability/alerting.md",
+      "pageTitle": "fast burn example expression skeleton",
+      "question": "Design an alerting policy that adapts to traffic volume without creating false positives during low-traffic windows.",
+      "answer": "Start from user-impact or error-budget intent, then make the alert policy conditional on whether the underlying signal is statistically meaningful at the current traffic level. At high volume, fast-burn or short-window alerts can page quickly because sample size is large and brief degradation is real user harm. At low volume, the same thresholds often turn a handful of requests into noisy pages, so the policy should widen evaluation windows, lower severity, or require absolute-event thresholds before paging. You also need explicit missing-data rules, a dead-man signal, and routing logic so low traffic does not become either false comfort or false alarm. A traffic-adaptive alert is therefore a combination of measurement quality, SLO policy, and on-call ergonomics rather than a single static threshold.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "alerting",
+        "traffic-aware",
+        "slo",
+        "false-positives",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "observability/alerting.md",
+        "observability/slo-and-error-budgets.md",
+        "sre/on-call-design.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Burn-rate alerts",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "tie the alert to user-impact or budget-burn semantics instead of raw symptom thresholds",
+        "require enough traffic or sample size before trusting fast-window page conditions",
+        "change window length, severity, or absolute thresholds during low-traffic periods",
+        "define missing-data and dead-man behavior explicitly so quiet periods are not blind spots",
+        "balance fast detection at high traffic with statistical stability and humane paging at low traffic"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

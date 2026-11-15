@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-progressive-delivery",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/progressive-delivery",
+  "pagePath": "release-engineering/progressive-delivery.md",
+  "title": "Progressive Delivery",
+  "estimatedDuration": "8m",
+  "script": "Progressive delivery is canary release turned into policy. Instead of a human watching dashboards and deciding whether to continue, the system evaluates analysis rules over live traffic and promotes or rolls back automatically. That changes the engineer's job from manual release babysitting to designing good analysis policy.\n\nThis is powerful, but it moves risk into the quality of the metric checks. A policy that measures the wrong latency percentile, ignores baseline comparison, or runs at the wrong time window can promote a bad build with perfect confidence. For model serving and other nontraditional services, the relevant success metrics may not be ordinary error rate at all. They may be quality drift, queue depth, or business-level correctness signals.\n\nThe practical move is to treat analysis templates as production code. Validate them, understand inconclusive states, and be explicit about when automation should stop and require human approval. Progressive delivery is only safer than manual release when the promotion logic is more disciplined than the human it replaced.",
+  "sections": [
+    {
+      "title": "Policy Driven Promotion",
+      "text": "Progressive delivery automates canary decisions by codifying what counts as success, failure, and inconclusive evidence.",
+      "startPercent": 0
+    },
+    {
+      "title": "Metric Policy Is The Product",
+      "text": "The safety of the rollout depends less on the framework and more on whether the chosen metrics and thresholds capture real user risk.",
+      "startPercent": 37
+    },
+    {
+      "title": "Automation Needs Boundaries",
+      "text": "Good rollout policy defines when to continue automatically and when uncertainty or business timing should force a human decision.",
+      "startPercent": 73
+    }
+  ]
+}

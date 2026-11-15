@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-coordination-and-metadata",
+  "topic": "data-systems",
+  "pageId": "data-systems/coordination-and-metadata",
+  "pagePath": "data-systems/coordination-and-metadata.md",
+  "title": "Coordination and Metadata",
+  "estimatedDuration": "6m",
+  "script": "Coordination stores hold tiny amounts of data with outsized blast radius. They are where systems put leaders, leases, membership, shard maps, and routing metadata. The volume is small, but correctness requirements are severe because many other components treat that metadata as truth.\n\nThat leads to a simple rule: put only metadata there that must be linearizable or lease-aware. Do not turn a coordination store into a high-QPS transactional database or an event sink. Good uses include leader election, ownership, membership, and fencing tokens. Bad uses include large objects, unbounded scans, and workloads that fan out huge watch streams.\n\nThe dangerous failures are subtle. Components can all look healthy while acting on different revisions of metadata. A session can expire because of a long process pause. A watcher can fall behind compaction and silently stop seeing the world. A new owner can take over while the old owner still writes because no fencing term exists. That is why watches are hints plus reconciliation, not a substitute for versioned truth.\n\nWhen debugging coordination problems, focus on three paths: quorum writes, lease renewal, and watch delivery. If leaders disagree, compare terms and revisions. If duplicate workers run, look for missing fencing. If rollout latency spikes the control plane, suspect watch fan-out, compaction pressure, or oversized objects long before you suspect raw disk capacity.",
+  "sections": [
+    {
+      "title": "What Belongs Here",
+      "text": "Coordination systems are for small, high-value metadata such as leaders, leases, ownership, and membership, not for bulk transactional traffic.",
+      "startPercent": 0
+    },
+    {
+      "title": "Failure Shapes",
+      "text": "Lease expiry, watch lag, and missing fencing create outages where every component appears up but acts on different truth.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debugging Order",
+      "text": "Check quorum writes, lease health, and watch behavior first, because metadata drift usually causes wider blast radius than store throughput itself.",
+      "startPercent": 71
+    }
+  ]
+}

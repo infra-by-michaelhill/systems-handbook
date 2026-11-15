@@ -1,0 +1,66 @@
+{
+  "id": "ml-systems/labs/data-loader-starvation-drill",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/labs/data-loader-starvation-drill",
+  "pagePath": "ml-systems/labs/data-loader-starvation-drill.md",
+  "title": "Incident Drill: Data-Loader Starvation",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "ml-systems/data-loading-and-input-pipeline-bottlenecks.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Data-Loader Starvation\n\n**Type**: Incident Drill\n**Section**: ml-systems/data-loading-and-input-pipeline-bottlenecks.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA distributed training run is 28% slower than forecast. NCCL error counters are clean, GPUs are healthy, and no node has failed. GPU utilization hovers around 62%, and the job spends significant time between steps with no kernels running.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/ml-systems/data-loader-starvation\ncd ~/labs/ml-systems/data-loader-starvation\ncat > evidence.txt <<'EOF'\nstep_time_ms: 1880\nexpected_step_time_ms: 1450\ngpu_utilization_pct: 62\nnccl_errors: 0\nallreduce_fraction_of_step: 0.11\ndataloader_next_ms_p95: 310\nhost_to_device_copy_ms_p95: 74\nnum_workers: 2\nprefetch_factor: 2\npin_memory: false\ndataset_format: jsonl + on-the-fly tokenization\nstorage_read_bandwidth: normal\none worker timeout event last hour: true\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the dominant bottleneck\n\nState whether the strongest evidence points to:\n\n- communication bottleneck\n- GPU compute bottleneck\n- input-pipeline starvation\n- checkpoint overhead\n\n### Exercise 2: Explain the decisive clues\n\nExplain why these facts matter together:\n\n- `dataloader_next_ms_p95` is high\n- `pin_memory` is false\n- `num_workers` is low\n- storage bandwidth looks normal\n\n### Exercise 3: Choose the first two mitigations\n\nPick the two safest first changes:\n\n- increase `num_workers`\n- enable pinned memory\n- reduce global batch size\n- investigate worker timeout and move tokenization offline if possible\n- restart the NIC driver\n\nExplain why the wrong answer wastes time.\n\n### Exercise 4: Define the next two measurements\n\nList the next two metrics or traces you would gather to confirm the diagnosis.\n\n## Validation\n\nYou should conclude:\n\n- the run is primarily input-starved, not communication-bound\n- worker-side processing and host-to-device staging are more suspicious than fabric health\n- online tokenization plus low worker count is a likely hot path\n- pinned memory and better worker configuration are safer first moves than cluster-level changes\n\n## Discussion\n\nThis drill is about avoiding the reflex to blame distributed training whenever throughput drops. Many runs lose more time in the input supply chain than in collectives or kernels.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-dominant-bottleneck",
+      "title": "Exercise 1: Classify the dominant bottleneck",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-decisive-clues",
+      "title": "Exercise 2: Explain the decisive clues",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-two-mitigations",
+      "title": "Exercise 3: Choose the first two mitigations",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-next-two-measurements",
+      "title": "Exercise 4: Define the next two measurements",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

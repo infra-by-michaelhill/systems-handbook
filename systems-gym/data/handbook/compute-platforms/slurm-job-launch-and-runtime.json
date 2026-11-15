@@ -1,0 +1,131 @@
+{
+  "id": "compute-platforms/slurm-job-launch-and-runtime",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-job-launch-and-runtime",
+  "pagePath": "compute-platforms/slurm-job-launch-and-runtime.md",
+  "title": "Slurm Job Launch and Runtime",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/slurm.md",
+    "compute-platforms/mpi-runtime-and-job-launch.md"
+  ],
+  "keyQuestions": [
+    "What actually happens between `sbatch` or `salloc` and processes running on nodes?",
+    "How do `srun`, PMI or PMIx, `slurmd`, and `slurmstepd` divide responsibility?",
+    "Why do cgroup setup, prolog hooks, or container setup failures look like generic launch failures?",
+    "What breaks when one node launches slowly or never reaches step startup?",
+    "How do environment propagation and task layout influence MPI and NCCL behavior?",
+    "Which failures are launch-path failures versus application failures after launch?",
+    "How should operators reason about requeue, restart, and cleanup after partial launch failure?",
+    "What should be inspected first when users say \"the allocation exists but nothing is running\"?"
+  ],
+  "rawMarkdown": "# Slurm Job Launch and Runtime\n\n## Key Questions\n1. What actually happens between `sbatch` or `salloc` and processes running on nodes?\n2. How do `srun`, PMI or PMIx, `slurmd`, and `slurmstepd` divide responsibility?\n3. Why do cgroup setup, prolog hooks, or container setup failures look like generic launch failures?\n4. What breaks when one node launches slowly or never reaches step startup?\n5. How do environment propagation and task layout influence MPI and NCCL behavior?\n6. Which failures are launch-path failures versus application failures after launch?\n7. How should operators reason about requeue, restart, and cleanup after partial launch failure?\n8. What should be inspected first when users say \"the allocation exists but nothing is running\"?\n\n## Mental Model\nSlurm launch is a distributed transaction with multiple boundary crossings:\n\n- client to controller\n- controller to node daemons\n- node daemon to step daemon\n- step daemon to task runtime\n\nMost launch incidents are failures at one of those boundaries. The operator’s job is to identify which boundary stopped progressing.\n\n## Control Flow / Architecture\n### Batch or interactive launch path\n1. `sbatch` or `salloc` obtains an allocation.\n2. `srun` creates one or more job steps inside that allocation.\n3. `slurmctld` authorizes the step and issues credentials.\n4. `slurmd` on target nodes prepares local execution.\n5. `slurmstepd` starts tasks, manages cgroups, I/O, signals, and cleanup.\n6. PMI or PMIx wires up rank metadata for MPI-style runtimes.\n7. Application runtime initializes communication libraries and begins work.\n\n### Runtime boundary objects\n- job allocation\n- job step\n- step credentials\n- task cgroups and affinity\n- per-step environment\n\n## Internal Mechanics\n### `sbatch`, `salloc`, and `srun`\n- `sbatch` submits batch scripts for later execution.\n- `salloc` grants an interactive allocation.\n- `srun` launches steps and can also serve as the MPI launcher.\n\nFor operators, `srun` is often the most interesting tool because it sits on the line between allocation success and actual work starting.\n\n### PMI and PMIx\nPMI or PMIx provides rank and process-management metadata to MPI runtimes. Mismatches here often surface as:\n\n- rank wireup failure\n- hangs before useful application logs\n- launch success on one MPI stack and failure on another\n\nThe failure is often blamed on MPI or NCCL, but the first break may be in launch integration.\n\n### `slurmd` and `slurmstepd`\n`slurmd` is the persistent node agent. `slurmstepd` is the per-step executor. `slurmstepd` is where many launch-path realities live:\n\n- cgroup setup\n- standard I/O handling\n- signal forwarding\n- process tracking\n- cleanup after success or failure\n\nOrphaned or wedged `slurmstepd` state can leave allocations present but unusable.\n\n### Cgroups, prologs, and health checks\nBefore useful application work starts, the launch path may run through:\n\n- cgroup and device setup\n- `PrologSlurmctld`, node `Prolog`, or SPANK plugins\n- node health checks\n- container runtime hooks\n\nThese are high-leverage extension points and common failure points. They fail before user code does, but users often only see \"job failed to launch.\"\n\n### Common launch failure classes\n- credential or authentication mismatch\n- PMI or PMIx library mismatch\n- cgroup creation or cleanup failure\n- prolog timeout or bad exit\n- container mount or environment propagation failure\n- node-local filesystem, temp, or spool problems\n\n## Operational Relevance\n- Launch-path reliability is as important as steady-state runtime reliability for tightly coupled jobs.\n- Broken launch hooks can silently turn a healthy fleet into a queue of jobs that start slowly or fail immediately.\n- Good operators distinguish allocation, launch, and runtime failure because the mitigations are different.\n- For AI and HPC clusters, launch jitter on one node can waste entire large-job reservations.\n\n## Debugging / Failure Scenarios\n### Scenario: allocation exists but no tasks start\nCheck:\n\n- `scontrol show job <jobid>`\n- `scontrol show step <jobid>`\n- node `slurmd` and `slurmstepd` logs\n- prolog or SPANK plugin outcomes\n\n### Scenario: launch hangs before MPI or NCCL logs appear\nCheck:\n\n- PMI or PMIx integration\n- environment propagation\n- one node lagging or failing step creation\n- authentication and credential path\n\n### Scenario: jobs fail only on reused nodes\nCheck for stale cgroups, orphaned `slurmstepd`, leftover mounts, or bad epilog cleanup.\n\n### Scenario: requeue works but repeated relaunches keep failing on the same host set\nTreat it as node lifecycle or launch-hook debt, not user bad luck.\n\n## Observability\n- step start latency\n- prolog and epilog duration and failure counts\n- `slurmd` registration and health-check failures\n- step launch failures by node\n- cgroup or process-tracking cleanup failures\n- requeue count and repeated host correlation\n\n## References\n- [slurm-command-model-and-daily-usage.md](slurm-command-model-and-daily-usage.md)\n- `srun` documentation: https://slurm.schedmd.com/srun.html\n- `slurmd` documentation: https://slurm.schedmd.com/slurmd.html\n- `slurmstepd` documentation: https://slurm.schedmd.com/slurmstepd.html\n- Slurm MPI users guide: https://slurm.schedmd.com/mpi_guide.html\n- Slurm cgroup guide: https://slurm.schedmd.com/cgroups.html\n- Slurm prolog and epilog guide: https://slurm.schedmd.com/prolog_epilog.html\n\n## Labs\n- [slurm-pending-job-lab.md](./labs/slurm-pending-job-lab.md)\n- [slurm-controller-failover-drill.md](./labs/slurm-controller-failover-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "batch-or-interactive-launch-path",
+      "title": "Batch or interactive launch path",
+      "level": 3
+    },
+    {
+      "id": "runtime-boundary-objects",
+      "title": "Runtime boundary objects",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "sbatch-salloc-and-srun",
+      "title": "`sbatch`, `salloc`, and `srun`",
+      "level": 3
+    },
+    {
+      "id": "pmi-and-pmix",
+      "title": "PMI and PMIx",
+      "level": 3
+    },
+    {
+      "id": "slurmd-and-slurmstepd",
+      "title": "`slurmd` and `slurmstepd`",
+      "level": 3
+    },
+    {
+      "id": "cgroups-prologs-and-health-checks",
+      "title": "Cgroups, prologs, and health checks",
+      "level": 3
+    },
+    {
+      "id": "common-launch-failure-classes",
+      "title": "Common launch failure classes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-allocation-exists-but-no-tasks-start",
+      "title": "Scenario: allocation exists but no tasks start",
+      "level": 3
+    },
+    {
+      "id": "scenario-launch-hangs-before-mpi-or-nccl-logs-appear",
+      "title": "Scenario: launch hangs before MPI or NCCL logs appear",
+      "level": 3
+    },
+    {
+      "id": "scenario-jobs-fail-only-on-reused-nodes",
+      "title": "Scenario: jobs fail only on reused nodes",
+      "level": 3
+    },
+    {
+      "id": "scenario-requeue-works-but-repeated-relaunches-keep-failing-on-the-same-host-set",
+      "title": "Scenario: requeue works but repeated relaunches keep failing on the same host set",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

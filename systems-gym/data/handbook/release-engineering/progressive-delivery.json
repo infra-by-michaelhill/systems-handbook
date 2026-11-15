@@ -1,0 +1,122 @@
+{
+  "id": "release-engineering/progressive-delivery",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/progressive-delivery",
+  "pagePath": "release-engineering/progressive-delivery.md",
+  "title": "Progressive Delivery",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "release-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "An Argo Rollouts AnalysisRun returns `Inconclusive` on every canary. What are the three most common causes and how do you diagnose each?",
+    "You configure a canary with `weight: 10` in Argo Rollouts but traffic metrics show 50% going to the canary. What is the likely cause?",
+    "Design a progressive delivery pipeline for an ML model serving endpoint. What metrics replace error rate and latency? How do you baseline a model that has never served production traffic?",
+    "A canary promotion runs automatically at 2am, promotes to 100%, and causes an incident. How do you prevent automated promotion during off-hours without slowing normal release velocity?"
+  ],
+  "rawMarkdown": "# Progressive Delivery\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An Argo Rollouts AnalysisRun returns `Inconclusive` on every canary. What are the three most common causes and how do you diagnose each?\n2. You configure a canary with `weight: 10` in Argo Rollouts but traffic metrics show 50% going to the canary. What is the likely cause?\n3. Design a progressive delivery pipeline for an ML model serving endpoint. What metrics replace error rate and latency? How do you baseline a model that has never served production traffic?\n4. A canary promotion runs automatically at 2am, promotes to 100%, and causes an incident. How do you prevent automated promotion during off-hours without slowing normal release velocity?\n\n## Mental Model\n\nProgressive delivery is the operationalization of canary releases: a framework that automates the decision to promote or roll back based on real-time metric analysis, eliminating the human in the loop for routine releases while preserving the ability to abort.\n\nThe key distinction from basic canary: **progressive delivery is declarative**. You specify desired behavior (promote when error rate is within 1% of baseline for 10 minutes), and the system executes that policy autonomously. The engineer's job shifts from watching dashboards during deploys to writing and validating the analysis policy.\n\nThe risk: automated promotion can promote broken code if the analysis policy is wrong. A policy that checks p50 latency instead of p99, or that uses an absolute threshold instead of a baseline-relative threshold, will pass canaries that should fail. **The analysis template is as important as the code being deployed.**\n\n## Control Flow / Architecture\n\n### Argo Rollouts component model\n\n```\nRollout CRD\n  ├── spec.strategy.canary\n  │     ├── steps[]           # sequence of pause/setWeight/analysis steps\n  │     ├── trafficRouting    # Istio / ALB / NGINX integration\n  │     └── analysis          # inline or template reference\n  │\nAnalysisTemplate CRD          # reusable metric analysis definition\n  └── spec.metrics[]\n        ├── provider: prometheus / datadog / wavefront / web\n        ├── successCondition / failureCondition (CEL expressions)\n        └── consecutiveErrorLimit / inconclusiveLimit\n\nAnalysisRun CRD               # instantiation of AnalysisTemplate for a specific rollout\n  └── status.phase: Running | Successful | Failed | Inconclusive | Error\n\nExperiment CRD                # run two versions simultaneously for A/B comparison\n```\n\nTraffic flow with Istio integration:\n```\nIngress\n  └── Istio VirtualService (weight: 90/10)\n        ├── stable-service  →  stable pods (ReplicaSet v1)\n        └── canary-service  →  canary pods (ReplicaSet v2)\n```\n\n### Step progression\n\n```yaml\nsteps:\n  - setWeight: 5            # 5% to canary\n  - pause: {duration: 5m}  # bake time\n  - analysis:               # AnalysisRun: must pass to continue\n      templates:\n        - templateName: success-rate\n  - setWeight: 20\n  - pause: {duration: 10m}\n  - analysis:\n      templates:\n        - templateName: success-rate\n        - templateName: latency-p99\n  - setWeight: 50\n  - pause: {}               # indefinite pause: human approval required\n  - setWeight: 100          # full promotion\n```\n\nIn practice, rollout controllers usually evaluate analysis on `30-60s` cadences, but user-facing services often still need `15-60m` of total bake time across steps before full confidence is justified.\n\n## Internal Mechanics\n\n### 1. AnalysisTemplate design\n\nAn AnalysisTemplate defines what to measure and what counts as pass/fail. The most common mistake is using absolute thresholds when baseline-relative thresholds are needed.\n\n**Absolute threshold (fragile)**:\n```yaml\nmetrics:\n  - name: error-rate\n    successCondition: result[0] < 0.01   # fails on high-traffic days when baseline is 0.5%\n    provider:\n      prometheus:\n        address: http://prometheus:9090\n        query: |\n          sum(rate(http_requests_total{status=~\"5..\",version=\"{{args.canary-hash}}\"}[5m]))\n          /\n          sum(rate(http_requests_total{version=\"{{args.canary-hash}}\"}[5m]))\n```\n\n**Baseline-relative threshold (robust)**:\n```yaml\nmetrics:\n  - name: error-rate-vs-baseline\n    successCondition: result[0] <= 1.1   # canary error rate ≤ 110% of stable\n    interval: 1m\n    count: 5                              # must pass 5 consecutive 1-minute windows\n    provider:\n      prometheus:\n        address: http://prometheus:9090\n        query: |\n          (\n            sum(rate(http_requests_total{status=~\"5..\",version=\"{{args.canary-hash}}\"}[5m]))\n            /\n            sum(rate(http_requests_total{version=\"{{args.canary-hash}}\"}[5m]))\n          )\n          /\n          (\n            sum(rate(http_requests_total{status=~\"5..\",version=\"{{args.stable-hash}}\"}[5m]))\n            /\n            sum(rate(http_requests_total{version=\"{{args.stable-hash}}\"}[5m]))\n          )\n```\n\nArgs are passed from the Rollout:\n```yaml\nanalysis:\n  templates:\n    - templateName: error-rate-vs-baseline\n  args:\n    - name: canary-hash\n      valueFrom:\n        podTemplateHashValue: Latest\n    - name: stable-hash\n      valueFrom:\n        podTemplateHashValue: Stable\n```\n\n### 2. Traffic splitting mechanisms\n\n**Istio VirtualService** (weight-based, per-request):\n```yaml\napiVersion: networking.istio.io/v1alpha3\nkind: VirtualService\nmetadata:\n  name: my-service\nspec:\n  http:\n    - route:\n        - destination:\n            host: my-service-stable\n          weight: 90\n        - destination:\n            host: my-service-canary\n          weight: 10\n```\n\nArgo Rollouts updates the `weight` field automatically as steps progress. The Istio control plane propagates this to Envoy sidecars within seconds.\n\n**Header-based routing** (sticky canary for internal testing):\n```yaml\nhttp:\n  - match:\n      - headers:\n          x-canary:\n            exact: \"true\"\n    route:\n      - destination:\n          host: my-service-canary\n  - route:\n      - destination:\n          host: my-service-stable\n```\n\n**AWS ALB** (Argo Rollouts `aws-load-balancer-controller` integration):\n```yaml\nspec:\n  strategy:\n    canary:\n      trafficRouting:\n        alb:\n          ingress: my-ingress\n          servicePort: 80\n```\nArgo Rollouts updates the ALB TargetGroup weights via the Ingress annotation `alb.ingress.kubernetes.io/conditions`.\n\n**Common traffic splitting misconfiguration**: `weight: 10` in Argo Rollouts but 50% reaching canary pods. Cause: the VirtualService is not being managed by Argo Rollouts — it was created manually and Argo Rollouts does not own it. Check: `kubectl get virtualservice -o jsonpath='{.metadata.annotations}'` and confirm `argo-rollouts.argoproj.io/managed-by-rollouts: true`.\n\n### 3. AnalysisRun failure modes\n\n**`Inconclusive` result**:\n1. **Not enough data**: canary traffic is too low to produce non-`NaN` query results. At `weight: 5` on 100 req/s total, canary gets 5 req/s. A 5-minute PromQL window produces 1,500 requests — sufficient for error rate but borderline for p99 latency histograms with many buckets. Fix: increase `weight` to at least 10% before running latency analysis, or extend the measurement window.\n2. **NaN from division by zero**: canary has no traffic yet when the AnalysisRun starts. The rate query returns 0/0. Fix: add `or vector(0)` to denominator, or add a `pause: {duration: 2m}` step before the analysis step to let traffic warm up.\n3. **Prometheus query error**: wrong label names (version vs app_version vs pod_template_hash). Fix: query Prometheus directly to validate label names before writing the template.\n\n**`Error` result**: the AnalysisRun could not contact the metrics provider. Check: network policy blocking AnalysisRun pod → Prometheus pod, Prometheus service DNS resolution, authentication.\n\n**False positive pass (dangerous)**: analysis passes but canary is bad. Cause: checking the wrong metric (p50 instead of p99), wrong label selector (measuring stable traffic instead of canary traffic), or analysis window too short to see the failure mode.\n\n### 4. Promotion timing controls\n\n**Time-of-day gate** (prevent 2am automated promotions):\n```yaml\nsteps:\n  - setWeight: 50\n  - pause: {}   # indefinite pause — requires manual approval\n```\n\nFor scheduled analysis with business hours gating, use an AnalysisTemplate with a Prometheus query that fails outside business hours:\n```yaml\n- name: business-hours-gate\n  successCondition: result[0] == 1\n  provider:\n    web:\n      url: https://internal.api/deployment-gate\n      jsonPath: \"{$.allowed}\"\n```\n\nThe deployment gate API returns `{\"allowed\": 1}` only during approved deployment windows.\n\n**Alternative**: use Argo CD ApplicationSet with a generator that only syncs during approved windows, separate from the Rollout progression.\n\n### 5. Progressive delivery for ML model serving\n\nStandard error rate and latency metrics are insufficient for model serving. The model might return HTTP 200 with a low-quality prediction.\n\n**Metrics for ML canary analysis**:\n\n| Metric | PromQL / source | Threshold |\n|---|---|---|\n| Prediction latency p99 | `histogram_quantile(0.99, rate(model_inference_seconds_bucket[5m]))` | ≤ 1.1× baseline |\n| Request error rate | `rate(model_requests_total{status=\"error\"}[5m]) / rate(model_requests_total[5m])` | ≤ 1.05× baseline |\n| Output token rate | `rate(tokens_generated_total[5m])` | ≥ 0.9× baseline (drop indicates hang/truncation) |\n| Confidence score mean | Custom metric from model code | ≥ 0.95× baseline |\n| Downstream business metric | Conversion rate, engagement rate | ≥ 0.98× baseline (needs longer window) |\n\n**Baseline problem for a new model**: if the model has never served production traffic, there is no stable baseline to compare against. Options:\n1. **Shadow scoring phase**: run the new model in shadow mode (receiving mirrored traffic, not serving responses) for 24–48 hours to establish baseline distributions.\n2. **Offline evaluation gate**: evaluate both models on a holdout dataset before deployment; the canary must not regress by > N% on offline metrics.\n3. **Historical stable baseline**: if the new model is a new version of an existing model, use the existing model's metrics as the baseline (same query, different pod label).\n\n**A/B model comparison with Argo Rollouts Experiment**:\n```yaml\napiVersion: argoproj.io/v1alpha1\nkind: Experiment\nspec:\n  templates:\n    - name: model-v1\n      selector:\n        matchLabels:\n          version: v1\n      replicas: 2\n    - name: model-v2\n      selector:\n        matchLabels:\n          version: v2\n      replicas: 2\n  analyses:\n    - name: compare-quality\n      templateName: ab-model-quality\n      args:\n        - name: model-a-version\n          value: v1\n        - name: model-b-version\n          value: v2\n```\n\n### 6. Rollout kubectl operations\n\n```bash\n# Watch rollout progress\nkubectl argo rollouts get rollout my-app --watch\n\n# Check AnalysisRun status and metric results\nkubectl get analysisrun -l rollouts-pod-template-hash=<hash>\nkubectl describe analysisrun <name>   # shows per-metric pass/fail and raw values\n\n# Manual abort (blocks promotion, starts rollback)\nkubectl argo rollouts abort my-app\n\n# Manual promotion (skip remaining analysis, promote immediately)\nkubectl argo rollouts promote my-app\n\n# Promote one step at a time (respects indefinite pauses)\nkubectl argo rollouts promote --full=false my-app\n```\n\n## Operational Relevance\n\n- **Ship the analysis template before shipping the feature.** Run the analysis template against stable-vs-stable traffic first; it should always pass. If the template is wrong, you want to know before a canary, not during one.\n- **Separate the rollout spec from the analysis spec.** AnalysisTemplates should be owned by the platform team and shared across services. Service teams reference them. This prevents per-service drift where each team writes their own flawed analysis.\n- **Progressive delivery does not replace staging.** Staging catches crashes and integration failures before any production traffic. Progressive delivery catches performance regressions and subtle logic errors with real traffic. Both are needed.\n- **Track analysis false negative rate.** If canaries promote and later cause incidents, count how many AnalysisRuns passed for those releases. A nonzero false negative rate means your analysis templates need revision.\n- **Rollback speed should be measured, not assumed.** Once a canary clearly breaches error or latency policy, automated rollback should typically complete in the low-minute range, ideally around `~2 minutes`, not after another long bake window.\n\n## Debugging / Failure Scenarios\n\n### Scenario: AnalysisRun is Inconclusive, blocking promotion\n\n1. `kubectl describe analysisrun <name>` — find the metric that is inconclusive.\n2. Run the PromQL query directly in Prometheus UI: substitute the `{{args.*}}` values manually.\n3. Check if the query returns `NaN` or no data. If `NaN`: division by zero — canary has no traffic or metric labels are wrong.\n4. Check canary pod count and traffic weight: `kubectl argo rollouts get rollout my-app`.\n5. If the issue is insufficient traffic volume, increase the analysis step weight or add a pause before the AnalysisRun to let traffic accumulate.\n6. Temporary mitigation: `kubectl argo rollouts promote my-app` with manual sign-off, then fix the template.\n\n### Scenario: Canary promoted but caused an incident\n\n1. Check which AnalysisRun passed: `kubectl get analysisrun -l app=my-app --sort-by=.metadata.creationTimestamp`.\n2. `kubectl describe analysisrun <passing-run>` — look at what metric values were measured.\n3. Compare the metric values to the incident's error rate / latency. If the measured values do not match the incident's symptoms: wrong pod selector (measured stable traffic, not canary traffic).\n4. Check if the analysis window was too short to capture the failure (e.g., failure started 10 minutes after promotion but analysis only ran for 5 minutes).\n5. Update the AnalysisTemplate: fix label selectors, extend window, switch to baseline-relative thresholds.\n\n## Observability\n\n- **AnalysisRun result rate**: track Successful / Failed / Inconclusive / Error counts per template. High Inconclusive rate → template reliability issue.\n- **Rollback rate per service**: `kubectl argo rollouts get rollout --all-namespaces` — frequent rollbacks indicate test coverage gaps or aggressive release cadence.\n- **Canary traffic weight vs actual traffic split**: compare `spec.strategy.canary.weight` to actual Prometheus metrics split. Divergence indicates traffic routing misconfiguration.\n- **Time-to-promotion per rollout**: measure from first step to full promotion. Sustained increase → analysis is taking longer, possibly due to metrics lag or step count increase.\n\n## References\n- Argo Rollouts documentation (argoproj.github.io/argo-rollouts).\n- Argo Rollouts AnalysisTemplate reference (argoproj.github.io/argo-rollouts/features/analysis).\n- Istio traffic management documentation (istio.io/docs/tasks/traffic-management).\n- Kim et al. \"Canary Analysis Service\" (Google SRE Workbook chapter 16).\n\n## Labs\n- [argo-canary-lab.md](labs/argo-canary-lab.md)\n- [expand-contract-lab.md](labs/expand-contract-lab.md)\n- [rollback-recommendation-memo-lab.md](labs/rollback-recommendation-memo-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "argo-rollouts-component-model",
+      "title": "Argo Rollouts component model",
+      "level": 3
+    },
+    {
+      "id": "step-progression",
+      "title": "Step progression",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-analysistemplate-design",
+      "title": "1. AnalysisTemplate design",
+      "level": 3
+    },
+    {
+      "id": "2-traffic-splitting-mechanisms",
+      "title": "2. Traffic splitting mechanisms",
+      "level": 3
+    },
+    {
+      "id": "3-analysisrun-failure-modes",
+      "title": "3. AnalysisRun failure modes",
+      "level": 3
+    },
+    {
+      "id": "4-promotion-timing-controls",
+      "title": "4. Promotion timing controls",
+      "level": 3
+    },
+    {
+      "id": "5-progressive-delivery-for-ml-model-serving",
+      "title": "5. Progressive delivery for ML model serving",
+      "level": 3
+    },
+    {
+      "id": "6-rollout-kubectl-operations",
+      "title": "6. Rollout kubectl operations",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-analysisrun-is-inconclusive-blocking-promotion",
+      "title": "Scenario: AnalysisRun is Inconclusive, blocking promotion",
+      "level": 3
+    },
+    {
+      "id": "scenario-canary-promoted-but-caused-an-incident",
+      "title": "Scenario: Canary promoted but caused an incident",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

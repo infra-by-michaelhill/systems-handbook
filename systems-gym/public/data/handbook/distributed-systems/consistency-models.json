@@ -1,0 +1,118 @@
+{
+  "id": "distributed-systems/consistency-models",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/consistency-models",
+  "pagePath": "distributed-systems/consistency-models.md",
+  "title": "Consistency Models",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "A database says \"strong consistency.\" Does that mean linearizable reads for every API path, or only specific operations?",
+    "Why can sequential consistency still return an older value after a later wall-clock write?",
+    "Two users edit the same object concurrently in different regions. Which model guarantees causal order without forcing global total order?",
+    "A client writes then immediately reads from another replica and misses its own write. Which session guarantee is missing?",
+    "Cassandra counter updates race on two replicas. What values can converge under LWW versus a CRDT counter?",
+    "Why does eventual consistency say nothing about convergence time, and how does that change incident response?",
+    "Your system is ACID with snapshot isolation. Why can write skew still break invariants?",
+    "Under partition, why does a CP store reject writes while an AP store may accept conflicting writes?",
+    "In Kafka, what consistency do you actually get per partition, and what changes with `acks=all` and `min.insync.replicas`?",
+    "Which observability signals prove you are serving stale reads versus merely having slow reads?"
+  ],
+  "rawMarkdown": "# Consistency Models\n\n## Key Questions\n1. A database says \"strong consistency.\" Does that mean linearizable reads for every API path, or only specific operations?\n2. Why can sequential consistency still return an older value after a later wall-clock write?\n3. Two users edit the same object concurrently in different regions. Which model guarantees causal order without forcing global total order?\n4. A client writes then immediately reads from another replica and misses its own write. Which session guarantee is missing?\n5. Cassandra counter updates race on two replicas. What values can converge under LWW versus a CRDT counter?\n6. Why does eventual consistency say nothing about convergence time, and how does that change incident response?\n7. Your system is ACID with snapshot isolation. Why can write skew still break invariants?\n8. Under partition, why does a CP store reject writes while an AP store may accept conflicting writes?\n9. In Kafka, what consistency do you actually get per partition, and what changes with `acks=all` and `min.insync.replicas`?\n10. Which observability signals prove you are serving stale reads versus merely having slow reads?\n\n## Mental Model\nConsistency is a contract about which writes a read is allowed to observe and in what order. It is not a single quality score. Stronger models reduce ambiguity for application logic but increase coordination cost (latency, availability under partition). Weaker models reduce coordination cost but shift correctness burden into merge logic, client-session routing, and user-visible conflict handling.\n\nLatency intuition:\n- A linearizable read usually pays at least one extra leader or quorum-validation RTT relative to a local follower read.\n- In a healthy in-region deployment that often means low-single-digit milliseconds to low tens of milliseconds, while a local follower read can look \"instant\" but still be stale by replica lag.\n- Eventual consistency gives no freshness bound at all: a stale read might be `10 ms` old in a healthy cluster or minutes old during replica trouble unless you add an explicit staleness contract.\n\n## Control Flow / Architecture\nConsistency behavior is determined by read/write control flow, not marketing labels:\n1. Client writes to one or more replicas (leader, quorum, or any reachable node).\n2. Commit rule decides when write is \"visible\" (leader local, majority quorum, async propagation).\n3. Ordering metadata is attached (log index, term, timestamp, vector clock, HLC).\n4. Read path selects source (leader, follower, quorum read, local replica, cache).\n5. Session stickiness or token propagation optionally enforces client-centric guarantees.\n6. Conflict policy resolves concurrency (reject, LWW, merge function, CRDT).\n7. Partition policy decides whether to reject writes or accept divergence.\n\nChanging any one of these steps changes the effective consistency model.\n\n## Internal Mechanics\n### Consistency Spectrum Overview\n| Model | Formal definition (one sentence) | Guarantees | Does NOT guarantee | Typical cost profile |\n|---|---|---|---|---|\n| Linearizability | Each operation appears atomically at a point between invocation and response, respecting real-time order | Single-copy illusion; real-time ordering | Multi-operation transaction atomicity by default | Highest coordination cost; quorum/leader round trips; lower partition availability |\n| Sequential consistency | All operations appear in one global sequence preserving each client's program order, but not real-time order | Per-client order preserved globally | Real-time order; freshness relative to wall clock | Less strict than linearizable; still needs global ordering mechanism |\n| Causal consistency | Causally related operations are observed in causal order; concurrent operations may differ in order | Causal order, no causality inversion | Single global order of all writes | Metadata/tracking overhead; better latency/availability than global order |\n| PRAM / session-level | Each client observes its own operations in program order; cross-client order may differ | Client-local order properties | Global ordering across clients | Low coordination overhead; requires session routing/tokens |\n| Eventual consistency | If updates stop, replicas converge eventually | Eventual convergence | Bounded staleness; deterministic conflict outcome unless defined | Lowest coordination on write path; app handles staleness/conflicts |\n\nKey insight:\n- Weaker consistency is often the deliberate choice when availability and latency dominate.\n- Correctness depends on matching model to workload invariants.\n\n### Linearizability (Strict Consistency)\nDefinition:\n- Operations appear atomic between call and return in real-time order.\n- Equivalent to a single-copy atomic object for that operation scope.\n\nWhat it guarantees:\n- Read-after-commit for any client using linearizable read path.\n- No stale read that violates completed write order.\n\nWhat it does not:\n- It is per operation/key unless transaction semantics extend it.\n- A linearizable KV API does not imply cross-key serializable transactions.\n\nSystem examples:\n- etcd (linearizable mode for key operations).\n- ZooKeeper (linearizable writes; reads need `sync` for strict freshness).\n- Spanner (externally consistent transactions).\n- FoundationDB (strict serializable transactions on keyspace operations).\n\nCost:\n- Consensus/quorum on write path.\n- Typically at least one inter-replica RTT for commit.\n- A linearizable read commonly adds another leader-validation or quorum-check step unless the system has a proven lease or read-index optimization.\n- Under partition, no quorum means writes (and strict reads) are refused.\n\nCommon misconception:\n- \"Linearizable database\" is not equivalent to \"all APIs always linearizable.\"\n\n### Sequential Consistency\nDefinition:\n- There exists a total order of operations preserving each process's program order, without requiring real-time ordering.\n\nGuarantees:\n- If client A does `x1` then `x2`, all observers see A's operations in that order.\n\nDoes not guarantee:\n- Wall-clock freshness.\n- A read can return a value that appears older than another operation that completed earlier in real time.\n\nWhere it appears:\n- CPU memory models (without fences) are classic examples.\n\nWhy rarely desirable for user-facing databases:\n- Violates user expectation that \"later real-time write should be visible now.\"\n\n### Causal Consistency\nDefinition:\n- If write `w2` depends on write `w1` (causally), all replicas must expose `w1` before `w2`; concurrent writes can be ordered differently.\n\nGuarantees:\n- No causality inversion.\n- Suitable for workflows where dependency order matters more than global order.\n\nCausal+:\n- Adds convergence guarantee for concurrent updates (all replicas eventually agree).\n\nSystem examples:\n- MongoDB causal sessions.\n- COPS-style causally consistent stores.\n- Dynamo-family systems with explicit dependency/context handling (when configured).\n\nUse cases:\n- Social feeds.\n- Collaborative applications.\n- Multi-step user workflows where \"reply before original post\" is unacceptable.\n\n### Session Guarantees (Client-Centric)\nSession guarantees are compatibility layers between weak replication and user expectations:\n1. Read-your-writes:\n   - Client sees its own completed writes on subsequent reads.\n2. Monotonic reads:\n   - Once client observes version `v`, it never sees older version `< v`.\n3. Writes-follow-reads:\n   - Client writes are causally ordered after values it has observed.\n4. Monotonic writes:\n   - Writes from same client are applied in issue order.\n\nOperational mechanisms:\n- Sticky routing to same replica/region.\n- Session tokens carrying version vectors/revision numbers.\n- Minimum-read timestamp fences.\n\nWithout these:\n- \"Submitted form disappears on refresh\" is expected behavior under replica switching.\n\nPractical calibration:\n- In a healthy primary/replica system, follower staleness is often tens of milliseconds to low hundreds of milliseconds.\n- During failover, replica backpressure, or cross-region trouble, the same read path can become seconds or minutes stale.\n- That is why \"eventual\" is not a freshness SLO.\n\n### Eventual Consistency\nDefinition:\n- If writes stop, replicas eventually converge to same state.\n\nWhat it guarantees:\n- Eventual convergence only.\n\nWhat it does NOT guarantee:\n- Any bound on staleness duration.\n- Any specific conflict outcome without explicit conflict policy.\n\nConflict resolution models:\n1. LWW (timestamp winner):\n   - Simple but can lose causally newer writes under skewed clocks.\n2. CRDTs:\n   - Algebraic merge with proven convergence properties.\n3. Application merge:\n   - Domain-specific conflict resolver in business logic.\n\nSystem examples:\n- Cassandra default read paths.\n- DynamoDB eventual reads.\n- Riak.\n- DNS propagation model.\n\nOperational warning:\n- Eventual consistency is unacceptable for strict invariants (inventory, account balances) unless you add stronger primitives.\n\nDecision boundary:\n- Use strong or linearizable paths for invariants where \"I just wrote this\" must be globally true now: locks, uniqueness, balances, leader election, inventory decrements.\n- Use causal or session guarantees when user workflows need coherent order but do not need a single global order.\n- Use eventual consistency only when the domain tolerates stale reads or conflicts and you have an explicit merge or reconciliation story.\n\n### Isolation Levels Are Different From Replication Consistency\nDistinction:\n- Consistency model: visibility and ordering across replicas.\n- Isolation level: interaction among concurrent transactions.\n\nIsolation levels:\n1. Serializability:\n   - Equivalent to some serial transaction order.\n2. Snapshot isolation:\n   - Transaction sees stable snapshot; avoids dirty reads but allows write skew.\n3. Read committed:\n   - No dirty reads; non-repeatable and phantom phenomena possible.\n4. Read uncommitted:\n   - Can observe in-flight writes; rarely acceptable.\n\nACID clarification:\n- \"C\" in ACID is application invariants, not CAP consistency.\n- Isolation level and replication protocol determine observed anomalies.\n\n### Real System Classification\n| System | Typical consistency model (default) | Isolation semantics | What breaks under partition |\n|---|---|---|---|\n| etcd | Linearizable key ops (with linearizable read mode) | No general cross-key SQL isolation; transactional KV ops with constraints | Minority cannot commit writes/strict reads |\n| ZooKeeper | Linearizable writes; reads can be stale unless synchronized | Znode atomic operations; no general multi-row isolation model | Minority cannot progress writes; stale local reads possible |\n| Spanner | External consistency (strict serializable txns) | Serializable/external-consistent transactions | Quorum-loss ranges block commits |\n| Postgres (single-node) | Single-node strong local consistency | Configurable isolation (`RC`, `RR`, `SERIALIZABLE`) | No replication partition model in single-node mode; node/network failure = unavailability |\n| CockroachDB | Serializable distributed transactions; follower reads may be bounded-stale modes | Serializable by default | Ranges without quorum unavailable for writes/strict reads |\n| Cassandra | Eventual with tunable quorum consistency; LWT gives stronger per-row path | Limited transaction semantics; LWT (Paxos) for conditional updates | If CL permits, partition sides accept divergent writes that reconcile later |\n| DynamoDB | Eventual reads by default; optional strongly consistent reads in-region for item APIs | Transaction APIs provide stronger semantics for scoped sets | Under replication faults, stale reads/conflict resolution behavior depends on mode; cross-region replication can diverge before convergence |\n| Redis (single-node) | Single-threaded single-copy semantics on one node | Command-level atomicity; `MULTI/EXEC` batching | No partition tolerance; failover with async replicas may lose acknowledged writes |\n| Redis Cluster | Per-slot primary semantics with async replication | Limited cross-slot transactional guarantees | Slot minority unavailable; failover can lose in-flight async replicated writes |\n| MongoDB | Primary-based consistency with configurable read/write concerns; causal sessions supported | Multi-document transactions with snapshot-like semantics | Minority cannot elect primary; stale secondary reads if configured |\n| Kafka | Per-partition ordered log consistency; visibility depends on producer/consumer settings | Transactional producers + `read_committed` for consumer isolation | Leader/ISR loss reduces availability; unclean election can lose acknowledged data |\n\n## Operational Relevance\n1. Read concern/consistency level should be chosen per endpoint, not globally.\n2. Session stickiness and token propagation are correctness mechanisms, not UX optimizations.\n3. LWW conflict policy should be treated as potential data-loss policy unless clocks are tightly controlled.\n4. Isolation and consistency must be documented separately in service contracts.\n5. Per-partition guarantees (Kafka, sharded stores) must be reflected in downstream processing logic.\n6. \"Strongly consistent\" claims must be validated against specific API paths and deployment modes.\n7. Availability objectives must include explicit partition behavior (fail closed vs accept and reconcile).\n\n## Debugging / Failure Scenarios\n1. Stale read after user write:\n   - Client writes with quorum/primary, then reads from lagging replica.\n   - In the healthy case the miss may be only tens of milliseconds behind; during failover or lag spikes it can be much older.\n   - Fix: read-your-writes token or strict read path.\n\n2. Counter anomaly under eventual consistency:\n   - Concurrent increments on different replicas with LWW register can converge to a single increment.\n   - CRDT counter converges to additive result.\n\n3. Sequential vs linearizable confusion:\n   - Tests pass in low contention but fail under clock/perf skew because real-time order is not guaranteed.\n\n4. Snapshot isolation write skew:\n   - Two transactions read same predicate and update disjoint rows, violating global invariant.\n\n5. Partition split behavior mismatch:\n   - CP service returns unavailable errors; caller retries as if transient and creates thundering herd.\n\n6. Kafka ordering misuse:\n   - System assumes global topic order instead of per-partition order; downstream joins become nondeterministic.\n\n7. Mongo/secondary stale reads:\n   - Read preference hits secondary without causally consistent session; client sees pre-update state.\n\n8. ZooKeeper stale read path:\n   - Client reads follower state without `sync`, assuming immediate global visibility.\n\n## Observability\nConsistency-focused telemetry to collect:\n1. Staleness:\n   - Replica lag by time and log position.\n   - Read staleness age distribution (p50/p95/p99).\n2. Quorum behavior:\n   - Quorum success/failure rates by operation type.\n   - Leader/term churn and election frequency.\n3. Session correctness:\n   - Read-your-writes violation counters (synthetic probes).\n   - Session-token rejection/mismatch metrics.\n4. Conflict dynamics:\n   - LWW overwrite/conflict count.\n   - CRDT merge rates and anti-entropy backlog.\n5. Isolation anomalies:\n   - Serialization retry rate.\n   - Deadlocks and write-skew detector alerts (if implemented).\n6. Partition indicators:\n   - Cross-AZ/region packet loss and latency divergence.\n   - Minority-side write attempts/refusals.\n\nOperational test practice:\n- Use Jepsen-style fault injection and invariants to validate actual guarantees.\n- Keep consistency test probes in continuous canary pipelines, not only pre-launch.\n\n## References\n- Herlihy, M.; Wing, J. \"Linearizability: A Correctness Condition for Concurrent Objects.\" ACM TOPLAS 1990. https://doi.org/10.1145/78969.78972\n- Vogels, W. \"Eventually Consistent.\" CACM 2009. https://www.allthingsdistributed.com/2008/12/eventually_consistent.html\n- Kleppmann, M. *Designing Data-Intensive Applications*, Chapter 9.\n- Terry, D. B., et al. \"Session Guarantees for Weakly Consistent Replicated Data.\" PDIS 1994. https://www.cs.umd.edu/~abadi/papers/session-guarantees.pdf\n- Shapiro, M., et al. \"Conflict-Free Replicated Data Types.\" SSS 2011. https://hal.inria.fr/inria-00609399/document\n- Aphyr / Jepsen consistency analyses: https://aphyr.com/tags/jepsen\n- COPS paper: Lloyd, W., et al. \"Don't Settle for Eventual: Scalable Causal Consistency for Wide-Area Storage with COPS.\" SOSP 2011. https://doi.org/10.1145/2043556.2043593\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Consistency Models on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Consistency Models is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Consistency Models is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "consistency-spectrum-overview",
+      "title": "Consistency Spectrum Overview",
+      "level": 3
+    },
+    {
+      "id": "linearizability-strict-consistency",
+      "title": "Linearizability (Strict Consistency)",
+      "level": 3
+    },
+    {
+      "id": "sequential-consistency",
+      "title": "Sequential Consistency",
+      "level": 3
+    },
+    {
+      "id": "causal-consistency",
+      "title": "Causal Consistency",
+      "level": 3
+    },
+    {
+      "id": "session-guarantees-client-centric",
+      "title": "Session Guarantees (Client-Centric)",
+      "level": 3
+    },
+    {
+      "id": "eventual-consistency",
+      "title": "Eventual Consistency",
+      "level": 3
+    },
+    {
+      "id": "isolation-levels-are-different-from-replication-consistency",
+      "title": "Isolation Levels Are Different From Replication Consistency",
+      "level": 3
+    },
+    {
+      "id": "real-system-classification",
+      "title": "Real System Classification",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

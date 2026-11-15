@@ -1,0 +1,36 @@
+{
+  "id": "hardware-index",
+  "topic": "hardware",
+  "pageId": "hardware/index",
+  "pagePath": "hardware/index.md",
+  "title": "Index",
+  "estimatedDuration": "5m",
+  "script": "Before you dive into any single hardware topic, you need a way to navigate the entire hardware section. This page is about building a diagnostic routing instinct, the skill of starting from an observable symptom and quickly narrowing down which hardware subsystem deserves your attention. Think of it as triage for machines.\n\nThe mental model is straightforward. Every hardware problem surfaces through one of four symptom families: something is slower than expected, something is producing errors, something is thermally or electrically misbehaving, or something has disappeared from the system entirely. Your first job is to classify which family you are in, and your second job is to identify the likely subsystem. Those two steps get you to the right deep page in the handbook.\n\nLet us walk the major routing paths. If training throughput is lower than expected or a GPU job slows down after moving to a different node, you are in GPU and topology territory. Start with the GPU architecture page for compute-bound symptoms, but pivot to NUMA and topology if the same workload performs differently across nodes. A common mistake is assuming GPU slowdowns are always about the GPU itself, when the real problem is often that the GPU landed on the wrong side of a NUMA boundary, forcing memory accesses to cross sockets.\n\nCPU symptoms route through performance counters. High last-level cache miss rates with low instructions per cycle point to the cache hierarchy section of the CPU architecture page. CPU utilization being high while useful work stays low is a classic trap. IPC, not utilization percentage, is the metric that tells you whether the processor is doing productive work.\n\nMemory routes split depending on whether you see errors or bandwidth saturation. Rising ECC correctable error counts go to the hardware observability page, because the urgent question is whether the rate is accelerating toward an uncorrectable event. Bandwidth saturation goes to the memory architecture page, which has the math to determine if you have hit the physical wall or just have an inefficient access pattern.\n\nPCIe symptoms are deceptive. A link running at lower speed or width than expected is usually a link training issue, not a device failure. AER correctable errors in the kernel log are early warnings of degradation. And if GPUDirect RDMA is underperforming, the bottleneck could be on either the PCIe or the network side, so you need to check both pages.\n\nFinally, power, thermal, and firmware issues are the sneakiest because they masquerade as other subsystem failures. A node whose throughput slowly degrades over hours is not a software regression. It is thermal throttling. Firmware bugs can feed the kernel incorrect NUMA topology through bad ACPI tables, which means your memory placement policy is operating on a lie. The hardware observability page exists as a central hub for all of this telemetry, tying together PMU counters, EDAC logs, PCIe AER events, and BMC sensor data.\n\nThe key takeaway is that hardware debugging is a routing problem. Recognize the symptom family, identify the subsystem, go to that page, and follow cross-references if your first guess was wrong. Start at foundations for the overarching physical models like roofline analysis and Amdahl's law, then branch to the subsystem that matches what you are seeing.",
+  "sections": [
+    {
+      "title": "The Diagnostic Routing Mental Model",
+      "text": "Hardware debugging starts with classifying the symptom family, then identifying the subsystem. This two-step triage gets you to the right deep page.",
+      "startPercent": 0
+    },
+    {
+      "title": "GPU, CPU, and Topology Routing",
+      "text": "GPU slowdowns may actually be NUMA placement issues. CPU symptoms route through performance counters, where IPC matters more than utilization percentage.",
+      "startPercent": 20
+    },
+    {
+      "title": "Memory, PCIe, and Storage Routing",
+      "text": "Memory routes split between error tracking and bandwidth saturation. PCIe link issues are deceptive. NVMe latency spikes usually trace to garbage collection, not the IO stack.",
+      "startPercent": 48
+    },
+    {
+      "title": "Cross-Cutting Symptoms and Power-Thermal Traps",
+      "text": "Power, thermal, and firmware problems masquerade as other subsystem failures. The hardware observability page ties all telemetry sources together.",
+      "startPercent": 72
+    },
+    {
+      "title": "Using the Index as a Living Tool",
+      "text": "Start at foundations for physical models, branch to subsystem pages by symptom, and return here to re-route when your first guess is wrong.",
+      "startPercent": 90
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "linux/labs/softirq-hotspot-drill",
+  "topic": "linux",
+  "pageId": "linux/labs/softirq-hotspot-drill",
+  "pagePath": "linux/labs/softirq-hotspot-drill.md",
+  "title": "Incident Drill: Softirq Hotspot",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "linux/network-stack-internals.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Softirq Hotspot\n\n**Type**: Incident Drill\n**Section**: linux/network-stack-internals.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nOne service tier shows elevated p99 latency even though total host CPU is only 35-40%. The bottleneck is eventually traced to one CPU doing most of the packet receive work.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/linux/softirq-hotspot\ncd ~/labs/linux/softirq-hotspot\ncat > evidence.txt <<'EOF'\nhost cpu total: 38%\ncpu7 softirq: 96%\n/proc/softirqs NET_RX increasing mostly on cpu7\nss -s shows many established connections but no retransmit spike\napp cpu moderate\nrecent change: NIC queues reduced from 8 to 1 for troubleshooting and left in place\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the bottleneck\nState why aggregate CPU is misleading here.\n\n### Exercise 2: Name the likely mechanism\nExplain how reducing queue count can create one-core packet-processing saturation.\n\n### Exercise 3: Pick the first mitigation\nChoose one:\n- scale the service\n- restore multi-queue and sane IRQ affinity\n- increase TCP retransmit timeout\n- add more application threads\n\n## Validation\nYou should conclude the dominant problem is receive-path concentration on one CPU, not application parallelism or downstream latency.\n\n## Discussion\nThis drill is the Linux-side version of many “the app is slow” incidents where the real choke point is packet-processing placement.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-bottleneck",
+      "title": "Exercise 1: Classify the bottleneck",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-name-the-likely-mechanism",
+      "title": "Exercise 2: Name the likely mechanism",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-pick-the-first-mitigation",
+      "title": "Exercise 3: Pick the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

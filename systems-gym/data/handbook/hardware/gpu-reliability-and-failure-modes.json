@@ -1,0 +1,116 @@
+{
+  "id": "hardware/gpu-reliability-and-failure-modes",
+  "topic": "hardware",
+  "pageId": "hardware/gpu-reliability-and-failure-modes",
+  "pagePath": "hardware/gpu-reliability-and-failure-modes.md",
+  "title": "GPU Reliability and Failure Modes",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md",
+    "hardware/gpu-architecture.md"
+  ],
+  "keyQuestions": [
+    "Which GPU faults are safe to watch, and which require immediate node drain?",
+    "How do XID classes, ECC behavior, PCIe errors, and NVLink errors differ operationally?",
+    "Why do some GPU failures show up first as performance loss rather than hard job failure?",
+    "What separates a transient driver or runtime fault from a likely hardware replacement candidate?",
+    "How should repeated correctable errors influence lifecycle policy?",
+    "What failure signatures implicate the GPU itself versus power, cooling, motherboard, or interconnect?",
+    "When is a GPU reset acceptable, and when does it hide a fleet health problem?",
+    "Which signals are most predictive of expensive future failures on training nodes?"
+  ],
+  "rawMarkdown": "# GPU Reliability and Failure Modes\n\n## Key Questions\n1. Which GPU faults are safe to watch, and which require immediate node drain?\n2. How do XID classes, ECC behavior, PCIe errors, and NVLink errors differ operationally?\n3. Why do some GPU failures show up first as performance loss rather than hard job failure?\n4. What separates a transient driver or runtime fault from a likely hardware replacement candidate?\n5. How should repeated correctable errors influence lifecycle policy?\n6. What failure signatures implicate the GPU itself versus power, cooling, motherboard, or interconnect?\n7. When is a GPU reset acceptable, and when does it hide a fleet health problem?\n8. Which signals are most predictive of expensive future failures on training nodes?\n\n## Mental Model\nGPU reliability problems usually fall into four buckets: compute faults, memory faults, interconnect faults, and platform-coupled faults. The operational challenge is that many severe failures do not begin as “GPU disappeared.” They begin as replay errors, correctable ECC drift, link instability, throttling, or runtime resets that look recoverable in isolation. Good platform operations treat those as lifecycle signals, not just one-off job annoyances.\n\n## Control Flow / Architecture\nFailure propagation path:\n\n1. hardware or firmware fault occurs in GPU, memory, NVLink, PCIe path, or supporting platform\n2. device or driver records counters, events, or resets\n3. workload sees one of:\n   - throughput degradation\n   - communicator stall\n   - kernel launch failure\n   - device reset or disappearance\n4. platform policy decides whether to:\n   - retry job\n   - reset GPU\n   - drain node\n   - replace component\n\nKey planes:\n- device-local reliability\n- interconnect reliability\n- platform thermals and power\n- node lifecycle policy\n\n## Internal Mechanics\n### XID classes\nXIDs are NVIDIA driver-reported error conditions. Operationally useful buckets:\n- recoverable runtime faults:\n  - may clear with process restart or GPU reset\n- persistent device faults:\n  - tend to recur across jobs and require drain\n- bus or link faults:\n  - often implicate PCIe, motherboard, or cable/retimer path\n\nUseful operator anchors:\n- XID `31` often points at a GPU memory/page-fault style runtime problem.\n- XID `48` is commonly associated with double-bit ECC / uncorrectable memory failure.\n- XID `74` is a common NVLink/link-path error anchor.\n- XID `79` is the classic \"GPU has fallen off the bus\" / PCIe path failure signal.\n\nThese are anchors, not a complete taxonomy; still confirm against the current driver documentation and surrounding telemetry.\n\nDo not memorize numbers without fleet context. The important discipline is to classify:\n- one-off and low confidence\n- recurrent on one GPU\n- correlated across node cohort or firmware cohort\n\n### ECC behavior\n- correctable ECC:\n  - data was repaired\n  - rising rate is still a degradation signal\n- uncorrectable ECC:\n  - job failure or device loss likely\n  - usually escalates directly to node quarantine\n- on large fleets, seeing low-background correctable ECC rates in the rough `~1-10/week/GPU` class is not unusual; the real signal is one GPU diverging sharply above its cohort or trending upward over days.\n- uncorrectable DRAM ECC should generally be treated as a quarantine trigger, not a \"watch it and see\" event.\n\nCorrectable ECC only becomes “harmless” if you ignore the trend long enough.\n\n### Interconnect failures\n- NVLink replay or fatal link errors:\n  - collective performance degradation\n  - communicator instability\n- PCIe AER or link retraining:\n  - reduced bandwidth or device disappearance\n- GPUDirect RDMA path faults:\n  - training stragglers or communication collapse\n\nMany “slow GPU” incidents are really interconnect reliability incidents.\n\n### Platform-coupled faults\nGPU health also depends on:\n- power delivery\n- thermal headroom\n- firmware baseline\n- host memory and CPU stability\n\nOne node with repeated XIDs plus thermal excursions is a different lifecycle problem from one node with identical XIDs but no power or thermal anomalies.\n\n### Lifecycle policy\nUseful policy boundaries:\n- first severe event:\n  - drain and inspect\n- repeated correctable events across jobs:\n  - quarantine and deeper diagnostics\n- recurring failures after reset:\n  - remove from production and hand to hardware ops\n\nResetting GPUs can be an operational tool, but it is not a substitute for fleet health policy.\n\n## Operational Relevance\n- Reliability policy determines whether large training jobs repeatedly waste compute on marginal hardware.\n- GPU fault classification should be integrated with node lifecycle, not handled ad hoc by job owners.\n- Interconnect and platform context are necessary to avoid replacing healthy GPUs for motherboard or thermal problems.\n- Elite platform behavior is not “recover every job.” It is “stop sending expensive work to hardware that has proven it cannot be trusted.”\n\n## Debugging / Failure Scenarios\n### Scenario: MFU drops but no explicit job errors\n- Check:\n  - NVLink replay counters\n  - PCIe link state\n  - thermal or power throttling\n  - per-rank step skew\n\n### Scenario: one GPU resets, then job succeeds on retry elsewhere\n- Treat as a lifecycle event, not success.\n- Determine whether the node should remain schedulable.\n\n### Scenario: repeated correctable ECC on one GPU over a week\n- This is not “still working.”\n- Evaluate trend, affected workloads, and replacement threshold.\n\n## Observability\n- XID event rate by GPU and node\n- ECC correctable and uncorrectable counters\n- NVLink and PCIe error counters\n- throttle reasons and clock behavior\n- job failures by node and GPU slot\n- reset frequency and recurrence\n\nCore command set:\n\n```bash\nnvidia-smi -q -d ECC\ndmesg | grep -i xid\ndcgmi health -c\n```\n\nHigh-signal views:\n- node cohort ranked by failure-adjusted delivered GPU-hours\n- severe event recurrence per device\n- performance degradation preceding hard faults\n\n## References\n- [hardware/gpu-architecture.md](gpu-architecture.md)\n- [hardware/hardware-observability.md](hardware-observability.md)\n- [hardware/pcie-and-interconnects.md](pcie-and-interconnects.md)\n- [compute-platforms/gpu-node-bringup-and-health.md](../compute-platforms/gpu-node-bringup-and-health.md)\n- [observability/gpu-health-and-failure-signals.md](../observability/gpu-health-and-failure-signals.md)\n\n## Labs\n- Cross-stack synthesis drill: [gpu-node-health-synthesis-drill.md](../compute-platforms/labs/gpu-node-health-synthesis-drill.md)\n- Design prompt: define the exact drain, reset, and replacement policy for one GPU fleet you operate, including which signals are advisory and which are terminal.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "xid-classes",
+      "title": "XID classes",
+      "level": 3
+    },
+    {
+      "id": "ecc-behavior",
+      "title": "ECC behavior",
+      "level": 3
+    },
+    {
+      "id": "interconnect-failures",
+      "title": "Interconnect failures",
+      "level": 3
+    },
+    {
+      "id": "platform-coupled-faults",
+      "title": "Platform-coupled faults",
+      "level": 3
+    },
+    {
+      "id": "lifecycle-policy",
+      "title": "Lifecycle policy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-mfu-drops-but-no-explicit-job-errors",
+      "title": "Scenario: MFU drops but no explicit job errors",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-gpu-resets-then-job-succeeds-on-retry-elsewhere",
+      "title": "Scenario: one GPU resets, then job succeeds on retry elsewhere",
+      "level": 3
+    },
+    {
+      "id": "scenario-repeated-correctable-ecc-on-one-gpu-over-a-week",
+      "title": "Scenario: repeated correctable ECC on one GPU over a week",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "id": "compute-platforms/gpu-clusters",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-clusters",
+  "pagePath": "compute-platforms/gpu-clusters.md",
+  "title": "GPU Clusters",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "A 512-GPU training run has good per-GPU utilization but low MFU. How do you determine whether the bottleneck is collectives, memory bandwidth, or input pipeline?",
+    "When should NCCL use ring vs tree collectives, and what symptom shows the wrong choice?",
+    "How do you prove a job is limited by inter-node fabric rather than intra-node NVLink?",
+    "What checkpoint interval minimizes expected lost work for a 48-hour training job on a failure-prone cluster?",
+    "Which misconfiguration most often breaks GPUDirect RDMA in production, and how do you verify it?",
+    "How do you isolate straggler nodes in synchronous training without stopping the entire job?",
+    "When does"
+  ],
+  "rawMarkdown": "# GPU Clusters\n\n## Key Questions\n1. A 512-GPU training run has good per-GPU utilization but low MFU. How do you determine whether the bottleneck is collectives, memory bandwidth, or input pipeline?\n2. When should NCCL use ring vs tree collectives, and what symptom shows the wrong choice?\n3. How do you prove a job is limited by inter-node fabric rather than intra-node NVLink?\n4. What checkpoint interval minimizes expected lost work for a 48-hour training job on a failure-prone cluster?\n5. Which misconfiguration most often breaks GPUDirect RDMA in production, and how do you verify it?\n6. How do you isolate straggler nodes in synchronous training without stopping the entire job?\n7. When does ZeRO reduce cost, and when does it just move pressure from memory to network?\n8. What does a persistent rise in XID errors imply for node lifecycle policy?\n9. How do you map parallelism strategy (data/tensor/pipeline) to physical topology and failure domains?\n10. Which metrics must be collected per node to explain step-time variance at p99?\n\n## Mental Model\nDistributed training throughput is the minimum of three pipelines:\n\n1. Compute pipeline: tensor core work on each GPU.\n2. Communication pipeline: collective and point-to-point data exchange.\n3. Data/checkpoint I/O pipeline: sample ingest and state persistence.\n\nThe slowest pipeline sets iteration time. At cluster scale, small inefficiencies in communication or I/O dominate wall-clock training cost.\n\nFor synchronous training, one slow rank delays all ranks. Operations must optimize tail latency, not only averages.\n\n## Control Flow / Architecture\n### Hardware topology\nA typical training node includes:\n\n- 8 GPUs (SXM form factors in HGX/DGX-style designs).\n- Intra-node GPU interconnect (NVLink/NVSwitch class fabrics).\n- Host CPUs attached over PCIe root complexes.\n- One or more high-speed NICs (InfiniBand HDR/NDR or high-speed Ethernet).\n\nCluster fabric is usually leaf-spine or fat-tree-like, with bisection bandwidth determining cross-rack collective behavior.\n\nUseful cluster anchors:\n\n- A modern training pod often starts around `32-256` nodes, which is where rack placement and oversubscription stop being background details.\n- `1:1` or near-full-bisection designs are the safe default for collective-heavy training.\n- `2:1` oversubscription can be acceptable for lighter inference or less communication-intensive work, but it is often where \"the fabric looks fine\" and \"the job is 20% slower\" start to coexist.\n\n### Runtime control flow\n1. Scheduler allocates nodes/GPUs and launches distributed runtime.\n2. Process groups initialize and establish NCCL communicators.\n3. Training iteration loop executes:\n   - Forward pass\n   - Backward pass\n   - Gradient synchronization (AllReduce or ReduceScatter+AllGather)\n   - Optimizer step\n4. Periodic checkpoint writes model/optimizer/training state.\n5. On failure, job restarts from last valid checkpoint (or elastic runtime reconfigures if supported).\n\n### In-network acceleration\nSHARP-capable fabrics can offload parts of reductions into switches, reducing endpoint traffic and latency for supported operations and stack versions.\n\n### First fabric checks that pay off\nBefore blaming the model stack, confirm:\n\n```bash\nibstat\nperfquery -x <lid> <port>\nnvidia-smi topo -m\n```\n\nThese three checks usually tell you whether the cluster is running with the intended link state, error profile, and locality.\n\n## Internal Mechanics\n### NCCL collectives and topology\nNCCL selects algorithms and channels from discovered topology (NVML, PCIe, verbs).\n\n- Ring AllReduce:\n  - High bandwidth efficiency for large payloads.\n  - Step count grows with participant count.\n- Tree/Hierarchical variants:\n  - Lower latency for smaller payloads.\n  - Can be less bandwidth-efficient for large tensors.\n\nCritical configuration points:\n\n- `NCCL_IB_HCA`: select intended NIC(s).\n- `NCCL_SOCKET_IFNAME`: control TCP fallback interface.\n- `NCCL_DEBUG=INFO` (or `TRACE` briefly): inspect path selection and errors.\n\nCommon failure/perf trap: GPU and NIC on different PCIe root complexes, reducing effective GPUDirect path quality.\n\n### Parallelism models\n- Data parallelism (DDP/FSDP-style variants):\n  - Replicated model copies, gradient synchronization each step.\n  - Usually easiest scaling path up to medium cluster sizes.\n- Tensor parallelism:\n  - Splits layers/tensors across ranks.\n  - Heavy fine-grained communication with strict topology needs.\n- Pipeline parallelism:\n  - Splits model stages across groups.\n  - Trades bubble management and scheduling complexity for memory/comms balance.\n- 3D parallelism:\n  - Combines data + tensor + pipeline dimensions.\n  - Mapping rank groups to physical locality is mandatory for efficiency.\n- ZeRO family:\n  - Reduces per-rank memory footprint by sharding optimizer state/gradients/parameters.\n  - Increases communication volume and sensitivity to network quality.\n\n### Fault tolerance mechanics\nLong jobs require planned failure handling.\n\n- Full checkpoints:\n  - Safe and straightforward.\n  - Large write bursts can stall training if storage is undersized.\n- Incremental/sharded checkpoints:\n  - Lower write amplification with higher complexity.\n- Elastic recovery:\n  - Runtime adjusts workers and resumes from checkpoint.\n  - Practical only if framework and training graph support it.\n\nCheckpoint interval should be tuned using:\n\n- Mean time between interruption at job scale.\n- Checkpoint write duration.\n- Tolerable recompute budget.\n\n### GPUDirect pathways\n- GPUDirect RDMA:\n  - NIC DMA into GPU memory for communication path efficiency.\n- GPUDirect Storage (GDS):\n  - Storage DMA path targeting GPU memory buffers.\n  - Reduces host CPU/DRAM copies for suitable I/O patterns.\n\nThese features are not purely software toggles; they depend on hardware topology, driver/CUDA stack, and filesystem/storage support.\n\n### Node health and error taxonomy\n- XID signals:\n  - Repeated severe codes (for example bus/offline class failures) indicate replacement candidates.\n- ECC patterns:\n  - Rising correctable error trends can predict future hard failures.\n- NVLink path degradation:\n  - Reduced lane health can silently degrade collective performance.\n\n## Operational Relevance\n- Training efficiency is cost efficiency:\n  - A 10% step-time improvement on large clusters translates to major GPU-hour savings.\n- Failure policy is product velocity:\n  - Poor restart/checkpoint design causes lost days of compute.\n- Topology-aware scheduling is not optional:\n  - Wrong placement can waste premium network and accelerator investment.\n- Health gating preserves cluster-wide productivity:\n  - Draining marginal nodes early avoids repeated large-job failures.\n\nPractical baseline command set:\n\n```bash\n# NCCL bandwidth/latency sanity\nall_reduce_perf -b 8M -e 2G -f 2 -g 1\n\n# GPU health and topology\nnvidia-smi topo -m\nnvidia-smi nvlink --status\nnvidia-smi -q -d ECC,PERFORMANCE,TEMPERATURE\n\n# DCGM diagnostics\ndcgmi discovery -l\ndcgmi diag -r 1\n```\n\n## Debugging / Failure Scenarios\n### Scenario: low MFU with high GPU util and healthy raw network benchmark\nLikely bottleneck candidates:\n\n- Kernel-level memory bandwidth limitations.\n- Inefficient operator fusion/launch overhead.\n- Data loader stalls masked by asynchronous queues.\n\nApproach:\n\n1. Compare per-step breakdown (compute vs comm vs input wait).\n2. Profile kernels for occupancy and memory boundness.\n3. Correlate host-side input pipeline latency with step jitter.\n\n### Scenario: intermittent collective hangs\nPotential causes:\n\n- One unhealthy rank/node/NIC.\n- Fabric transient causing stalled progress.\n- Mismatched NCCL env/interface selection.\n\nApproach:\n\n1. Enable targeted NCCL debug for failing runs.\n2. Identify rank where progress stops.\n3. Validate NIC and GPU health on that node.\n4. Re-run reduced-size communicator tests isolating suspect paths.\n\n### Scenario: checkpoints pause training too long\nPotential causes:\n\n- Shared filesystem write bandwidth ceiling.\n- Metadata bottlenecks from file layout.\n- Synchronous checkpoint cadence across many jobs.\n\nApproach:\n\n1. Measure checkpoint throughput vs expected payload.\n2. Move to sharded/distributed checkpoint format.\n3. Stagger checkpoint windows across jobs.\n4. Stage to local NVMe then asynchronously offload if needed.\n\n### Scenario: recurrent node-caused aborts at scale\nApproach:\n\n1. Rank nodes by incident frequency (XID, ECC DBE, link resets).\n2. Auto-drain high-risk nodes.\n3. Require deep diag before return to service.\n4. Track failure-adjusted delivered GPU-hours by node cohort.\n\n### Scenario: 64-node jobs are slower than 32-node jobs by more than scaling alone explains\nLikely causes:\n\n- oversubscription or poor rack-to-rack placement\n- one rack or uplink cohort underperforming\n- new nodes with weaker NIC, PCIe, or thermal behavior joining the communicator\n\nFirst checks:\n\n1. compare `ibstat` and `perfquery` output across the slow cohort\n2. compare step-time spread by rack\n3. verify the scheduler is keeping locality-sensitive jobs inside the intended placement domain when possible\n\n## Observability\nCollect metrics at three scopes.\n\n### Per GPU\n- SM utilization, memory utilization.\n- HBM usage and bandwidth indicators.\n- Power, thermal headroom, throttle reasons.\n- ECC counters and XID-derived fault events.\n\n### Per node\n- Step-time contribution and straggler score.\n- NIC throughput, retransmits/errors, queue drops.\n- NVLink status and link error counters.\n- Data loader/input wait time.\n\n### Per job/cluster\n- MFU trend and distribution.\n- Collective time fraction per iteration.\n- Checkpoint duration percentiles and failure rate.\n- Restart count, lost-work estimate, time-to-recovery.\n\nUseful derived indicators:\n\n- Communication efficiency: achieved collective bandwidth / expected path bandwidth.\n- Straggler amplification: p99 step time / median step time.\n- Failure-adjusted productivity: delivered vs allocated GPU-hours.\n\n## References\n- NVIDIA NCCL Documentation: https://docs.nvidia.com/deeplearning/nccl/\n- NVIDIA DGX and HGX architecture guides.\n- Narayanan et al. \"Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM\".\n- Rajbhandari et al. \"ZeRO: Memory Optimizations Toward Training Trillion Parameter Models\".\n- DeepSpeed documentation: https://www.deepspeed.ai/\n- GPUDirect RDMA documentation: https://docs.nvidia.com/cuda/gpudirect-rdma/\n- GPUDirect Storage documentation: https://docs.nvidia.com/gpudirect-storage/\n- DCGM documentation: https://docs.nvidia.com/datacenter/dcgm/\n- `nccl-tests` repository: https://github.com/NVIDIA/nccl-tests\n- PyTorch Distributed documentation: https://pytorch.org/docs/stable/distributed.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from NCCL bandwidth/latency sanity on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where NCCL bandwidth/latency sanity is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where NCCL bandwidth/latency sanity is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "hardware-topology",
+      "title": "Hardware topology",
+      "level": 3
+    },
+    {
+      "id": "runtime-control-flow",
+      "title": "Runtime control flow",
+      "level": 3
+    },
+    {
+      "id": "in-network-acceleration",
+      "title": "In-network acceleration",
+      "level": 3
+    },
+    {
+      "id": "first-fabric-checks-that-pay-off",
+      "title": "First fabric checks that pay off",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "nccl-collectives-and-topology",
+      "title": "NCCL collectives and topology",
+      "level": 3
+    },
+    {
+      "id": "parallelism-models",
+      "title": "Parallelism models",
+      "level": 3
+    },
+    {
+      "id": "fault-tolerance-mechanics",
+      "title": "Fault tolerance mechanics",
+      "level": 3
+    },
+    {
+      "id": "gpudirect-pathways",
+      "title": "GPUDirect pathways",
+      "level": 3
+    },
+    {
+      "id": "node-health-and-error-taxonomy",
+      "title": "Node health and error taxonomy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-low-mfu-with-high-gpu-util-and-healthy-raw-network-benchmark",
+      "title": "Scenario: low MFU with high GPU util and healthy raw network benchmark",
+      "level": 3
+    },
+    {
+      "id": "scenario-intermittent-collective-hangs",
+      "title": "Scenario: intermittent collective hangs",
+      "level": 3
+    },
+    {
+      "id": "scenario-checkpoints-pause-training-too-long",
+      "title": "Scenario: checkpoints pause training too long",
+      "level": 3
+    },
+    {
+      "id": "scenario-recurrent-node-caused-aborts-at-scale",
+      "title": "Scenario: recurrent node-caused aborts at scale",
+      "level": 3
+    },
+    {
+      "id": "scenario-64-node-jobs-are-slower-than-32-node-jobs-by-more-than-scaling-alone-explains",
+      "title": "Scenario: 64-node jobs are slower than 32-node jobs by more than scaling alone explains",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "per-gpu",
+      "title": "Per GPU",
+      "level": 3
+    },
+    {
+      "id": "per-node",
+      "title": "Per node",
+      "level": 3
+    },
+    {
+      "id": "per-jobcluster",
+      "title": "Per job/cluster",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

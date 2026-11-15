@@ -1,0 +1,319 @@
+{
+  "topic": "distributed-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "distributed-systems-scenario-01",
+      "topic": "distributed-systems",
+      "title": "User Writes Succeed but Immediate Reads Still Look Stale",
+      "context": "A globally distributed service receives complaints that users submit an update successfully and then immediately see old data from another request path. The backing store is described internally as strongly consistent, so several engineers assume the bug must be in application caching. You need to decide whether the problem is actually cache staleness, session-routing failure, or a weaker read mode than the team realizes.",
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/replication.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "consistency",
+        "stale-reads",
+        "session-guarantees",
+        "replication"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-01-f1",
+          "question": "What is the first useful diagnosis frame when a write is acknowledged but a subsequent read still returns old state?",
+          "answer": "Separate write durability from read visibility policy. The first question is whether the read path is actually linearizable or read-your-writes safe, or whether it is hitting a follower, cached response, or session-agnostic replica path. A system can provide strong guarantees on one API path and weaker guarantees on another. The bug is often not that the write failed, but that the client crossed into a read mode that was never entitled to see the fresh result immediately.\n\nThe right move is to trace which read path was used and what consistency contract it actually provides before blaming caches generically.",
+          "hint": "Do not assume \"strong database\" means every read path is linearizable.",
+          "answerChecklist": [
+            "separate write acknowledgment from the read consistency mode",
+            "check for follower, cached, or session-agnostic read paths",
+            "verify the actual client-facing guarantee rather than the marketing label"
+          ],
+          "expectedSignals": [
+            "read concern or consistency mode on the request path",
+            "replica lag or follower-read usage",
+            "absence of session tokens or sticky routing"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-01-f2",
+          "question": "Why is missing read-your-writes or monotonic-read behavior often a better explanation than generic cache staleness?",
+          "answer": "Because the failure appears immediately after a successful write and usually follows a client crossing to a different replica or region. That is exactly the shape of missing session guarantees. Generic caches can contribute, but client-observed reversions right after writes usually mean the system did not preserve per-session visibility across replicas. In distributed systems, user trust breaks first at the session boundary, not at the abstract database brand label.\n\nYou should therefore inspect routing, session tokens, and replica choice before reducing the incident to \"cache invalidation.\"",
+          "answerChecklist": [
+            "session-bound consistency failures often look like immediate stale reads",
+            "routing and session tokens are correctness mechanisms, not just optimizations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "distributed-systems-scenario-02",
+      "topic": "distributed-systems",
+      "title": "Minority Partition Still Claims Leadership",
+      "context": "An etcd-backed control plane suffers a network split. Three nodes stay mutually reachable, while two isolated nodes continue reporting themselves as healthy from local checks. One of the isolated nodes still serves local reads and an engineer wants to keep using it because it appears alive. You need to determine what should happen to writes and reads on each side and how to avoid stale authority decisions.",
+      "relatedPages": [
+        "distributed-systems/foundations.md",
+        "distributed-systems/consensus.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "raft",
+        "quorum",
+        "partitions",
+        "leadership"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-02-f1",
+          "question": "What do you check first to separate healthy minority nodes from safe authoritative nodes?",
+          "answer": "Check quorum-backed leadership state, term progression, and whether the node can still validate leadership with a majority. A minority-side node can be process-healthy and still be unsafe for authoritative decisions. In Raft-style systems, writes and strict reads belong only on the majority-backed leader path. A minority node may still serve stale local state, but that is not the same thing as being allowed to make new decisions.\n\nThe correct operator frame is quorum authority first, process liveness second.",
+          "hint": "A healthy process is not automatically an authoritative replica.",
+          "answerChecklist": [
+            "distinguish local health from quorum-backed leadership",
+            "confirm term and leader status from the majority side",
+            "treat minority reads as potentially stale unless explicitly allowed"
+          ],
+          "expectedSignals": [
+            "current term and leader identity",
+            "ability to contact majority peers",
+            "read mode semantics such as linearizable versus local read"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-02-f2",
+          "question": "Why is continuing to use a minority-side node for local reads risky even if the process itself never crashed?",
+          "answer": "Because the minority side has lost the ability to prove that its state is still current. The node may hold an old leader view, miss committed writes from the majority, or serve lease-based assumptions that are no longer valid after partition. That is exactly how stale truth becomes operationally dangerous: the node looks healthy to itself while its authority has expired.\n\nIn consensus-backed control planes, freshness is a quorum property, not a local process property.",
+          "answerChecklist": [
+            "minority nodes can remain alive while losing freshness and authority",
+            "consensus freshness requires quorum validation, not just no crash"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "distributed-systems-scenario-03",
+      "topic": "distributed-systems",
+      "title": "Replica Promotion Restores Service but Some Acknowledged Writes Disappear",
+      "context": "A primary-replica database fails over after a primary crash. The promoted replica brings the application back quickly, but operators discover a small window of recently acknowledged writes is missing. Teams are arguing over whether the failover was broken or whether the old primary violated durability promises. You need to explain the loss window and decide what evidence is required for reconciliation.",
+      "relatedPages": [
+        "distributed-systems/replication.md",
+        "distributed-systems/foundations.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "replication",
+        "failover",
+        "durability",
+        "rpo"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-03-f1",
+          "question": "What is the right explanation frame when acknowledged writes are missing after replica promotion?",
+          "answer": "Start with the replication acknowledgment policy, not the promotion act itself. If the old primary acknowledged writes before they reached a replica, then async replication created a real loss window and failover merely exposed it. That is an RPO boundary, not automatically a broken failover. The first job is to identify which writes were committed only on the old primary and never reached the promoted timeline.\n\nThe correct question is not 'did failover lose data?' but 'what durability contract did the system provide before failover happened?'",
+          "answerChecklist": [
+            "tie the loss window to async or semi-sync acknowledgment policy",
+            "distinguish failover mechanics from pre-existing durability guarantees",
+            "frame the incident in terms of explicit RPO"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-03-f2",
+          "question": "What evidence do you need before replaying or reconciling the missing writes?",
+          "answer": "You need timeline or log-position evidence from the old primary, the promoted replica, and any application-level dedupe or outbox source. Reconciliation should be driven by the authoritative log gap, not by user memory of what 'should have committed.' If the old primary's WAL or binlog still exists, compare it to the promoted timeline. If not, use idempotent downstream records, request logs, or outbox events to reconstruct the missing set safely.\n\nRecovery should be log-informed and replay-safe, not guessed from symptoms.",
+          "answerChecklist": [
+            "compare old-primary and new-primary log positions or timelines",
+            "use idempotent replay sources such as outbox or request logs",
+            "avoid speculative manual rewrites without authoritative gap evidence"
+          ],
+          "expectedSignals": [
+            "replication lag or LSN gap at failover time",
+            "timeline divergence between old and new primary",
+            "available replay or dedupe source for missing operations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "distributed-systems-scenario-04",
+      "topic": "distributed-systems",
+      "title": "Latency Spike Turns Into Retry Storm and Leader Churn",
+      "context": "A cluster experiences a burst of latency rather than a hard outage. Clients start timing out, retry budgets fan out, and shortly after that the coordination layer begins electing new leaders repeatedly. Median latency stays acceptable, but p99 and p999 are collapsing. You need to determine whether this is a true crash event, a gray failure amplified by retries, or an election timeout policy that is too aggressive for current conditions.",
+      "relatedPages": [
+        "distributed-systems/distributed-failures.md",
+        "distributed-systems/foundations.md",
+        "distributed-systems/consensus.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gray-failure",
+        "retries",
+        "leader-election",
+        "tail-latency"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-04-f1",
+          "question": "What do you inspect first to tell a gray failure plus retry amplification from a genuine crash-stop failure?",
+          "answer": "Inspect tail-latency distributions, retry volume, heartbeat RTTs, and leader-term churn together. A gray failure usually leaves components partially responsive: health checks may pass, median latency may look tolerable, but tail latency and timeouts drive clients into retries that add more load and destabilize elections. A crash-stop failure is usually cleaner. The combined pattern of acceptable p50, rising retries, and term churn is a strong sign that timing assumptions failed before component liveness truly disappeared.\n\nThe key split is partial degradation versus clean death, because the mitigation paths differ sharply.",
+          "hint": "Healthy p50 with bad p99 and leader churn is not a classic crash-stop pattern.",
+          "answerChecklist": [
+            "compare p99 or p999 and retry volume against median latency",
+            "inspect heartbeat timing and election churn",
+            "distinguish partial responsiveness from a hard crash"
+          ],
+          "expectedSignals": [
+            "retry burst and queue depth increase",
+            "heartbeat RTT inflation or timeout suspicion",
+            "leader changes or term churn during the same window"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-04-f2",
+          "question": "Why can retries and aggressive timeouts make a recoverable latency event much worse?",
+          "answer": "Because they convert local slowness into systemic load and control-loop instability. Retries multiply work on a degraded dependency, extend queues, and make heartbeat timing noisier. Short election timeouts then interpret the extra delay as leader failure, creating churn that further reduces useful work. The cluster becomes unstable not just from the original latency spike, but from the recovery logic reacting too hard and too early.\n\nIn distributed systems, the control path often causes more damage than the initiating fault.",
+          "answerChecklist": [
+            "retries multiply load on already slow dependencies",
+            "aggressive timeouts can create false failover or election churn",
+            "control-loop amplification is often the real outage multiplier"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "distributed-systems-scenario-05",
+      "topic": "distributed-systems",
+      "title": "Coordinator Crash Leaves Part of a Workflow Committed and Part Waiting",
+      "context": "A workflow uses a two-phase commit style path across two services with separate datastores. During an incident, one participant appears committed, another remains in a prepared or uncertain state, and downstream callers are beginning to retry the business operation. Engineers want to force-abort the blocked side to clear locks quickly. You need to determine whether that is safe and what recovery information is actually authoritative.",
+      "relatedPages": [
+        "distributed-systems/distributed-transactions.md",
+        "distributed-systems/distributed-failures.md",
+        "distributed-systems/replication.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "2pc",
+        "transactions",
+        "recovery",
+        "idempotency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-05-f1",
+          "question": "What is the correct operator posture when one participant looks committed and another is still in-doubt?",
+          "answer": "Do not guess the final decision from symptoms. In 2PC-style systems, the authoritative answer is the coordinator decision record or an equivalent durable log proving commit versus abort. A participant that has prepared but not heard the final decision is intentionally blocked because unilateral guessing can make the system permanently inconsistent. Fast lock relief is not worth inventing a transaction outcome without evidence.\n\nThe first recovery step is to find the decision log or other authoritative transaction state, not to choose the most convenient local cleanup.",
+          "answerChecklist": [
+            "coordinator decision log is authoritative for 2PC recovery",
+            "in-doubt participants are expected to block rather than guess",
+            "do not force-abort without proof of global decision"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-05-f2",
+          "question": "Why do retries from upstream callers make this failure mode more dangerous if idempotency is weak?",
+          "answer": "Because retries can create a second attempt while the first transaction outcome is still unresolved. Without strong idempotency keys or dedupe at the business boundary, the system can end up with duplicate side effects, conflicting compensations, or a mix of original and replayed writes. The distributed transaction problem then becomes both a recovery problem and a duplicate execution problem.\n\nThat is why retries and transaction recovery must be designed together, not as separate concerns.",
+          "answerChecklist": [
+            "upstream retries can overlap an unresolved original transaction",
+            "weak idempotency turns recovery into duplicate-side-effect risk",
+            "transaction coordination and retry safety are coupled"
+          ],
+          "expectedSignals": [
+            "prepared or in-doubt transaction state on one participant",
+            "committed evidence on another participant or downstream system",
+            "duplicate request IDs or missing idempotency enforcement"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "distributed-systems-scenario-06",
+      "topic": "distributed-systems",
+      "title": "Design a Distributed Cache with a Configurable Staleness Bound Under Partitions",
+      "context": "You need to design a distributed cache that remains useful during network partitions but must not serve data older than a configurable staleness bound. Product wants graceful degradation, not full write unavailability during every fault, while reliability wants a provable freshness envelope that clients can understand. You need to choose the cache consistency model, read and write routing rules, invalidation or replication strategy, and what the system does when the partition lasts longer than the allowed staleness bound.",
+      "relatedPages": [
+        "distributed-systems/consistency-models.md",
+        "distributed-systems/replication.md",
+        "service-architecture/caching-queues-and-backpressure.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "distributed-cache",
+        "partitions",
+        "staleness",
+        "design"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "distributed-systems-scenario-06-f1",
+          "question": "What is the availability cost of enforcing a real staleness bound during partitions?",
+          "answer": "The cost is that some reads must fail, degrade, or become explicitly uncertain once the system can no longer prove freshness within the configured bound. That may mean refusing reads from isolated replicas, serving only from quorum-backed paths, or returning a degraded response when cached state ages past the SLA. The key tradeoff is that the tighter the freshness promise, the less partition availability the cache can honestly provide. A good design makes that cost explicit instead of pretending the system can have both strong bounded freshness and unlimited read availability everywhere.",
+          "answerChecklist": [
+            "bounded freshness requires sacrificing some read availability under partition",
+            "the tighter the staleness guarantee, the less the system can serve from isolated state",
+            "good design makes the freshness-versus-availability trade explicit to clients"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-06-f2",
+          "question": "How do you test the staleness bound in production without waiting for random outages to prove the design?",
+          "answer": "The design needs active freshness instrumentation and controlled fault injection. That means tracking write timestamp or version propagation, measuring read age at the point of service, and periodically exercising partition or replica-isolation drills that verify the cache stops serving data once the configured age bound is exceeded. You are testing the enforcement path, not just replica lag dashboards. If you cannot observe read age or simulate the fault, you do not really know whether the staleness guarantee exists.",
+          "answerChecklist": [
+            "instrument actual read age or version distance at serving time",
+            "use controlled partition or isolation drills to verify enforcement behavior",
+            "test the freshness contract itself, not just replication lag metrics"
+          ]
+        },
+        {
+          "id": "distributed-systems-scenario-06-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "The likely failure mode is that the cache drifts into one of two lies: it either claims freshness it cannot prove, or it preserves the bound by becoming too unavailable for practical use. If the design leans on clocks, leases, or asynchronous invalidations, those mechanisms can fail in subtle ways and create a false sense of safety. A strong answer should name which side of that tradeoff the design is more likely to get wrong and how operators would detect that before users discover it the hard way.",
+          "answerChecklist": [
+            "identify whether the design is more likely to over-serve stale data or over-fail reads",
+            "acknowledge clock, lease, and invalidation assumptions as potential weak points",
+            "define detection signals for freshness-lie or availability-collapse behavior"
+          ]
+        }
+      ]
+    }
+  ]
+}

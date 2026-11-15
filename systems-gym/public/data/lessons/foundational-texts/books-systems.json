@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-books-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-systems",
+  "pagePath": "foundational-texts/books-systems.md",
+  "title": "Books Systems",
+  "estimatedDuration": "6m",
+  "script": "Systems books are reference books for mental models, not trophies. The right question is not whether you own APUE, TLPI, DDIA, or the SRE book. The right question is what kind of failure or design choice each one helps you reason about more clearly.\n\nAPUE teaches contract-level UNIX behavior. It matters because many production bugs are not algorithm mistakes. They are misunderstandings of signals, file I O, daemonization, or process behavior. TLPI complements that by explaining Linux-specific semantics such as memory mappings, threading details, and kernel-facing interfaces. DDIA gives the architecture-scale model for storage, replication, and dataflow tradeoffs. The SRE book gives the governance and feedback-control view for reliability work.\n\nThe practical reading move is to use these books as permanent companions. You do not need to memorize every chapter. You do need to know where to go when an incident crosses the syscall boundary, when a replication discussion gets sloppy, or when an organization is operating without explicit service objectives.\n\nThat is why this section exists in the handbook. It reminds you that staff-level judgment often comes from revisiting canonical explanations until the mechanism becomes natural. Read with a problem in mind, extract the invariants, and map them back into the current stack rather than treating the book as historical trivia.",
+  "sections": [
+    {
+      "title": "Each Book Has A Job",
+      "text": "Systems books differ in purpose: some clarify API semantics, some clarify architecture tradeoffs, and some clarify operational control loops.",
+      "startPercent": 0
+    },
+    {
+      "title": "Read For Mechanism",
+      "text": "The durable value comes from understanding contracts and invariants that still apply when tools and platforms change.",
+      "startPercent": 36
+    },
+    {
+      "title": "Keep Them In Rotation",
+      "text": "These are reference companions to revisit during incidents and design work, not one-time reads to check off a list.",
+      "startPercent": 72
+    }
+  ]
+}

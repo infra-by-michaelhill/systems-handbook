@@ -1,0 +1,26 @@
+{
+  "id": "security-identity-and-access",
+  "topic": "security",
+  "pageId": "security/identity-and-access",
+  "pagePath": "security/identity-and-access.md",
+  "title": "Identity and Access Management",
+  "estimatedDuration": "8m",
+  "script": "Identity and access management is about binding who an actor is to what that actor is allowed to do, with the smallest useful surface area. Identity, authentication, and authorization are different things. A stable name is not proof. Proof is not permission. Many real-world incidents come from blurring those distinctions.\n\nThe two common failure modes are symmetric. Over-permissioned identities create large blast radius when credentials are compromised. Under-permissioned systems push engineers toward shared keys, manual exceptions, and long-lived fallback credentials. Least privilege is not only a restriction strategy. It is a design discipline that keeps access understandable and revocable.\n\nThe strongest operational pattern is short-lived, workload-bound identity. A pod that needs S3 should exchange its service identity for scoped cloud credentials rather than carry a static access key. The same principle applies to employee offboarding, third-party access, and service-to-service trust. Access should be attributable, limited, and easy to remove without reconstructing the system from memory.",
+  "sections": [
+    {
+      "title": "Identity Proof Permission",
+      "text": "Keep stable names, proof of identity, and authorization decisions separate so access failures are easier to reason about.",
+      "startPercent": 0
+    },
+    {
+      "title": "Least Privilege As System Design",
+      "text": "Both excessive access and missing practical access create security failures, because engineers route around controls that do not fit reality.",
+      "startPercent": 36
+    },
+    {
+      "title": "Prefer Short-Lived Workload Identity",
+      "text": "Scoped, temporary credentials tied to a real workload are safer and easier to revoke than static secrets embedded in the environment.",
+      "startPercent": 73
+    }
+  ]
+}

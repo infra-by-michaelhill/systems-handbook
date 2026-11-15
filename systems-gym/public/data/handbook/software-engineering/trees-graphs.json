@@ -1,0 +1,121 @@
+{
+  "id": "software-engineering/trees-graphs",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/trees-graphs",
+  "pagePath": "software-engineering/trees-graphs.md",
+  "title": "Trees and Graphs",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "When should a problem be modeled as a graph instead of arrays or nested dictionaries?",
+    "Why is BFS the right shortest-path tool for unweighted graphs?",
+    "Why does visited-state timing matter in BFS and DFS?",
+    "How does topological sort detect cycles?",
+    "Why can recursive tree code be correct algorithmically but still brittle in Python?",
+    "When is an adjacency list the right representation?",
+    "What does union-find buy you over repeated graph traversals?",
+    "How do these patterns show up in real systems work?"
+  ],
+  "rawMarkdown": "# Trees and Graphs\n\n## Key Questions\n1. When should a problem be modeled as a graph instead of arrays or nested dictionaries?\n2. Why is BFS the right shortest-path tool for unweighted graphs?\n3. Why does visited-state timing matter in BFS and DFS?\n4. How does topological sort detect cycles?\n5. Why can recursive tree code be correct algorithmically but still brittle in Python?\n6. When is an adjacency list the right representation?\n7. What does union-find buy you over repeated graph traversals?\n8. How do these patterns show up in real systems work?\n\n## Mental Model\nTrees and graphs are relationship models. The implementation work is mostly about:\n\n- representing edges clearly\n- choosing the correct traversal frontier\n- maintaining visited or component state correctly\n\nTrees are constrained graphs, so recursive structure often feels natural. General graphs demand more explicit state management because revisits, disconnected components, and cycles are normal.\n\n## Control Flow / Architecture\n### Representation choices\n- adjacency list:\n  - default for sparse graphs and traversal-heavy logic\n- edge list:\n  - useful for sorting or batch transforms\n- matrix:\n  - only when dense connectivity or constant-time edge lookup is the real need\n\n### Traversal choices\n- DFS:\n  - explore depth-first, useful for reachability and recursive structure\n- BFS:\n  - explore in layers, useful for shortest paths in unweighted graphs\n- indegree-based traversal:\n  - useful for dependency ordering and cycle detection\n\nBoth BFS and DFS run in `O(V + E)` on adjacency lists, which is why the representation usually matters more than micro-optimizing the loop.\n\n## Internal Mechanics\n### Tree traversal basics\nUse a simple node type and keep traversal contracts explicit.\n\n```python\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass TreeNode:\n    value: int\n    left: \"TreeNode | None\" = None\n    right: \"TreeNode | None\" = None\n```\n\nCommon traversals:\n\n- preorder:\n  - node, left, right\n- inorder:\n  - left, node, right\n- postorder:\n  - left, right, node\n- level order:\n  - BFS by depth\n\nRecursive traversal is compact, but iterative traversal with an explicit stack is safer for deep trees.\n\n### Graph traversal\nAdjacency-list BFS and DFS are the defaults.\n\n```python\nfrom collections import deque\n\n\ndef bfs(start: str, graph: dict[str, list[str]]) -> list[str]:\n    order: list[str] = []\n    queue = deque([start])\n    seen = {start}\n    while queue:\n        node = queue.popleft()\n        order.append(node)\n        for neighbor in graph.get(node, []):\n            if neighbor not in seen:\n                seen.add(neighbor)\n                queue.append(neighbor)\n    return order\n```\n\nThe timing of `seen.add(neighbor)` matters. Marking at enqueue time prevents duplicate enqueues and keeps BFS behavior clean.\n\n### Topological sorting\nTopological sort answers: can I produce a valid dependency order?\n\nKahn's algorithm works by:\n\n1. counting indegrees\n2. pushing all zero-indegree nodes into a queue\n3. removing them while decrementing neighbors\n4. checking whether all nodes were emitted\n\nIf not all nodes appear in the output, the graph contains a cycle.\n\n### Union-find\nUnion-find is a component-tracking tool for repeated connectivity queries.\n\nIt is a good fit when you need:\n\n- incremental unions\n- quick connectivity checks\n- cycle detection in undirected edge streams\n\nWith path compression and union by rank or size, operations are effectively near-constant time for real workloads.\n\nIt is not a replacement for BFS/DFS when you need actual traversal order or path reconstruction.\n\nDecision boundary:\n- BFS for shortest path in an unweighted graph or any level-order question\n- DFS for reachability, recursive structure, or backtracking-style exploration\n- Dijkstra when edges have non-negative weights\n- union-find for repeated connectivity and component merges, not path output\n\n## Operational Relevance\n- Dependency graphs show up in build systems, rollout order, configuration layering, and ownership modeling.\n- BFS/DFS style reasoning appears in service reachability, blast-radius analysis, and topology exploration.\n- Tree traversals show up in config trees, AST processing, and hierarchical policy structures.\n\n## Debugging / Failure Scenarios\n### Scenario: traversal loops forever\nCheck:\n\n- whether a visited set exists\n- whether it is updated at the right time\n- whether the graph is directed or undirected and modeled correctly\n\n### Scenario: topological sort emits only part of the graph\nThat usually means:\n\n- a cycle exists\n- some nodes were never initialized in indegree tracking\n\n### Scenario: recursion fails on large input\nThe algorithm may be right but Python recursion depth may be the constraint. Convert to an explicit stack when input depth is unbounded.\n\n## Observability\nUseful signals for graph-heavy tooling:\n\n- number of nodes and edges processed\n- connected component count\n- cycle count or failure count\n- max queue or stack depth\n- traversal start and completion markers per root\n\nThese make data-shape surprises visible during large runs.\n\n## References\n- Python documentation: `collections.deque`, `heapq`\n- Standard algorithms texts covering BFS, DFS, topo sort, and disjoint sets\n\n## Labs\n- [Trees and Graph Traversal](./labs/trees-graphs-traversal-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "representation-choices",
+      "title": "Representation choices",
+      "level": 3
+    },
+    {
+      "id": "traversal-choices",
+      "title": "Traversal choices",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "tree-traversal-basics",
+      "title": "Tree traversal basics",
+      "level": 3
+    },
+    {
+      "id": "graph-traversal",
+      "title": "Graph traversal",
+      "level": 3
+    },
+    {
+      "id": "topological-sorting",
+      "title": "Topological sorting",
+      "level": 3
+    },
+    {
+      "id": "union-find",
+      "title": "Union-find",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-traversal-loops-forever",
+      "title": "Scenario: traversal loops forever",
+      "level": 3
+    },
+    {
+      "id": "scenario-topological-sort-emits-only-part-of-the-graph",
+      "title": "Scenario: topological sort emits only part of the graph",
+      "level": 3
+    },
+    {
+      "id": "scenario-recursion-fails-on-large-input",
+      "title": "Scenario: recursion fails on large input",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

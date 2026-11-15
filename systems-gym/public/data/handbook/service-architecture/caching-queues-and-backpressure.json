@@ -1,0 +1,117 @@
+{
+  "id": "service-architecture/caching-queues-and-backpressure",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/caching-queues-and-backpressure",
+  "pagePath": "service-architecture/caching-queues-and-backpressure.md",
+  "title": "Caching, Queues, and Backpressure",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "data-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "When should work be served from cache, queued, or rejected immediately?",
+    "Why do queues improve burst handling but often hide overload until recovery becomes impossible?",
+    "How do cache stampedes and queue drain storms share the same basic failure shape?",
+    "What does good backpressure look like in synchronous and asynchronous systems?",
+    "When is stale data preferable to more freshness?",
+    "How do you keep cache invalidation and queue retries from becoming uncontrolled write amplification?",
+    "Which signals prove backlog is healthy buffering versus accumulating failure debt?",
+    "How should AI or HPC control paths use queues without disconnecting operators from real latency?"
+  ],
+  "rawMarkdown": "# Caching, Queues, and Backpressure\n\n## Key Questions\n1. When should work be served from cache, queued, or rejected immediately?\n2. Why do queues improve burst handling but often hide overload until recovery becomes impossible?\n3. How do cache stampedes and queue drain storms share the same basic failure shape?\n4. What does good backpressure look like in synchronous and asynchronous systems?\n5. When is stale data preferable to more freshness?\n6. How do you keep cache invalidation and queue retries from becoming uncontrolled write amplification?\n7. Which signals prove backlog is healthy buffering versus accumulating failure debt?\n8. How should AI or HPC control paths use queues without disconnecting operators from real latency?\n\n## Mental Model\nCaches and queues both trade immediacy for efficiency, but in different ways. A cache avoids repeated work by reusing prior results. A queue delays work so the system can smooth bursts or move work to another execution context. Backpressure is the discipline that prevents either mechanism from becoming an unbounded liability. If cache misses or queued work can grow without a control boundary, the architecture has no real overload behavior.\n\n## Control Flow / Architecture\nCommon shapes:\n\n- **Read path with cache**:\n  1. request checks cache\n  2. hit returns immediately\n  3. miss fetches authority and optionally populates cache\n\n- **Async work queue**:\n  1. request validates and enqueues work\n  2. worker consumes at bounded concurrency\n  3. result is persisted or published later\n\n- **Backpressure loop**:\n  1. system measures queue depth, wait time, or consumer saturation\n  2. admission is reduced, delayed, or rejected\n  3. recovery opens capacity gradually instead of all at once\n\nArchitecture questions:\n- what is authoritative state?\n- what maximum queue age is still useful?\n- when do stale reads become unacceptable?\n- who is allowed to enqueue unlimited work?\n\n## Internal Mechanics\n### Cache patterns\n- read-through\n- write-through\n- write-behind\n- cache-aside\n- stale-while-revalidate\n\nOperational differences:\n- cache-aside is simple but can stampede on miss\n- write-behind can lose data or ordering if not fenced\n- stale-while-revalidate trades freshness for latency stability\n\n### Queue semantics\n- at-most-once\n- at-least-once\n- effectively-once via idempotent consumers\n\nQueues do not remove work. They move where work waits. That means you still need:\n- bounded backlog\n- retry budget\n- poison-message handling\n- consumer concurrency control\n\n### Backpressure forms\n- bounded queue length\n- bounded queue age\n- semaphore or concurrency limit\n- producer-side pacing\n- credit-based flow control\n- per-tenant quotas\n\nUseful rule: if a queue can grow faster than it can ever drain, it is not buffering; it is preserving an outage for later.\n\n### Stampede and drain storms\nTwo similar failure loops:\n- cache entry expires for many clients at once, all hit authority\n- worker fleet recovers and drains backlog too aggressively, all hit authority\n\nMitigations:\n- jittered TTL\n- single-flight or request coalescing\n- staggered consumer recovery\n- token-bucket drain rate\n\n### AI and HPC examples\n- model metadata or checkpoint lookup caches can protect object stores, but stale manifests must have explicit bounds\n- batch controllers often enqueue more recovery work during failures; without backpressure they can turn partial node loss into scheduler collapse\n\n## Operational Relevance\n- Caches change latency shape and dependency sensitivity; they do not remove the need for authority-path correctness.\n- Queue age is often a better operational signal than queue depth because it tracks usefulness, not only volume.\n- Backpressure is required at service, worker, and dependency boundaries.\n- Many \"random\" production slowdowns are actually cache or queue control loops oscillating after a miss burst or recovery event.\n\n## Debugging / Failure Scenarios\n### Scenario: cache hit rate high, users still complain about staleness\n- Cache policy may optimize hit rate while violating freshness budget.\n- Check:\n  - stale-serve rate\n  - age distribution of returned data\n  - invalidation lag\n\n### Scenario: queue depth stable but latency worsening\n- Backlog may be old and workers may be processing useless work.\n- Inspect:\n  - oldest message age\n  - retry count per message\n  - consumer success rate\n\n### Scenario: downstream falls over right after workers recover\n- Queue drain storm.\n- Validate:\n  - worker concurrency ramp\n  - backlog size at recovery\n  - per-dependency rate limiting during catch-up\n\n## Observability\n- cache hit/miss rate\n- stale-serve rate and object age\n- queue depth and oldest-message age\n- enqueue rate, dequeue rate, completion rate\n- retry count and dead-letter count\n- consumer concurrency\n- admission rejects due to queue or concurrency limits\n- authority-path latency during cache miss bursts\n\nHigh-signal views:\n- queue age vs consumer throughput\n- cache misses vs origin saturation\n- backlog recovery slope after incident mitigation\n\n## References\n- [service-architecture/foundations.md](foundations.md)\n- [data-systems/redis.md](../data-systems/redis.md)\n- [data-systems/kafka.md](../data-systems/kafka.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- [observability/metrics.md](../observability/metrics.md)\n\n## Labs\n- Hands-on extension: modify [deadline-budget-lab.md](labs/deadline-budget-lab.md) so the client stops sending new work once local concurrency is exhausted instead of queueing indefinitely.\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Design prompt: write down one queue in your environment, its maximum useful age, and the exact point where you would prefer rejection over more backlog.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "cache-patterns",
+      "title": "Cache patterns",
+      "level": 3
+    },
+    {
+      "id": "queue-semantics",
+      "title": "Queue semantics",
+      "level": 3
+    },
+    {
+      "id": "backpressure-forms",
+      "title": "Backpressure forms",
+      "level": 3
+    },
+    {
+      "id": "stampede-and-drain-storms",
+      "title": "Stampede and drain storms",
+      "level": 3
+    },
+    {
+      "id": "ai-and-hpc-examples",
+      "title": "AI and HPC examples",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-cache-hit-rate-high-users-still-complain-about-staleness",
+      "title": "Scenario: cache hit rate high, users still complain about staleness",
+      "level": 3
+    },
+    {
+      "id": "scenario-queue-depth-stable-but-latency-worsening",
+      "title": "Scenario: queue depth stable but latency worsening",
+      "level": 3
+    },
+    {
+      "id": "scenario-downstream-falls-over-right-after-workers-recover",
+      "title": "Scenario: downstream falls over right after workers recover",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

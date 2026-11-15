@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-testing-and-tooling",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/testing-and-tooling",
+  "pagePath": "software-engineering/testing-and-tooling.md",
+  "title": "Testing and Tooling",
+  "estimatedDuration": "7m",
+  "script": "Tests are executable claims about behavior. For systems-facing Python, the right question is not whether coverage is high. It is whether the suite would catch the failures that would hurt in production. For CLI and file tools, that usually means real temp directories, real command boundaries where practical, meaningful exit-code checks, malformed-input tests, and a few performance sanity checks.\n\nMocking is useful when the dependency is slow, dangerous, or nondeterministic. It is harmful when it only confirms an implementation detail while hiding the actual filesystem, subprocess, or path behavior the tool depends on. The most valuable baseline tooling is modest: formatter, linter, test runner, type checker, and profiling when performance matters.\n\nThe practical lesson is to structure code so debugging and testing become cheap. When structure is clear, fewer print statements are needed because the boundaries themselves explain where the fault can live.",
+  "sections": [
+    {
+      "title": "Test The Failures That Matter",
+      "text": "A good suite proves the behaviors that would matter during malformed input, partial failure, and real command-line usage.",
+      "startPercent": 0
+    },
+    {
+      "title": "Mock Carefully",
+      "text": "Use mocks for dangerous or nondeterministic boundaries, but prefer real files and real command execution when those boundaries are core to the tool.",
+      "startPercent": 37
+    },
+    {
+      "title": "Structure Makes Debugging Cheaper",
+      "text": "Clear boundaries and lightweight tooling improve maintainability more than post hoc debugging rituals.",
+      "startPercent": 73
+    }
+  ]
+}

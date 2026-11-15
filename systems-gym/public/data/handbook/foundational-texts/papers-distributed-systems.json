@@ -1,0 +1,400 @@
+{
+  "id": "foundational-texts/papers-distributed-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-distributed-systems",
+  "pagePath": "foundational-texts/papers-distributed-systems.md",
+  "title": "Papers: Distributed Systems",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Papers: Distributed Systems\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Reference\n\n## Lamport (1978) — Time, Clocks, and the Ordering of Events in a Distributed System\n### What It Is\nA foundational distributed systems paper by Leslie Lamport (CACM, 1978) that formalized causal ordering in systems without a global clock. It is on this list because almost every later claim about ordering, consistency, and coordination depends on its definitions.\n\n### The Core Claim\nIn a distributed system, event order is fundamentally a partial order defined by causality (`happened-before`), and logical clocks can assign timestamps consistent with that order without requiring synchronized wall clocks.\n\n### Key Ideas to Extract\n1. **`happened-before` relation (`->`)**: local program order + send/receive edges + transitive closure define causality.\n2. **Concurrent events**: if neither `a -> b` nor `b -> a`, events are concurrent; there is no causal order to recover.\n3. **Logical clock condition**: if `a -> b`, then `C(a) < C(b)`.\n4. **Clock assignment algorithm**: increment local clock between events; include sender timestamp in messages; receiver sets clock to `max(local, received)+1`.\n5. **Total order extension**: combine logical timestamp with process ID to derive deterministic total ordering when needed.\n6. **Distributed mutual exclusion framing**: ordering can coordinate critical-section requests without synchronized physical clocks.\n7. **Production implication**: causality tracking is not \"time sync\"; it is dependency tracking, which is why causal consistency and conflict resolution must account for concurrency explicitly.\n\n### Conditions and Limits\n- Logical clocks preserve causal order, not real-time order.\n- Two events can receive ordered logical timestamps even when not causally related (false ordering).\n- The paper does not solve fault tolerance or consensus by itself; it gives ordering primitives.\n- Physical clock synchronization is discussed, but bounded-error wall-clock guarantees are outside this core mechanism.\n\n### Common Misreadings\n- **Misreading**: \"Lamport clocks tell you when events happened.\"  \n  **Correction**: They only enforce consistency with causality; they are not timestamps of real time.\n- **Misreading**: \"A total order from Lamport clocks implies causality.\"  \n  **Correction**: total order extension can order concurrent events arbitrarily.\n\n### Where This Applies\n- [foundations.md](../distributed-systems/foundations.md) (causality model and logical time)\n\n### Reading Guidance\nRead all sections once. If you are short on time, do not skip the formal definition of `->` and the clock condition; that is the entire conceptual payload. Skim physical-clock synchronization discussion on first pass and revisit when comparing with TrueTime-like systems.\n\n### Citation\nLamport, L. \"Time, Clocks, and the Ordering of Events in a Distributed System.\" *Communications of the ACM* 21(7), 1978.  \nLink: https://lamport.azurewebsites.net/pubs/time-clocks.pdf\n\n## Fischer, Lynch, Paterson (1985) — Impossibility of Distributed Consensus with One Faulty Process (FLP)\n### What It Is\nThe classic impossibility result (JACM, 1985) showing deterministic consensus cannot be guaranteed in a purely asynchronous model with one crash fault. It matters because it sets the lower bound that practical protocols work around.\n\n### The Core Claim\nNo deterministic algorithm can guarantee consensus termination in a fully asynchronous system if even a single process may fail by crashing.\n\n### Key Ideas to Extract\n1. **Asynchronous model**: no known bound on message delay or relative process speed.\n2. **Crash fault model**: only one faulty process is enough for impossibility.\n3. **Safety vs liveness split**: protocols can preserve agreement/safety yet fail to terminate.\n4. **Bivalence argument**: system can remain in states where either decision remains possible.\n5. **Adversarial scheduling**: message delays can keep system perpetually undecided.\n6. **Practical implication**: production consensus systems rely on partial synchrony/eventual timing assumptions for liveness, while preserving safety without timing assumptions.\n\n### Conditions and Limits\n- FLP is about deterministic algorithms in a strict asynchronous model.\n- It does **not** say \"consensus is useless\" in real systems.\n- It does **not** invalidate protocols that assume eventual timing bounds or randomization.\n- It is a liveness impossibility, not a safety impossibility.\n\n### Common Misreadings\n- **Misreading**: \"FLP means consensus is impossible.\"  \n  **Correction**: FLP says guaranteed termination is impossible in the strict async model; practical systems use partial synchrony/randomized timeouts.\n- **Misreading**: \"Time bounds violate correctness.\"  \n  **Correction**: timing assumptions are used for liveness; safety can still be timing-independent.\n\n### Where This Applies\n- [consensus.md](../distributed-systems/consensus.md)\n\n### Reading Guidance\nRead model assumptions and the core proof shape (bivalence/univalence). Do not get stuck in proof details on first read; the operational value is understanding exactly which assumptions are impossible together.\n\n### Citation\nFischer, M. J., Lynch, N. A., Paterson, M. S. \"Impossibility of Distributed Consensus with One Faulty Process.\" *JACM* 32(2), 1985.  \nLink: https://groups.csail.mit.edu/tds/papers/Lynch/jacm85.pdf\n\n## Lamport (2001) — Paxos Made Simple\n### What It Is\nLamport's concise explanation of single-decree Paxos. It remains the canonical minimal statement of quorum-based consensus safety.\n\n### The Core Claim\nConsensus on one value is achievable with failures if proposals follow two phases and quorums intersect, ensuring no two different values can both be chosen.\n\n### Key Ideas to Extract\n1. **Roles and phases**: proposers, acceptors, learners; prepare/promise then accept/accepted.\n2. **Proposal numbers**: monotonic identifiers prevent older proposals from overriding newer promises.\n3. **Quorum intersection**: any two majorities intersect, carrying forward previously accepted decisions.\n4. **Value carry-forward rule**: proposer must adopt highest-numbered accepted value it learns during prepare.\n5. **Safety invariant**: once a value is chosen, future chosen values must be identical.\n6. **Learning step**: learners determine decision after quorum acceptances.\n7. **Operational implication**: correctness hinges on strict quorum and promise semantics; implementation shortcuts here are where real bugs happen.\n\n### Conditions and Limits\n- The paper describes **single-decree** consensus.\n- It does not fully specify leader election, log replication, and reconfiguration needed for practical replicated logs (multi-Paxos systems add these).\n- Liveness still depends on eventually stable leadership/timing behavior.\n\n### Common Misreadings\n- **Misreading**: \"Paxos Made Simple is a complete production protocol.\"  \n  **Correction**: it is the single-value safety core; practical systems need multi-decree composition and operational machinery.\n- **Misreading**: \"Majority vote alone is enough.\"  \n  **Correction**: majority + two-phase promise rules + value carry-forward are all required.\n\n### Where This Applies\n- [consensus.md](../distributed-systems/consensus.md)\n\n### Reading Guidance\nRead it line-by-line; it is short and dense. Re-read the part that explains why a proposer must reuse an already-accepted value. Skip implementation folklore until you can restate safety invariants from memory.\n\n### Citation\nLamport, L. \"Paxos Made Simple.\" *SIGACT News* 32(4), 2001.  \nLink: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf\n\n## Ongaro & Ousterhout (2014) — In Search of an Understandable Consensus Algorithm (Raft)\n### What It Is\nThe Raft paper (USENIX ATC, 2014), designed to present consensus in a decomposition intended to be easier to implement and reason about than traditional Paxos presentations.\n\n### The Core Claim\nRaft provides consensus with Paxos-equivalent fault tolerance and safety, while improving understandability through a strong-leader model and explicit decomposition into election, replication, and safety rules.\n\n### Key Ideas to Extract\n1. **Strong leader model**: log entries flow from leader to followers only.\n2. **Terms and elections**: monotonically increasing terms organize leadership epochs.\n3. **Randomized election timeouts**: reduce split-vote probability for liveness.\n4. **Log matching property**: same index+term implies identical prefix before that point.\n5. **Commit rule**: entry is committed once replicated on majority and tied to current-term leader rules.\n6. **Leader completeness**: committed entries appear in future leaders' logs.\n7. **Joint consensus reconfiguration**: overlapping majorities during membership change preserve safety.\n8. **Operational implication**: many \"Raft bugs\" are actually term/index/commit rule violations under failover edge cases.\n\n### Conditions and Limits\n- Safety does not depend on timeout tuning; liveness does.\n- Randomized timeout is an engineering liveness mechanism, not a formal safety proof element.\n- The paper's simplified narrative still requires careful state-machine implementation to avoid split-brain behavior.\n\n### Common Misreadings\n- **Misreading**: \"Raft is safer than Paxos.\"  \n  **Correction**: safety class is equivalent; understandability differs.\n- **Misreading**: \"Timeout settings define correctness.\"  \n  **Correction**: timeout settings mostly impact liveness/recovery speed, not safety invariants.\n\n### Where This Applies\n- [consensus.md](../distributed-systems/consensus.md)\n\n### Reading Guidance\nRead Sections 3-5 carefully first (problem decomposition, election, replication). Read membership changes with care; do not skip joint consensus if you operate dynamic clusters.\n\n### Citation\nOngaro, D., Ousterhout, J. \"In Search of an Understandable Consensus Algorithm.\" *USENIX ATC*, 2014.  \nLink: https://raft.github.io/raft.pdf\n\n## DeCandia et al. (2007) — Dynamo: Amazon's Highly Available Key-Value Store\n### What It Is\nAmazon's influential system paper (SOSP, 2007) describing a production key-value architecture optimized for high availability under partitions and failures.\n\n### The Core Claim\nFor suitable workloads, prioritizing availability and partition tolerance with eventual consistency plus application-assisted conflict resolution can be an effective large-scale design.\n\n### Key Ideas to Extract\n1. **Consistent hashing + virtual nodes**: balanced partitioning and rebalancing across heterogeneous capacity.\n2. **N/R/W quorum parameters**: configurable latency/consistency tradeoff.\n3. **Sloppy quorum**: writes accepted by healthy fallback nodes when target replicas unavailable.\n4. **Hinted handoff**: temporary replica placement with later reconciliation.\n5. **Vector clocks**: version causality tracking for conflict detection.\n6. **Merkle trees**: efficient anti-entropy to repair replica divergence.\n7. **Application-level merge**: conflict reconciliation delegated to domain logic.\n8. **Operational implication**: availability-first systems push complexity into reconciliation semantics and downstream correctness.\n\n### Conditions and Limits\n- Eventual consistency is workload-dependent, not universally acceptable.\n- Quorum math does not guarantee linearizability under sloppy quorum and partition scenarios.\n- Merge strategy quality determines user-visible correctness.\n\n### Common Misreadings\n- **Misreading**: \"Dynamo proves eventual consistency is sufficient for all systems.\"  \n  **Correction**: Dynamo's workload (e.g., shopping cart union semantics) tolerated conflicts in ways many domains cannot.\n- **Misreading**: \"N/R/W alone determines behavior.\"  \n  **Correction**: sloppy quorum, hinted handoff, and merge policy materially alter semantics.\n\n### Where This Applies\n- [consistency-models.md](../distributed-systems/consistency-models.md)\n- [replication.md](../distributed-systems/replication.md)\n\n### Reading Guidance\nRead data partitioning, versioning, and anti-entropy sections deeply. Skim business-context prose after understanding reconciliation model and failure-handling mechanisms.\n\n### Citation\nDeCandia, G., et al. \"Dynamo: Amazon's Highly Available Key-value Store.\" *SOSP*, 2007.  \nLink: https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf\n\n## Corbett et al. (2012) — Spanner: Google's Globally Distributed Database\n### What It Is\nGoogle's Spanner paper (OSDI, 2012) describing globally distributed transactions with externally consistent semantics using bounded-clock-uncertainty infrastructure.\n\n### The Core Claim\nExternal consistency at global scale is achievable when distributed transactions incorporate bounded time uncertainty (TrueTime) and commit-wait logic.\n\n### Key Ideas to Extract\n1. **TrueTime interval API**: returns `[earliest, latest]` bounds, not exact time.\n2. **Commit wait**: delay commit visibility until uncertainty window guarantees real-time order.\n3. **External consistency**: transaction order respects real-time precedence globally.\n4. **Per-shard Paxos groups**: consensus-backed replication per data partition.\n5. **Timestamp assignment discipline**: timestamps are correctness-critical, not just metadata.\n6. **Semi-relational model and schema scaling**: SQL-like interface over globally partitioned data.\n7. **Operational implication**: strong global guarantees require hardware/infra investment (clock discipline + fault-tolerant consensus).\n\n### Conditions and Limits\n- Requires bounded clock uncertainty infrastructure (GPS/atomic-clock backing in Google's design).\n- Commit wait adds latency tied to uncertainty bounds.\n- External consistency is not \"free linearizability\"; it is engineered with explicit timing budgets.\n\n### Common Misreadings\n- **Misreading**: \"TrueTime gives exact global time.\"  \n  **Correction**: it gives bounded uncertainty intervals.\n- **Misreading**: \"Spanner's guarantees are just Paxos.\"  \n  **Correction**: Paxos provides replication safety; TrueTime + commit wait provide external consistency semantics.\n\n### Where This Applies\n- [foundations.md](../distributed-systems/foundations.md) (time uncertainty and ordering)\n- [distributed-transactions.md](../distributed-systems/distributed-transactions.md)\n\n### Reading Guidance\nRead TrueTime and transaction sections first; do not skim commit-wait details. Skim serving-system details unless designing similar global transaction infrastructure.\n\n### Citation\nCorbett, J. C., et al. \"Spanner: Google's Globally Distributed Database.\" *OSDI*, 2012.  \nLink: https://research.google/pubs/pub39966/\n\n## Hunt et al. (2010) — ZooKeeper: Wait-free Coordination for Internet-scale Systems\n### What It Is\nA systems paper (USENIX ATC, 2010) describing ZooKeeper as a coordination substrate with a simple znode API used to build higher-level distributed primitives.\n\n### The Core Claim\nA minimal coordination API with ordered updates and watch notifications can support many coordination patterns more safely than ad hoc distributed locking code.\n\n### Key Ideas to Extract\n1. **ZAB (ZooKeeper Atomic Broadcast)**: ordered, fault-tolerant update propagation.\n2. **Ephemeral znodes**: membership/liveness tied to session.\n3. **Sequential znodes**: queueing and leader-election patterns.\n4. **Watches**: one-shot change notifications for coordination state transitions.\n5. **Read/write semantics**: writes are linearizable; reads may be stale unless synchronized.\n6. **`sync()` before read**: explicit mechanism when fresh state is required.\n7. **Operational implication**: coordination correctness depends on client-side watch/session handling as much as server protocol guarantees.\n\n### Conditions and Limits\n- Read path can be stale under replica reads.\n- Watch delivery is not a durable event stream; clients must re-read state after notification.\n- ZooKeeper is coordination infrastructure, not a general low-latency database.\n\n### Common Misreadings\n- **Misreading**: \"ZooKeeper reads are strongly consistent.\"  \n  **Correction**: reads can be stale; use `sync()` when you need up-to-date ordering before read.\n- **Misreading**: \"Watches are reliable queues.\"  \n  **Correction**: they are triggers; robust logic requires state revalidation.\n\n### Where This Applies\n- [consensus.md](../distributed-systems/consensus.md)\n\n### Reading Guidance\nRead API semantics and consistency model sections carefully. Skim workload case studies after you internalize read/write and watch guarantees.\n\n### Citation\nHunt, P., Konar, M., Junqueira, F. P., Reed, B. \"ZooKeeper: Wait-free Coordination for Internet-scale Systems.\" *USENIX ATC*, 2010.  \nLink: https://www.usenix.org/legacy/event/atc10/tech/full_papers/Hunt.pdf\n\n## Gilbert & Lynch (2002) + Brewer (2012) — CAP Theorem and Revisit\n### What It Is\nThe formal CAP theorem paper (Gilbert & Lynch, 2002) plus Brewer's later clarification (\"CAP Twelve Years Later,\" 2012). Together they define and then correct how CAP should be used in engineering discussions.\n\n### The Core Claim\nUnder a network partition, a distributed system cannot simultaneously provide linearizable consistency and full availability; in practice, partition tolerance is mandatory, so the real design choice is behavior during partition and latency/consistency tradeoffs outside partition.\n\n### Key Ideas to Extract\n1. **CAP consistency means linearizability** (not broad \"database consistency\").\n2. **Availability in CAP is per-request non-error response under partition model assumptions.**\n3. **Partition tolerance is not optional** for real distributed systems.\n4. **Behavior-under-partition framing** is more useful than \"pick two of three.\"\n5. **Brewer 2012 correction**: CAP is a narrow theorem often over-generalized.\n6. **PACELC extension**: tradeoffs also exist when there is no partition (latency vs consistency).\n7. **Operational implication**: systems often choose tradeoffs per operation/path, not one static AP/CP label for entire product.\n\n### Conditions and Limits\n- CAP theorem scope is narrower than most architecture debates imply.\n- It does not classify all NoSQL as AP or SQL as CP in a meaningful engineering way.\n- It says nothing about throughput, cost, or many practical implementation dimensions.\n\n### Common Misreadings\n- **Misreading**: \"CAP is just pick any two.\"  \n  **Correction**: partition tolerance is mandatory; choice is consistency vs availability during partition.\n- **Misreading**: \"NoSQL = AP, SQL = CP.\"  \n  **Correction**: real systems expose mixed semantics by operation and failure mode.\n\n### Where This Applies\n- [consistency-models.md](../distributed-systems/consistency-models.md)\n- [foundations.md](../distributed-systems/foundations.md)\n\n### Reading Guidance\nRead Gilbert & Lynch for formal definitions first, then Brewer 2012 for practical framing corrections. Skip pop summaries; they usually flatten the theorem into an inaccurate slogan.\n\n### Citation\nGilbert, S., Lynch, N. \"Brewer's Conjecture and the Feasibility of Consistent, Available, Partition-Tolerant Web Services.\" *SIGACT News* 33(2), 2002.  \nLink: https://www.comp.nus.edu.sg/~gilbert/pubs/BrewersConjecture-SigAct.pdf  \nBrewer, E. \"CAP Twelve Years Later: How the 'Rules' Have Changed.\" *Computer* 45(2), 2012.  \nLink: https://ieeexplore.ieee.org/document/6133253\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "lamport-1978-time-clocks-and-the-ordering-of-events-in-a-distributed-system",
+      "title": "Lamport (1978) — Time, Clocks, and the Ordering of Events in a Distributed System",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "fischer-lynch-paterson-1985-impossibility-of-distributed-consensus-with-one-faulty-process-flp",
+      "title": "Fischer, Lynch, Paterson (1985) — Impossibility of Distributed Consensus with One Faulty Process (FLP)",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "lamport-2001-paxos-made-simple",
+      "title": "Lamport (2001) — Paxos Made Simple",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "ongaro-ousterhout-2014-in-search-of-an-understandable-consensus-algorithm-raft",
+      "title": "Ongaro & Ousterhout (2014) — In Search of an Understandable Consensus Algorithm (Raft)",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "decandia-et-al-2007-dynamo-amazons-highly-available-key-value-store",
+      "title": "DeCandia et al. (2007) — Dynamo: Amazon's Highly Available Key-Value Store",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "corbett-et-al-2012-spanner-googles-globally-distributed-database",
+      "title": "Corbett et al. (2012) — Spanner: Google's Globally Distributed Database",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "hunt-et-al-2010-zookeeper-wait-free-coordination-for-internet-scale-systems",
+      "title": "Hunt et al. (2010) — ZooKeeper: Wait-free Coordination for Internet-scale Systems",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "gilbert-lynch-2002-brewer-2012-cap-theorem-and-revisit",
+      "title": "Gilbert & Lynch (2002) + Brewer (2012) — CAP Theorem and Revisit",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

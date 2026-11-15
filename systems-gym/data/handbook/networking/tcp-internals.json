@@ -1,0 +1,143 @@
+{
+  "id": "networking/tcp-internals",
+  "topic": "networking",
+  "pageId": "networking/tcp-internals",
+  "pagePath": "networking/tcp-internals.md",
+  "title": "TCP Internals",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "BBR is enabled but long-RTT throughput is still low. Is the limit rwnd, pacing, loss, policing, or path MTU?",
+    "Why does a service accumulate `CLOSE_WAIT`, and which side is failing to close correctly?",
+    "A host has thousands of `TIME_WAIT` sockets. Is this expected client behavior or an indicator of connection churn pathology?",
+    "How do you distinguish `RST`-driven failures from silent drops during connection setup?",
+    "Why can low packet loss still produce large p99 latency spikes for TCP applications?",
+    "How do you prove a throughput cap is BDP-window limited rather than CPU or NIC limited?",
+    "When does `TCP_NODELAY` reduce latency, and when does it increase packet overhead with no real gain?",
+    "How do SACK and timestamps change retransmission behavior and incident triage?",
+    "Which sysctls materially affect handshake timeout, `FIN_WAIT_2`, and `TIME_WAIT` behavior in production?",
+    "How do PMTUD blackholes present at TCP level, and which packet/header fields confirm the diagnosis?"
+  ],
+  "rawMarkdown": "# TCP Internals\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. BBR is enabled but long-RTT throughput is still low. Is the limit rwnd, pacing, loss, policing, or path MTU?\n2. Why does a service accumulate `CLOSE_WAIT`, and which side is failing to close correctly?\n3. A host has thousands of `TIME_WAIT` sockets. Is this expected client behavior or an indicator of connection churn pathology?\n4. How do you distinguish `RST`-driven failures from silent drops during connection setup?\n5. Why can low packet loss still produce large p99 latency spikes for TCP applications?\n6. How do you prove a throughput cap is BDP-window limited rather than CPU or NIC limited?\n7. When does `TCP_NODELAY` reduce latency, and when does it increase packet overhead with no real gain?\n8. How do SACK and timestamps change retransmission behavior and incident triage?\n9. Which sysctls materially affect handshake timeout, `FIN_WAIT_2`, and `TIME_WAIT` behavior in production?\n10. How do PMTUD blackholes present at TCP level, and which packet/header fields confirm the diagnosis?\n\n## Mental Model\nTCP is a control system, not just a reliable byte stream.\n\n1. Reliability loop: sequence numbers, ACKs, retransmissions.\n2. Flow-control loop: receiver window (`rwnd`) prevents receiver overrun.\n3. Congestion-control loop: sender window (`cwnd`) adapts to path congestion.\n\nEffective send rate at any moment is bounded by:\n\n- `inflight <= min(cwnd, rwnd)`\n\nMost production TCP problems are one of: state-machine mismatch, window limitation, loss/retransmit behavior, or path signaling failure (ECN/ICMP/PMTUD).\n\n## Control Flow / Architecture\nLifecycle overview:\n\n1. 3-way handshake establishes connection state and negotiates options (MSS, SACK, timestamps, window scale).\n2. Data transfer advances sequence space; receiver sends cumulative ACKs (plus optional SACK blocks).\n3. Sender updates RTT/RTO estimates, retransmits on timeout or fast-retransmit signals.\n4. Flow control (`rwnd`) and congestion control (`cwnd`) jointly constrain inflight bytes.\n5. Connection closes via FIN/ACK exchange (or abrupt RST).\n6. Endpoint that sends final ACK enters `TIME_WAIT` to protect future connections from old segments.\n\nProtocol behavior focus:\n\n- kernel object internals (`sk_buff`, socket queues, `tcp_sendmsg`) are covered in [network-stack-internals.md](../linux/network-stack-internals.md).\n\n## Internal Mechanics\n### 1) Connection lifecycle\nThree-way handshake:\n\n1. Client: `SYN` (`SYN_SENT`)\n2. Server: `SYN-ACK` (`SYN_RECEIVED`)\n3. Client: `ACK` (both transition to `ESTABLISHED`)\n\nCore TCP states:\n\n- `LISTEN`, `SYN_SENT`, `SYN_RECEIVED`, `ESTABLISHED`\n- `FIN_WAIT_1`, `FIN_WAIT_2`, `CLOSE_WAIT`, `LAST_ACK`\n- `TIME_WAIT`, `CLOSED`\n\nFour-way close (common graceful case):\n\n1. A sends `FIN` -> A enters `FIN_WAIT_1`\n2. B ACKs -> A enters `FIN_WAIT_2`, B enters `CLOSE_WAIT`\n3. B later sends `FIN` -> B enters `LAST_ACK`\n4. A ACKs and enters `TIME_WAIT`; B transitions to `CLOSED` after ACK\n\n`CLOSE_WAIT` meaning:\n\n- peer already closed; local app has not closed its socket yet.\n- persistent `CLOSE_WAIT` usually means application close-path bug/leak.\n\n`TIME_WAIT` purpose:\n\n- prevents old delayed segments from corrupting new connections with reused 4-tuples.\n- ensures reliability of final ACK handling.\n\nDuration:\n\n- protocol model is `2*MSL` (historically often cited as 240s).\n- practical OS defaults vary; Linux commonly uses shorter effective values (often ~60s class).\n\nHandling high `TIME_WAIT`:\n\n- expected on high-rate client/outbound connection churn.\n- reuse and fan-out strategies: `SO_REUSEADDR`, `SO_REUSEPORT`, `net.ipv4.tcp_tw_reuse` (with care and timestamps).\n\nRST semantics:\n\n- sent for invalid state/port, aborted connections, or policy rejection.\n- receiving RST means connection is immediately terminated/reset (not graceful close).\n\n### 2) Sequence numbers and reliability\nSequence space:\n\n- TCP sequence/ACK numbers track bytes, not packets.\n- ACK `N` means \"all bytes `< N` received in-order.\"\n\nISN (Initial Sequence Number):\n\n- randomized to reduce spoofing/prediction attacks and old-segment confusion.\n\nCumulative ACK:\n\n- acknowledges contiguous prefix only.\n- does not individually ACK each packet unless contiguous delivery is intact.\n\nRTO estimation (conceptual):\n\n- based on smoothed RTT (`SRTT`) and RTT variance (`RTTVAR`).\n- classic form from RFC6298 family: `RTO ~= SRTT + max(G, 4*RTTVAR)`.\n- Karn's algorithm avoids ambiguous RTT samples from retransmitted segments.\n\nFast retransmit:\n\n- triggered by 3 duplicate ACKs (classic Reno behavior family).\n- repairs likely loss without waiting for full RTO expiry.\n\n### 3) Flow control\nReceiver window (`rwnd`):\n\n- advertised by receiver to limit sender inflight data.\n- protects receiver buffers/application from overrun.\n\nWindow scaling:\n\n- TCP option negotiated in handshake.\n- extends effective window beyond 65,535 bytes for high-BDP paths.\n\nZero window:\n\n- receiver advertises `rwnd=0`; sender must pause new data.\n- sender uses zero-window probes to test if window reopens.\n- sustained zero-window often indicates slow or wedged consumer path.\n\nNagle algorithm:\n\n- coalesces small writes to reduce tiny packets.\n- can add latency for interactive/request-response patterns.\n- `TCP_NODELAY` disables Nagle when low-latency small writes are more important than packet efficiency.\n\n### 4) Congestion control\nSlow start:\n\n- starts from initial congestion window (IW, commonly IW10 class).\n- with a typical Ethernet MSS of `1460` bytes, IW10 means only about `14.6 KB` can be in flight before the first RTT completes.\n- `cwnd` grows roughly exponentially per RTT until threshold (`ssthresh`) or loss/congestion signal.\n\nCongestion avoidance:\n\n- additive increase (roughly linear cwnd growth per RTT).\n\nMultiplicative decrease:\n\n- on congestion/loss signal, sender reduces window (classic rule: `ssthresh = cwnd/2` family).\n\nCUBIC:\n\n- default on many Linux systems.\n- cubic growth function around previous max cwnd.\n- designed for high-BDP paths and RTT fairness improvements over pure Reno.\n\nBBR / BBRv2:\n\n- model-based control using bottleneck bandwidth and min RTT estimates.\n- does not treat packet loss as sole primary congestion signal.\n- can improve throughput/latency on some paths but needs careful evaluation in shallow-buffer/policed environments.\n- BBRv2 improves coexistence/fairness and loss behavior versus early BBR.\n\nECN:\n\n- routers mark congestion (CE) instead of dropping packets.\n- endpoints negotiate ECN capability (ECT/CE signaling path).\n- Linux control via `net.ipv4.tcp_ecn`; practical deployment typically requires `tcp_ecn=1` (or equivalent policy) on both endpoints plus path support.\n- relevant interactions exist with datacenter congestion schemes (for example DCQCN in RDMA fabrics).\n\nBDP (bandwidth-delay product):\n\n- `BDP = bandwidth * RTT`\n- if receive/send windows are below BDP, throughput cannot reach link potential.\n- practical ceiling example: `throughput <= rwnd / RTT` when flow-control limited.\n\n### 5) Head-of-line blocking\nTCP HOL blocking:\n\n- one missing segment blocks delivery of subsequent bytes, even if later segments arrived.\n- inherent to in-order stream semantics.\n\nOperational effect:\n\n- even modest loss can produce bursty tail-latency amplification (p99/p999 spikes).\n\nMitigations:\n\n- application-level sharding/multiple connections\n- protocol-level shift to QUIC stream multiplexing when appropriate\n\n### 6) TCP options\nMSS:\n\n- negotiated during handshake.\n- typically derived from MTU minus IP/TCP headers.\n- bad MSS/path-MTU assumptions can cause fragmentation or blackhole behavior.\n\nSACK:\n\n- receiver reports non-contiguous received ranges.\n- sender retransmits missing blocks more precisely.\n- verify option state and per-socket info via `ss --tcp --info`.\n\nTimestamps (TSopt):\n\n- improves RTT measurement and retransmission behavior.\n- enables PAWS (Protection Against Wrapped Sequence numbers).\n- can leak coarse uptime characteristics.\n\nWindow scale:\n\n- handshake option allowing windows >64KiB.\n\nTCP Fast Open (TFO):\n\n- allows data in SYN with cookie mechanisms.\n- can reduce handshake latency for repeat clients.\n- limited deployment due to middlebox/security/operational constraints.\n\n### 7) Key Linux tuning parameters\nHigh-impact sysctls:\n\n- `net.ipv4.tcp_congestion_control`\n  - active CC algorithm (for example `cubic`, `bbr`).\n- `net.ipv4.tcp_rmem`, `net.ipv4.tcp_wmem`\n  - min/default/max autotune ranges; must align with expected BDP.\n- `net.core.rmem_max`, `net.core.wmem_max`\n  - hard ceilings for socket buffers.\n- `net.ipv4.tcp_tw_reuse`\n  - allows outbound reuse behavior for `TIME_WAIT` sockets (timestamps important).\n- `net.ipv4.tcp_syn_retries`, `net.ipv4.tcp_synack_retries`\n  - handshake retry/timeout behavior.\n- `net.ipv4.tcp_fin_timeout`\n  - impacts lingering in `FIN_WAIT_2`-related behavior.\n- `net.ipv4.tcp_fastopen`\n  - bitmask enabling TFO client/server paths.\n\nInspection/apply:\n\n```bash\nsysctl net.ipv4.tcp_congestion_control\nsysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem\nsysctl net.core.rmem_max net.core.wmem_max\nsysctl net.ipv4.tcp_tw_reuse net.ipv4.tcp_syn_retries net.ipv4.tcp_synack_retries\nsysctl net.ipv4.tcp_fin_timeout net.ipv4.tcp_fastopen\n```\n\n### 8) Common TCP failure patterns\nConnection refused:\n\n- RST in response to SYN (no listener or active reject policy).\n\nConnection timeout:\n\n- SYN sent, no reply (drop/blackhole, route or ACL issue, unreachable peer).\n\nEstablished hang:\n\n- zero-window receiver stall\n- asymmetric route + stateful middlebox mismatch\n- half-open session after one-side crash/NAT timeout\n\nLow throughput:\n\n- too-small receive/send buffers (`ss --tcp --info`, `rcv_space`, `cwnd` clues)\n- `cwnd` suppression from loss/congestion\n- BDP larger than effective window\n\nRetransmits on established flow:\n\n- real packet loss/congestion\n- PMTUD blackhole (DF path issue causing silent large-segment drops)\n\n## Operational Relevance\n- TCP behavior dominates service tail latency and WAN data transfer efficiency.\n- Connection churn, handshake policy, and close semantics directly impact socket-state pressure (`TIME_WAIT`, `CLOSE_WAIT`).\n- Congestion algorithm and window sizing choices materially affect distributed job runtime and replication performance.\n- PMTUD/ICMP policy decisions can silently degrade application reliability.\n\n## Debugging / Failure Scenarios\n### 1) BBR configured, throughput still low on high-latency path\n1. Check receiver window and socket buffer ceilings (`ss --tcp --info`, `sysctl` limits).\n2. Validate RTT/loss and possible policing.\n3. Verify pacing/offload interactions and CPU saturation.\n4. Confirm MSS/PMTUD is healthy (no DF blackhole).\n\n### 2) Large `CLOSE_WAIT` accumulation\n1. Confirm sockets stuck in `CLOSE_WAIT` with `ss -tan state close-wait`.\n2. Identify owning process/fd leaks.\n3. Fix application close path (socket close after peer FIN).\n\n### 3) High `TIME_WAIT` count on frontends\n1. Determine if host is active closer/client churn source.\n2. Check ephemeral port pressure and outbound connection reuse strategy.\n3. Validate keepalive/reuse/pooling before forcing aggressive sysctl changes.\n\n### 4) Intermittent connection setup failures\n1. Differentiate `RST` vs timeout via packet capture.\n2. Verify listener/backlog and firewall behavior.\n3. Check SYN/SYN-ACK retries and asymmetric path/firewall state.\n\n### 5) Throughput collapse during mild packet loss\n1. Inspect retransmit rate and cwnd dynamics.\n2. Verify SACK/timestamps negotiated.\n3. Evaluate congestion algorithm suitability (CUBIC vs BBR profile).\n\n## Observability\nHigh-signal TCP checks:\n\n```bash\n# socket state and TCP internals\nss -tan\nss --tcp --info -tan\nss -s\n\n# sysctl state\nsysctl net.ipv4.tcp_congestion_control\nsysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem\nsysctl net.core.rmem_max net.core.wmem_max\nsysctl net.ipv4.tcp_tw_reuse net.ipv4.tcp_fastopen\n\n# retransmit and packet-level evidence\nnstat -s | grep -i tcp\nnetstat -s | grep -i retrans\ntcpdump -i <iface> -n 'tcp and host <peer>'\n```\n\nUseful triage focus:\n\n1. State distribution (`ESTABLISHED`, `TIME_WAIT`, `CLOSE_WAIT`).\n2. Per-flow `cwnd`/`rtt`/`rcv_space` clues (`ss --tcp --info`).\n3. Retransmission pattern and ICMP PTB/frag-needed evidence.\n\n## References\n- RFC 793 (TCP): https://www.rfc-editor.org/rfc/rfc793\n- RFC 5681 (TCP Congestion Control): https://www.rfc-editor.org/rfc/rfc5681\n- RFC 6582 (NewReno/Fast Recovery behavior): https://www.rfc-editor.org/rfc/rfc6582\n- RFC 7414 (A Roadmap for TCP Specification Documents): https://www.rfc-editor.org/rfc/rfc7414\n- RFC 6298 (RTO calculation): https://www.rfc-editor.org/rfc/rfc6298\n- RFC 7323 (TCP Timestamps and PAWS): https://www.rfc-editor.org/rfc/rfc7323\n- RFC 8312 (CUBIC): https://www.rfc-editor.org/rfc/rfc8312\n- Ha et al., \"CUBIC: A New TCP-Friendly High-Speed TCP Variant\" (SIGOPS Operating Systems Review, 2008)\n- Cardwell et al., \"BBR: Congestion-Based Congestion Control\" (ACM Queue, 2016): https://queue.acm.org/detail.cfm?id=3022184\n- Linux `tcp(7)` man page: https://man7.org/linux/man-pages/man7/tcp.7.html\n- Brendan Gregg TCP analysis resources: https://www.brendangregg.com/tcp.html\n- `ss(8)` man page: https://man7.org/linux/man-pages/man8/ss.8.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from TCP Internals on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where TCP Internals is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where TCP Internals is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-connection-lifecycle",
+      "title": "1) Connection lifecycle",
+      "level": 3
+    },
+    {
+      "id": "2-sequence-numbers-and-reliability",
+      "title": "2) Sequence numbers and reliability",
+      "level": 3
+    },
+    {
+      "id": "3-flow-control",
+      "title": "3) Flow control",
+      "level": 3
+    },
+    {
+      "id": "4-congestion-control",
+      "title": "4) Congestion control",
+      "level": 3
+    },
+    {
+      "id": "5-head-of-line-blocking",
+      "title": "5) Head-of-line blocking",
+      "level": 3
+    },
+    {
+      "id": "6-tcp-options",
+      "title": "6) TCP options",
+      "level": 3
+    },
+    {
+      "id": "7-key-linux-tuning-parameters",
+      "title": "7) Key Linux tuning parameters",
+      "level": 3
+    },
+    {
+      "id": "8-common-tcp-failure-patterns",
+      "title": "8) Common TCP failure patterns",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-bbr-configured-throughput-still-low-on-high-latency-path",
+      "title": "1) BBR configured, throughput still low on high-latency path",
+      "level": 3
+    },
+    {
+      "id": "2-large-close_wait-accumulation",
+      "title": "2) Large `CLOSE_WAIT` accumulation",
+      "level": 3
+    },
+    {
+      "id": "3-high-time_wait-count-on-frontends",
+      "title": "3) High `TIME_WAIT` count on frontends",
+      "level": 3
+    },
+    {
+      "id": "4-intermittent-connection-setup-failures",
+      "title": "4) Intermittent connection setup failures",
+      "level": 3
+    },
+    {
+      "id": "5-throughput-collapse-during-mild-packet-loss",
+      "title": "5) Throughput collapse during mild packet loss",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

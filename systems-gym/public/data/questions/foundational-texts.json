@@ -1,0 +1,717 @@
+{
+  "topic": "foundational-texts",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "foundational-texts-reading-guide-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/reading-guide",
+      "pagePath": "foundational-texts/reading-guide.md",
+      "pageTitle": "Systems Reading Guide",
+      "question": "What is the real purpose of the foundational-texts section in this repo?",
+      "answer": "It is not to replace the handbook with a literature curriculum. Its purpose is to deepen judgment after the handbook gives you the operational frame. These texts supply the original models, sharper language, and longer historical context that make later design and incident decisions less hand-wavy.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "reading-guide",
+        "judgment",
+        "purpose"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/papers-distributed-systems.md",
+        "foundational-texts/papers-storage.md",
+        "foundational-texts/papers-systems-performance.md"
+      ],
+      "sourceSections": [
+        "Purpose",
+        "When To Use This",
+        "Reading Order"
+      ],
+      "answerChecklist": [
+        "the section deepens judgment after handbook study",
+        "it provides source models and historical context rather than replacing the handbook"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-reading-guide-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/reading-guide",
+      "pagePath": "foundational-texts/reading-guide.md",
+      "pageTitle": "Systems Reading Guide",
+      "question": "Why does the reading guide treat Lamport 1978 as a true prerequisite rather than just one famous paper among many?",
+      "answer": "Because it gives the only precise vocabulary for causality, partial order, and logical time. Without that language, later arguments about consensus, stale reads, conflict resolution, or timeline reconstruction degrade into intuition and folklore. Lamport is foundational because it names the shape of the problem space cleanly.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "lamport",
+        "causality",
+        "foundations"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Tier 1: Read Every Word",
+        "Reading Order"
+      ],
+      "answerChecklist": [
+        "Lamport gives precise language for causality and logical time",
+        "later distributed-systems arguments depend on that vocabulary"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-reading-guide-q03",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/reading-guide",
+      "pagePath": "foundational-texts/reading-guide.md",
+      "pageTitle": "Systems Reading Guide",
+      "question": "Why does the guide pair CAP with its later revisit instead of treating CAP as a one-line slogan?",
+      "answer": "Because the original theorem is routinely quoted too loosely. The pair matters because the original formalizes behavior under partition, while the later revisit explains what engineers actually choose in practice: fail-mode policy during partition and latency or consistency tradeoffs outside partition. Reading only the slogan produces bad design arguments.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cap",
+        "partitions",
+        "tradeoffs"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Tier 1: Read Every Word",
+        "Reading Order"
+      ],
+      "answerChecklist": [
+        "CAP is about explicit behavior under partition",
+        "the revisit matters because real systems also trade latency and semantics outside partitions"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-reading-guide-q04",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/reading-guide",
+      "pagePath": "foundational-texts/reading-guide.md",
+      "pageTitle": "Systems Reading Guide",
+      "question": "Why does the guide explicitly say not to skip Tier 1 even if you are short on time?",
+      "answer": "Because Tier 1 contains the texts that close the biggest mental-model holes: causality, consensus safety, partition tradeoffs, availability-first storage design, evidence-driven performance work, and integrated data-system reasoning. Skipping those and reading only scattered references leaves you with facts but not a durable decision framework.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tier-1",
+        "mental-models",
+        "judgment"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/books-systems.md"
+      ],
+      "sourceSections": [
+        "Tier 1: Read Every Word",
+        "Reading Order",
+        "Opinionated advice"
+      ],
+      "answerChecklist": [
+        "Tier 1 closes the largest model gaps",
+        "scattered references without the core texts produce shallow judgment"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-reading-guide-q05",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/reading-guide",
+      "pagePath": "foundational-texts/reading-guide.md",
+      "pageTitle": "Systems Reading Guide",
+      "question": "Why does the guide insist on reading source papers only after the corresponding handbook section for most people?",
+      "answer": "Because the handbook gives the mechanistic operational frame first, which makes the source material interpretable and sticky. Reading source texts too early often turns into low-retention abstraction without a problem context. The recommended order is mechanism in the handbook, then original source for depth and precision.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "study-order",
+        "retention",
+        "handbook"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/reading-guide.md"
+      ],
+      "sourceSections": [
+        "When To Use This",
+        "Reading Order",
+        "Where To Go Next"
+      ],
+      "answerChecklist": [
+        "the handbook provides operational context first",
+        "source texts become more useful after mechanism-level framing"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-essays-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/essays-and-talks",
+      "pagePath": "foundational-texts/essays-and-talks.md",
+      "pageTitle": "Essays and Talks",
+      "question": "Why are the fallacies of distributed computing still operationally useful even though they are not a formal theorem?",
+      "answer": "Because they are a fast assumption-audit tool. They force you to ask which hidden premise about reliability, latency, bandwidth, security, topology, administration, transport cost, or homogeneity is being treated as free. Many incidents still come from violating one of those assumptions under newer abstractions rather than from inventing brand-new failure classes.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "fallacies",
+        "assumptions",
+        "distributed-systems"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "foundational-texts/essays-and-talks.md",
+        "distributed-systems/foundations.md",
+        "networking/foundations.md"
+      ],
+      "sourceSections": [
+        "Deutsch/Gosling (1994-1997) — Fallacies of Distributed Computing"
+      ],
+      "answerChecklist": [
+        "the fallacies are an assumption-checking tool",
+        "modern abstractions do not remove the underlying constraints"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-essays-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/essays-and-talks",
+      "pagePath": "foundational-texts/essays-and-talks.md",
+      "pageTitle": "Essays and Talks",
+      "question": "What is the operationally useful reading of Brewer's original CAP framing?",
+      "answer": "Treat it as a requirement to define behavior during partition explicitly, not as a branding label. The useful question is what the system will do when communication is impaired: refuse operations to preserve a single history, or continue and accept divergence. CAP is valuable when it forces fail-mode contracts, not when it gets reduced to 'pick any two.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cap",
+        "partitions",
+        "fail-modes"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/essays-and-talks.md",
+        "distributed-systems/foundations.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Brewer (2000) — Towards Robust Distributed Systems"
+      ],
+      "answerChecklist": [
+        "CAP should force explicit partition behavior",
+        "its value is fail-mode policy, not product labeling"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-essays-q03",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/essays-and-talks",
+      "pagePath": "foundational-texts/essays-and-talks.md",
+      "pageTitle": "Essays and Talks",
+      "question": "What is the lasting operational lesson from Hamilton's 'internet-scale services' guidance?",
+      "answer": "That reliability at scale comes from architecture and deployment discipline long before it comes from operator heroics. Standardization, zero-touch production intent, explicit redundancy, and automated recovery paths reduce the size of the state space you have to debug during incidents. If manual paths and one-off exceptions remain common, reliability debt is already embedded in the system.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "hamilton",
+        "operations",
+        "automation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/essays-and-talks.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "James Hamilton (2007) — On Designing and Deploying Internet-Scale Services"
+      ],
+      "answerChecklist": [
+        "architecture and automation dominate reliability at scale",
+        "manual exceptions are a direct reliability risk"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-distributed-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-distributed-systems",
+      "pagePath": "foundational-texts/papers-distributed-systems.md",
+      "pageTitle": "Papers: Distributed Systems",
+      "question": "What does Lamport's `happened-before` relation give you that synchronized wall clocks do not?",
+      "answer": "It gives you causality rather than approximate real-time order. `happened-before` tells you whether one event could have influenced another through local order and message exchange. Synchronized clocks help with time comparison, but they do not by themselves tell you whether two events are causally related or merely close in wall time.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "lamport",
+        "causality",
+        "logical-clocks"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Lamport (1978) — Time, Clocks, and the Ordering of Events in a Distributed System"
+      ],
+      "answerChecklist": [
+        "happened-before captures causality, not just time correlation",
+        "clock sync alone cannot recover causal relationships"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-distributed-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-distributed-systems",
+      "pagePath": "foundational-texts/papers-distributed-systems.md",
+      "pageTitle": "Papers: Distributed Systems",
+      "question": "What is the practical lesson of FLP for operators and system designers?",
+      "answer": "Do not confuse safety with liveness, and do not assume timeouts can perfectly distinguish failure from delay. Practical consensus systems should preserve safety under timing uncertainty, then use partial synchrony or randomized timeouts to recover liveness when conditions stabilize. FLP is mainly a warning against false certainty, not a reason to avoid consensus.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "flp",
+        "liveness",
+        "safety"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Fischer, Lynch, Paterson (1985) — Impossibility of Distributed Consensus with One Faulty Process (FLP)"
+      ],
+      "answerChecklist": [
+        "FLP is a liveness impossibility under strict assumptions",
+        "production systems keep safety independent from timing and rely on partial synchrony for progress"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-distributed-q03",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-distributed-systems",
+      "pagePath": "foundational-texts/papers-distributed-systems.md",
+      "pageTitle": "Papers: Distributed Systems",
+      "question": "Why is Dynamo still a useful source text for operators even if they never run Dynamo itself?",
+      "answer": "Because it is still one of the clearest production arguments for availability-first design. It forces you to reason concretely about sloppy quorums, hinted handoff, anti-entropy, and application-owned merge semantics. Those same tradeoffs still appear in modern eventually consistent systems even when the product names change.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dynamo",
+        "availability",
+        "anti-entropy"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/replication.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "DeCandia et al. (2007) — Dynamo: Amazon's Highly Available Key-Value Store"
+      ],
+      "answerChecklist": [
+        "Dynamo explains availability-first replication mechanics concretely",
+        "its merge and repair tradeoffs still recur in modern systems"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-distributed-q04",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-distributed-systems",
+      "pagePath": "foundational-texts/papers-distributed-systems.md",
+      "pageTitle": "Papers: Distributed Systems",
+      "question": "What is the key systems insight to carry forward from the Spanner paper even if you never build a global SQL database?",
+      "answer": "That strong global ordering claims need an uncertainty model, not just a synchronization slogan. Spanner’s real contribution is not just distributed transactions; it is the explicit use of bounded time uncertainty and commit-wait to make external consistency defensible. If your system uses time-based ordering without a bounded-error story, it is making a weaker claim than Spanner.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "spanner",
+        "truetime",
+        "ordering"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "foundational-texts/papers-distributed-systems.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Corbett et al. (2012) — Spanner: Google's Globally Distributed Database"
+      ],
+      "answerChecklist": [
+        "global consistency claims need bounded uncertainty",
+        "time-based ordering without an uncertainty model is weaker than it looks"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "foundational-texts-papers-storage-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-storage",
+      "pagePath": "foundational-texts/papers-storage.md",
+      "pageTitle": "Papers: Storage",
+      "question": "What is the durable design lesson from GFS that still matters in modern storage platforms?",
+      "answer": "Assume component failure as the steady-state environment and shape the architecture around workload reality instead of around ideal semantics. GFS matters because it shows how leases, relaxed append behavior, and a separated metadata plane can produce a useful system on unreliable commodity hardware. The deeper lesson is failure-first storage design, not nostalgia for any specific implementation detail.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gfs",
+        "storage",
+        "failure-first"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/papers-storage.md",
+        "compute-platforms/hpc-storage.md"
+      ],
+      "sourceSections": [
+        "Ghemawat et al. (2003) — The Google File System"
+      ],
+      "answerChecklist": [
+        "design for constant hardware failure rather than ideal components",
+        "workload shape and recovery semantics should drive storage architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-storage-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-storage",
+      "pagePath": "foundational-texts/papers-storage.md",
+      "pageTitle": "Papers: Storage",
+      "question": "Why is the real lesson of LFS not 'logs are always faster' but 'cleaning economics define whether the design wins'?",
+      "answer": "Because sequential append buys write efficiency only if garbage collection and segment cleaning do not consume that gain later. LFS remains useful because it teaches that background cleanup is part of the foreground cost model. Any log-structured design eventually has to pay for reclaiming space, compacting state, or rewriting live data.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "lfs",
+        "cleaning",
+        "write-amplification"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "foundational-texts/papers-storage.md",
+        "data-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Rosenblum & Ousterhout (1992) — The Design and Implementation of a Log-Structured File System"
+      ],
+      "answerChecklist": [
+        "append performance is only half of the story",
+        "cleaning and rewrite cost determine whether log-structured designs stay efficient"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "foundational-texts-papers-storage-q03",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-storage",
+      "pagePath": "foundational-texts/papers-storage.md",
+      "pageTitle": "Papers: Storage",
+      "question": "What should an operator remember from Ceph even if they never administer Ceph directly?",
+      "answer": "That placement policy and failure-domain mapping are correctness and performance controls, not background configuration. Ceph is valuable because it makes decentralized object placement, recovery traffic, and control-plane map consistency explicit. Any distributed storage system with rebalancing and replica placement has an equivalent set of hidden levers, even if they are named differently.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ceph",
+        "placement",
+        "failure-domains"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "foundational-texts/papers-storage.md",
+        "compute-platforms/hpc-storage.md",
+        "distributed-systems/replication.md"
+      ],
+      "sourceSections": [
+        "Weil et al. (2006) — Ceph: A Scalable, High-Performance Distributed File System"
+      ],
+      "answerChecklist": [
+        "placement and failure-domain policy are first-order system controls",
+        "recovery and rebalance traffic are part of steady-state performance behavior"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-performance-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-systems-performance",
+      "pagePath": "foundational-texts/papers-systems-performance.md",
+      "pageTitle": "Papers: Systems Performance",
+      "question": "What is the real value of the Roofline model in production performance work?",
+      "answer": "It gives you a bounded first classification of whether a workload is compute-limited or data-movement-limited before you optimize blindly. Roofline is useful because it turns a vague performance complaint into a directional question: should you chase arithmetic efficiency, or reduce bytes moved and improve locality. It is a triage model, not a replacement for profiling.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "roofline",
+        "performance",
+        "triage"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "foundational-texts/papers-systems-performance.md",
+        "systems-programming/performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Williams et al. (2009) — Roofline: An Insightful Visual Performance Model"
+      ],
+      "answerChecklist": [
+        "Roofline classifies compute-bound versus bandwidth-bound behavior",
+        "it tells you which direction of optimization is even plausible"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-performance-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-systems-performance",
+      "pagePath": "foundational-texts/papers-systems-performance.md",
+      "pageTitle": "Papers: Systems Performance",
+      "question": "Why is Amdahl's law still operationally useful in AI, HPC, and infra systems work?",
+      "answer": "Because it keeps you honest about strong-scaling limits. A small serial fraction in launch, synchronization, metadata, data staging, or control-plane work can cap total speedup no matter how many cores or accelerators you add. The practical lesson is to find the serial bottleneck before assuming more hardware will solve the problem.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "amdahl",
+        "scaling",
+        "serial-bottlenecks"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/papers-systems-performance.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "sourceSections": [
+        "Amdahl (1967) — Validity of the Single Processor Approach to Achieving Large-Scale Computing Capabilities"
+      ],
+      "answerChecklist": [
+        "small serial regions cap strong-scaling speedup",
+        "hardware alone cannot erase control-plane or synchronization bottlenecks"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-papers-performance-q03",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/papers-systems-performance",
+      "pagePath": "foundational-texts/papers-systems-performance.md",
+      "pageTitle": "Papers: Systems Performance",
+      "question": "What is the most important operator takeaway from 'the memory wall' argument?",
+      "answer": "That many regressions are really data-movement regressions rather than instruction-count regressions. When memory access and locality dominate, more compute throughput or clever arithmetic optimization can miss the real problem completely. The useful mental shift is to treat bytes moved, locality, and controller or interconnect pressure as first-class performance variables.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "memory-wall",
+        "locality",
+        "performance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/papers-systems-performance.md",
+        "hardware/memory-architecture.md"
+      ],
+      "sourceSections": [
+        "Wulf & McKee (1995) — Hitting the Memory Wall: Implications of the Obvious"
+      ],
+      "answerChecklist": [
+        "data movement often dominates modern performance behavior",
+        "locality and memory-system pressure are primary tuning targets"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-books-systems-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/books-systems",
+      "pagePath": "foundational-texts/books-systems.md",
+      "pageTitle": "Books: Systems",
+      "question": "Why does APUE remain operationally relevant for infra engineers even if they rarely write large C codebases?",
+      "answer": "Because many production bugs still reduce to misunderstood process, file, signal, or syscall semantics. APUE matters less as a language text than as a contract reference for what the operating system actually promises around reads, writes, interruption, daemon lifecycle, and synchronization. Those semantics still leak upward into higher-level runtimes and tools.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "apue",
+        "unix",
+        "syscalls"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/books-systems.md",
+        "linux/processes-and-threads.md",
+        "linux/syscalls.md"
+      ],
+      "sourceSections": [
+        "Stevens & Rago (3rd ed.) — Advanced Programming in the UNIX Environment"
+      ],
+      "answerChecklist": [
+        "APUE is a contract-level semantics reference",
+        "higher-level runtime bugs often collapse to these OS behaviors"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-books-systems-q02",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/books-systems",
+      "pagePath": "foundational-texts/books-systems.md",
+      "pageTitle": "Books: Systems",
+      "question": "Why is DDIA on the systems book list if the repo already has dedicated pages for replication, consistency, and transactions?",
+      "answer": "Because DDIA is not just another source of facts about those topics. Its value is the unified decision framework it gives across storage engines, replication models, dataflow, and transaction boundaries. The handbook pages teach individual mechanisms; DDIA helps connect them into architecture-level reasoning.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ddia",
+        "architecture",
+        "data-systems"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "foundational-texts/books-systems.md",
+        "distributed-systems/foundations.md",
+        "data-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "Kleppmann (2017) — Designing Data-Intensive Applications"
+      ],
+      "answerChecklist": [
+        "DDIA connects multiple mechanism domains into one reasoning framework",
+        "its value is integration, not duplication of individual handbook pages"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "foundational-texts-books-distributed-q01",
+      "topic": "foundational-texts",
+      "pageId": "foundational-texts/books-distributed-systems",
+      "pagePath": "foundational-texts/books-distributed-systems.md",
+      "pageTitle": "Books: Distributed Systems",
+      "question": "Why is Petrov's Database Internals especially useful after reading source papers rather than before them?",
+      "answer": "Because it bridges model-level ideas and implementation consequences. Once you already know the paper-level concepts, Petrov helps translate them into storage-engine behavior, WAL semantics, MVCC consequences, compaction cost, and consensus-path operational tradeoffs. It is strongest as the link between theory and what actually hits p95 or recovery time.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "database-internals",
+        "implementation",
+        "storage-engines"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "foundational-texts/books-distributed-systems.md",
+        "data-systems/foundations.md",
+        "distributed-systems/replication.md"
+      ],
+      "sourceSections": [
+        "Petrov (2019) — Database Internals"
+      ],
+      "answerChecklist": [
+        "Petrov is strongest as a bridge from theory to implementation mechanics",
+        "it translates paper concepts into latency, durability, and maintenance consequences"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

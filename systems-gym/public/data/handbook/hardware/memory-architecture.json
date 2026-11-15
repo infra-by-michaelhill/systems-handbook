@@ -1,0 +1,147 @@
+{
+  "id": "hardware/memory-architecture",
+  "topic": "hardware",
+  "pageId": "hardware/memory-architecture",
+  "pagePath": "hardware/memory-architecture.md",
+  "title": "Memory Architecture",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "A training job reaches only 60% of theoretical memory bandwidth. What mechanisms cause the gap and what do you measure first?",
+    "When does DDR5's higher transfer rate outweigh its often higher absolute access latency versus DDR4?",
+    "How do channels, ranks, and banks map to independent parallelism in the memory subsystem?",
+    "Why can a workload with modest CPU utilization still be memory-bound?",
+    "What is per-core memory bandwidth on a 128-core socket, and why does that cap bandwidth-bound inference scaling?",
+    "How do row-buffer misses (`precharge + activate + read`) inflate real latency beyond CAS latency alone?",
+    "When should you use NUMA interleaving, and when does it destroy locality and increase tail latency?",
+    "How do corrected ECC errors differ operationally from uncorrectable errors and MCE events?",
+    "Why do symmetric DIMM population rules matter for both throughput and predictable latency?",
+    "Why is HBM now a first-order cost and throughput limiter for large-model training and inference?"
+  ],
+  "rawMarkdown": "# Memory Architecture\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A training job reaches only 60% of theoretical memory bandwidth. What mechanisms cause the gap and what do you measure first?\n2. When does DDR5's higher transfer rate outweigh its often higher absolute access latency versus DDR4?\n3. How do channels, ranks, and banks map to independent parallelism in the memory subsystem?\n4. Why can a workload with modest CPU utilization still be memory-bound?\n5. What is per-core memory bandwidth on a 128-core socket, and why does that cap bandwidth-bound inference scaling?\n6. How do row-buffer misses (`precharge + activate + read`) inflate real latency beyond CAS latency alone?\n7. When should you use NUMA interleaving, and when does it destroy locality and increase tail latency?\n8. How do corrected ECC errors differ operationally from uncorrectable errors and MCE events?\n9. Why do symmetric DIMM population rules matter for both throughput and predictable latency?\n10. Why is HBM now a first-order cost and throughput limiter for large-model training and inference?\n\n## Mental Model\nMemory performance is controlled by four interacting constraints:\n\n1. Access latency (time to first word)\n2. Sustained bandwidth (bytes/s)\n3. Parallelism (channels, banks, ranks, memory-level concurrency)\n4. Reliability overheads (refresh, ECC, retry/recovery)\n\nFor infrastructure workloads, DRAM and HBM are not just capacity pools. They are throughput fabrics with strict timing and parallelism rules. Most \"CPU bottlenecks\" in modern systems are memory-system bottlenecks in disguise.\n\n## Control Flow / Architecture\nSimplified read path from core to DRAM:\n\n1. Core issues load/store.\n2. TLB resolves virtual->physical mapping (or triggers page walk).\n3. Caches are probed (L1 -> L2 -> L3).\n4. On LLC miss, integrated memory controller schedules DRAM command sequence.\n5. Request is routed over a memory channel to DIMM/rank/bank.\n6. DRAM serves either:\n   - row-buffer hit (lower latency), or\n   - row-buffer miss/conflict (`tRP + tRCD + CL` class delays).\n7. Data returns to cache hierarchy and then to the core.\n\nBandwidth scales mostly with channel count and transfer rate. Latency is dominated by DRAM timing, row locality, queueing, and contention.\n\n## Internal Mechanics\n### 1) DRAM fundamentals\nDRAM cell design:\n\n- one transistor + one capacitor per bit.\n- capacitor charge leaks; periodic refresh is required (nominal full-array window around ~64 ms at standard conditions).\n\nWhy DRAM is dense but slow:\n\n- read requires detecting a very small analog charge delta with a sense amplifier.\n- this analog sensing and restore sequence is slower than SRAM bitcell access.\n\nSRAM comparison:\n\n- SRAM uses roughly 6-transistor bitcells.\n- SRAM is much faster but less dense and more expensive per bit.\n- therefore SRAM is used for caches, DRAM for main memory capacity.\n\nOperator anchor:\n- the cache line on mainstream x86 server CPUs is `64 B`, which is why false sharing, streaming stride, and struct layout bugs often show up on 64-byte boundaries rather than at object boundaries developers expect.\n\nArray structure:\n\n- rows (wordlines)\n- columns (bitlines)\n- grouped into banks and larger bank-group structures.\n\n### 2) DRAM organization: banks, ranks, channels\nBank:\n\n- a 2D DRAM array with one active/open row at a time per bank.\n- switching active row causes precharge/activate overhead.\n\nRank:\n\n- a set of DRAM chips that together provide one data beat width (typically 64-bit data path, plus ECC bits in ECC DIMMs).\n\nChannel:\n\n- an independent bus between CPU memory controller and DIMM set.\n- channels are the primary linear bandwidth scaling dimension.\n\nBandwidth example:\n\n- `8 channels * 4800 MT/s * 8 bytes = 307.2 GB/s` theoretical peak for DDR5-4800.\n- sustained real workloads often see around 70-80% (or sometimes less) due to refresh, protocol overhead, bank conflicts, and access pattern inefficiency.\n\n### 3) DRAM timing parameters\nPrimary timing terms:\n\n- CL (CAS Latency): column command to first data cycles.\n- tRCD: activate-to-read/write delay.\n- tRP: precharge (close row) delay before next activate.\n- tRAS: minimum active-row time before precharge.\n\nLatency translation example:\n\n- DDR5-4800 data rate implies 2400 MHz command clock (`tCK ~= 0.4167 ns`).\n- CL40 CAS component: `40 * 0.4167 ns ~= 16.7 ns`.\n- Full random page-miss path includes additional timing (`tRCD`, potential `tRP`, queueing), giving practical main-memory access often in ~60-100 ns class.\n\nOperational implication:\n\n- lower absolute latency timings matter for latency-sensitive workloads (HFT, control-plane critical paths, real-time inference).\n\n### 4) DDR generations: DDR4 vs DDR5\nDDR4 (server-era range):\n\n- roughly 1600-3200 MT/s transfer rates\n- 64-bit channel data bus\n- commonly described with 4-8 bank-group class organization per device generation/configuration, with lower peak transfer than DDR5 generations\n\nDDR5:\n\n- roughly 4800-6400 MT/s (and beyond in newer bins)\n- DIMM split into two 32-bit sub-channels for improved command/burst efficiency\n- higher peak bandwidth, but absolute access latency behavior depends on timing set and workload locality\n\nECC basics:\n\n- ECC DIMMs include additional check bits (often conceptualized as one extra byte per 8 data bytes).\n- correction is transparent to normal software path.\n\nRDIMM vs LRDIMM:\n\n- RDIMM: registered command/address path, mainstream server choice.\n- LRDIMM: load-reduced buffering for higher capacity/rank support, often with small latency penalty.\n\nPopulation rules:\n\n- populate channels symmetrically by socket.\n- mixed DIMM types/speeds/capacities can down-clock or reduce channel efficiency.\n\n### 5) Memory bandwidth math\nPeak formula:\n\n- `peak_BW = channels * data_rate_MT/s * bus_width_bytes`\n\nExample:\n\n- 8-channel DDR5-4800:\n  - `8 * 4.8e9 transfers/s * 8 bytes = 307.2 GB/s`\n\nEffective bandwidth is lower:\n\n- command overhead\n- refresh cycles\n- bank conflicts/row conflicts\n- controller scheduling and read/write turnarounds\n\nRule-of-thumb efficiency:\n\n- many streaming workloads land around ~70-80% of peak when tuned.\n\nPer-core share example:\n\n- 307 GB/s across 128 cores gives about `~2.4 GB/s/core` theoretical before overhead.\n- effective per-core may be closer to ~1.7-2.0 GB/s/core under real contention.\n\nImplication:\n\n- as core count rises faster than channel count, bandwidth-bound workloads stop scaling.\n\nMeasurement anchors:\n\n- STREAM benchmark\n- `perf mem` and uncore PMU counters\n- vendor telemetry/tooling\n- `perf stat -e LLC-loads,LLC-load-misses,cache-misses <cmd>`\n- `numastat -p <pid>` when you need to separate DRAM pressure from remote-placement mistakes\n\nHeuristic:\n- on cache-sensitive server workloads, LLC miss rates climbing into the low-double-digit percentages are often the point where DRAM latency and bandwidth, not core execution, become the real limiting resource.\n\n### 6) HBM (High Bandwidth Memory)\nHBM architecture:\n\n- stacked DRAM dies connected with TSVs.\n- very wide, short interfaces to compute package.\n\nRepresentative bandwidth/capacity classes:\n\n- HBM2e (A100 class): ~80 GB, around ~2 TB/s aggregate class bandwidth.\n- HBM3 (H100 SXM class): ~80-96 GB, around ~3.35 TB/s class.\n- HBM3e (H200/MI300X class): up to ~141 GB, around ~4.8 TB/s class.\n\nTradeoff:\n\n- much higher bandwidth and often better energy/bit than GDDR/DDR paths.\n- lower total capacity per package than large DDR pools and higher cost/packaging complexity.\n\nWhy this dominates AI economics:\n\n- large-model training/inference is frequently memory-bandwidth limited.\n- HBM bandwidth and capacity per accelerator are often first-order throughput and cost drivers.\n\n### 7) ECC and reliability\nSECDED:\n\n- single-error correct, double-error detect per protected word.\n\nAdvanced schemes:\n\n- Chipkill/advanced ECC spreads protection to survive wider fault patterns (including some full-device failures).\n\nError classes:\n\n- soft errors: transient (radiation/noise).\n- hard errors: persistent cell/device faults.\n\nKernel/error path:\n\n- EDAC subsystem reports correctable and uncorrectable events.\n- uncorrectable memory errors typically raise machine-check exceptions and can trigger panic/offline behavior depending on policy.\n\nMonitoring sources:\n\n- `/sys/devices/system/edac/`\n- `rasdaemon`\n- `mcelog` (legacy on some systems)\n- BMC DIMM health/error counters\n\n### 8) Memory interleaving\nInterleaving spreads adjacent addresses across hardware domains:\n\n- bank interleaving\n- rank interleaving\n- channel interleaving\n\nBenefits:\n\n- increases parallel service capacity\n- reduces hotspot bank conflicts\n\nTradeoff:\n\n- improves throughput but can complicate locality assumptions.\n\nNUMA interleaving:\n\n```bash\nnumactl --interleave=all ./workload\n```\n\nInterleaving policy is typically configured by BIOS/firmware and is largely transparent to the OS, but it strongly affects observed throughput and latency.\n\nUseful when working set exceeds one node and remote access is unavoidable, but harmful for node-local workloads that benefit from strict locality.\n\n### 9) Memory zones and kernel allocation (brief)\nLinux splits physical memory into zones for allocation constraints:\n\n- DMA zone\n- Normal zone\n- HighMem (legacy 32-bit systems)\n\nWhy it exists:\n\n- some DMA-capable devices require low-addressable physical memory ranges.\n- kernel allocator tracks these constraints to satisfy device and subsystem requirements.\n\nFor deeper kernel behavior see [linux/memory-management.md](../linux/memory-management.md).\n\n## Operational Relevance\n- AI/HPC: throughput is often bounded by memory bandwidth per device/socket, not raw core count.\n- Quant/real-time services: latency sensitivity makes DRAM timing, row locality, and NUMA placement first-order design concerns.\n- Fleet operations: DIMM population and BIOS memory settings can change effective bandwidth by double-digit percentages.\n- Reliability engineering: ECC trends and EDAC telemetry are early-warning signals for host instability.\n\n## Debugging / Failure Scenarios\n### 1) Training job stalls at ~60% of expected memory throughput\n1. Verify theoretical peak from channel count and configured MT/s.\n2. Run STREAM-like microbenchmark to validate node baseline.\n3. Inspect NUMA placement and interleave policy.\n4. Check for mixed DIMM population/downclocking.\n5. Compare achieved read/write mix and bank-conflict behavior via PMU tools.\n\n### 2) Latency regression after memory upgrade\n1. Confirm new CL/tRCD/tRP profile and BIOS training outcome.\n2. Validate memory frequency and gear mode after boot.\n3. Check row-locality and page-hit behavior in workload profile.\n4. Re-test with fixed CPU governor and identical thread affinity.\n\n### 3) Repeated corrected ECC spikes on one node\n1. Inspect EDAC counters per memory controller/channel.\n2. Cross-check BMC DIMM telemetry and slot mapping.\n3. Track error slope over time; replace DIMM proactively on persistent growth.\n4. Escalate immediately on uncorrectable errors or MCE events.\n\n### 4) Bandwidth collapse after adding sockets/cores\n1. Compute per-core bandwidth before/after scale.\n2. Confirm workload still has sufficient arithmetic intensity.\n3. Evaluate whether added cores only increase contention on fixed channel bandwidth.\n\n### 5) Unexpected cross-node jitter in distributed jobs\n1. Verify interleave and NUMA policy consistency across fleet.\n2. Ensure channel symmetry and firmware memory settings match baseline.\n3. Correlate jitter windows with refresh-heavy or thermal-throttle periods.\n\n## Observability\nHigh-signal memory architecture checks:\n\n```bash\nlscpu\nnumactl --hardware\ndmidecode -t memory\ncat /proc/meminfo\ncat /proc/zoneinfo | rg -n 'Node|zone|managed|present'\ncat /sys/devices/system/edac/mc/mc*/ce_count 2>/dev/null\ncat /sys/devices/system/edac/mc/mc*/ue_count 2>/dev/null\nperf mem record -a -- sleep 10\n```\n\nBandwidth and reliability tooling:\n\n1. STREAM for sustained bandwidth baseline.\n2. PMU/perf for cache/TLB/page-walk context around memory stalls.\n3. `rasdaemon`/EDAC/BMC for ECC and DIMM fault trends.\n4. Vendor memory-controller telemetry for channel utilization and throttling behavior.\n\n## References\n- JEDEC DDR5 SDRAM specification: JESD79-5B (JEDEC standards portal: https://www.jedec.org/standards-documents)\n- JEDEC DDR4 SDRAM specification: JESD79-4C (JEDEC standards portal: https://www.jedec.org/standards-documents)\n- JEDEC HBM3 specification: JESD238A (JEDEC standards portal: https://www.jedec.org/standards-documents)\n- DRAM organization and memory-system lectures: Onur Mutlu publications/teaching index: https://people.inf.ethz.ch/omutlu/\n- CMU 18-447 (Intro to Computer Architecture) historical course material references (memory-system modules)\n- STREAM benchmark documentation: https://www.cs.virginia.edu/stream/\n- Linux EDAC documentation: https://docs.kernel.org/driver-api/edac.html\n- Micron DRAM products and technical resources: https://www.micron.com/products/dram and https://www.micron.com/products/dram/ddr5-sdram\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Memory Architecture on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Memory Architecture is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Memory Architecture is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-dram-fundamentals",
+      "title": "1) DRAM fundamentals",
+      "level": 3
+    },
+    {
+      "id": "2-dram-organization-banks-ranks-channels",
+      "title": "2) DRAM organization: banks, ranks, channels",
+      "level": 3
+    },
+    {
+      "id": "3-dram-timing-parameters",
+      "title": "3) DRAM timing parameters",
+      "level": 3
+    },
+    {
+      "id": "4-ddr-generations-ddr4-vs-ddr5",
+      "title": "4) DDR generations: DDR4 vs DDR5",
+      "level": 3
+    },
+    {
+      "id": "5-memory-bandwidth-math",
+      "title": "5) Memory bandwidth math",
+      "level": 3
+    },
+    {
+      "id": "6-hbm-high-bandwidth-memory",
+      "title": "6) HBM (High Bandwidth Memory)",
+      "level": 3
+    },
+    {
+      "id": "7-ecc-and-reliability",
+      "title": "7) ECC and reliability",
+      "level": 3
+    },
+    {
+      "id": "8-memory-interleaving",
+      "title": "8) Memory interleaving",
+      "level": 3
+    },
+    {
+      "id": "9-memory-zones-and-kernel-allocation-brief",
+      "title": "9) Memory zones and kernel allocation (brief)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-training-job-stalls-at-60-of-expected-memory-throughput",
+      "title": "1) Training job stalls at ~60% of expected memory throughput",
+      "level": 3
+    },
+    {
+      "id": "2-latency-regression-after-memory-upgrade",
+      "title": "2) Latency regression after memory upgrade",
+      "level": 3
+    },
+    {
+      "id": "3-repeated-corrected-ecc-spikes-on-one-node",
+      "title": "3) Repeated corrected ECC spikes on one node",
+      "level": 3
+    },
+    {
+      "id": "4-bandwidth-collapse-after-adding-socketscores",
+      "title": "4) Bandwidth collapse after adding sockets/cores",
+      "level": 3
+    },
+    {
+      "id": "5-unexpected-cross-node-jitter-in-distributed-jobs",
+      "title": "5) Unexpected cross-node jitter in distributed jobs",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

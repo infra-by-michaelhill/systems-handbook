@@ -1,0 +1,26 @@
+{
+  "id": "linux-io-subsystem",
+  "topic": "linux",
+  "pageId": "linux/io-subsystem",
+  "pagePath": "linux/io-subsystem.md",
+  "title": "Io Subsystem",
+  "estimatedDuration": "7m",
+  "script": "The Linux I O subsystem is the path between application requests and block or character devices. It includes page cache behavior, writeback, block-layer queueing, and the scheduling policies that decide how requests reach the hardware.\n\nThe useful distinction is between buffered and direct paths, synchronous and asynchronous durability, and queueing at multiple layers. A write that looks cheap to the application may only have become page-cache dirtiness that will be paid for later. A read path that looks like disk latency may really be waiting behind queue depth or filesystem work above the block layer.\n\nModern Linux has simplified some parts of the block layer, but the operational truth remains: there are multiple queues and multiple places where latency can accumulate. That is why `iowait` is a weak first signal on its own.\n\nTreat the I O subsystem as a chain of waiting rooms. If you know which queue is growing and which layer is flushing, the incident becomes much easier to classify.",
+  "sections": [
+    {
+      "title": "I O Is A Multi Layer Path",
+      "text": "Application writes and reads pass through caches, queues, block-layer structures, and device firmware before the hardware finishes real work.",
+      "startPercent": 0
+    },
+    {
+      "title": "Cheap Now Often Means Expensive Later",
+      "text": "Buffered I O and delayed writeback can make applications appear fast until persistence or queueing cost surfaces later.",
+      "startPercent": 36
+    },
+    {
+      "title": "Find The Queue That Is Growing",
+      "text": "Operational debugging gets easier when you identify which layer is actually holding requests rather than treating all storage latency as one number.",
+      "startPercent": 72
+    }
+  ]
+}

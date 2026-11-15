@@ -1,0 +1,122 @@
+{
+  "id": "release-engineering/gitops",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/gitops",
+  "pagePath": "release-engineering/gitops.md",
+  "title": "GitOps",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "release-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "An engineer runs `kubectl apply -f` directly on a production cluster. Argo CD is running. What happens next? How does Argo CD detect and respond to drift?",
+    "You need to deploy to 20 clusters from one Git repository. What is the Argo CD pattern for this and what are the failure modes when one cluster goes unreachable?",
+    "A Flux controller is stuck in a `NotReady` state. Walk through the diagnosis sequence from `flux get all` to identifying the root cause.",
+    "A sync wave is designed so that a database migration Job runs before the application Deployment. The migration Job fails. What happens to the application Deployment and how do you recover?"
+  ],
+  "rawMarkdown": "# GitOps\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An engineer runs `kubectl apply -f` directly on a production cluster. Argo CD is running. What happens next? How does Argo CD detect and respond to drift?\n2. You need to deploy to 20 clusters from one Git repository. What is the Argo CD pattern for this and what are the failure modes when one cluster goes unreachable?\n3. A Flux controller is stuck in a `NotReady` state. Walk through the diagnosis sequence from `flux get all` to identifying the root cause.\n4. A sync wave is designed so that a database migration Job runs before the application Deployment. The migration Job fails. What happens to the application Deployment and how do you recover?\n\n## Mental Model\n\nGitOps makes Git the single source of truth for cluster state. A controller continuously reconciles what is in Git against what is running in the cluster, and corrects any divergence. The result is that the only valid way to change cluster state is through Git — which means every change is reviewed, auditable, and revertable.\n\nThe operational shift: instead of asking \"what commands were run to create this state?\", you ask \"what is in Git?\". If Git and the cluster disagree, the cluster is wrong. This model dramatically simplifies incident recovery — restoring from Git is a `git push`, not a reconstruction exercise.\n\nThe failure mode: GitOps does not eliminate bugs; it eliminates untracked manual changes. A bad commit in Git will be faithfully deployed to the cluster. The safety mechanism is code review and pre-production promotion gates, not GitOps itself.\n\n## Control Flow / Architecture\n\n### Argo CD architecture\n\n```\nGit repository\n     │\n     │  (poll or webhook)\n     ▼\nRepo Server          ← renders manifests (Helm, Kustomize, plain YAML)\n     │\n     ▼\nApplication Controller  ← compares desired state (Git) vs actual state (cluster API)\n     │                     detects OutOfSync; triggers sync\n     ▼\nKubernetes API Server\n     │\n     ▼\nRunning cluster state\n```\n\n**Core objects**:\n- `Application` CRD: defines source (Git repo + path + revision) and destination (cluster + namespace). One Application per deployed component per environment.\n- `AppProject` CRD: defines allowed sources, destinations, and resource types for a set of Applications. The security boundary.\n- `ApplicationSet` CRD: generates multiple Applications from a template (e.g., one per cluster, one per environment, one per team directory).\n\n### Flux architecture\n\n```\nSource Controller      ← watches GitRepository, HelmRepository, OCIRepository\nKustomize Controller   ← applies Kustomization objects (subset of GitOps pipeline)\nHelm Controller        ← applies HelmRelease objects\nNotification Controller ← sends alerts to Slack/PagerDuty on sync events\nImage Automation       ← optional: updates Git when a new image tag is pushed\n```\n\nFlux controllers are composable pipelines; each controller has a single responsibility. Argo CD is a more integrated operator with a UI; Flux is more composable but CLI-first.\n\n## Internal Mechanics\n\n### 1. Drift detection and auto-remediation\n\n**How Argo CD detects drift**: every N seconds (default: 3 minutes), the Application Controller performs a three-way diff:\n1. Desired state: Git manifest (rendered through Helm/Kustomize)\n2. Live state: current Kubernetes object from the API server\n3. Last applied state: `kubectl.kubernetes.io/last-applied-configuration` annotation\n\nIf live state ≠ desired state → `OutOfSync`. The diff is shown in the Argo CD UI.\n\n**Manual `kubectl apply` scenario**: engineer applies a changed ConfigMap directly. Within the next reconciliation cycle (≤ 3 minutes), Argo CD detects `OutOfSync`. If `syncPolicy.automated.selfHeal: true`, Argo CD reverts the ConfigMap to the Git version automatically. If `selfHeal` is false, Argo CD reports `OutOfSync` and requires a manual sync.\n\n```yaml\nspec:\n  syncPolicy:\n    automated:\n      prune: true      # delete resources removed from Git\n      selfHeal: true   # revert manual changes to cluster\n```\n\n**What drift detection does NOT catch**:\n- Resources not managed by Argo CD (no `Application` owns them). Argo CD only reconciles what it knows about.\n- Admission webhook mutations: if a webhook modifies a pod spec at admission time, the live state will always differ from Git. Argo CD's `ignoreDifferences` field handles this:\n```yaml\nspec:\n  ignoreDifferences:\n    - group: apps\n      kind: Deployment\n      jsonPointers:\n        - /spec/template/metadata/annotations/sidecar.istio.io~1status\n```\n\n### 2. Sync waves and hooks\n\nSync waves control ordering within a single sync operation. Lower wave numbers apply first; Argo CD waits for all resources in wave N to become healthy before starting wave N+1.\n\n```yaml\nmetadata:\n  annotations:\n    argocd.argoproj.io/sync-wave: \"0\"   # runs first\n```\n\n```yaml\nmetadata:\n  annotations:\n    argocd.argoproj.io/sync-wave: \"1\"   # runs after wave 0 is healthy\n```\n\n**Database migration Job before application Deployment**:\n```yaml\n# migration-job.yaml\nmetadata:\n  annotations:\n    argocd.argoproj.io/sync-wave: \"0\"\n    argocd.argoproj.io/hook: Sync\n    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation\n\n# deployment.yaml\nmetadata:\n  annotations:\n    argocd.argoproj.io/sync-wave: \"1\"\n```\n\n**Failure scenario**: migration Job fails (non-zero exit code). Argo CD marks the sync as `Failed`. Wave 1 (the Deployment) does not start — the application is not updated. The cluster continues running the previous Deployment version. Recovery: fix the migration, push to Git, trigger a new sync.\n\n**Hook types**:\n- `PreSync`: runs before any resources are applied\n- `Sync`: runs during the sync, wave-ordered\n- `PostSync`: runs after all resources are healthy\n- `SyncFail`: runs only if the sync fails (for cleanup or alerting)\n\n### 3. ApplicationSet for multi-cluster deployments\n\nApplicationSet generates one Application per entry in a generator. The cluster generator creates one Application per registered cluster:\n\n```yaml\napiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nspec:\n  generators:\n    - clusters:\n        selector:\n          matchLabels:\n            env: production\n  template:\n    spec:\n      project: production\n      source:\n        repoURL: https://github.com/myorg/gitops\n        targetRevision: main\n        path: apps/my-service/{{name}}\n      destination:\n        server: \"{{server}}\"\n        namespace: my-service\n      syncPolicy:\n        automated:\n          prune: true\n          selfHeal: true\n```\n\nEach cluster has a directory in the Git repo; the `{{name}}` variable is the cluster name from the Argo CD cluster registration.\n\n**Failure when one cluster is unreachable**: Argo CD marks that Application as `Unknown` (cannot connect to the API server). The ApplicationSet continues generating and syncing Applications for all other clusters. The unreachable cluster's Application will stay `Unknown` until connectivity is restored, at which point Argo CD resumes reconciliation. It does not block other clusters.\n\n**20-cluster scale concerns**:\n- Repo Server load: 20 clusters polling the same Git repo. Mitigate with webhook-driven sync (GitHub webhook → Argo CD `/api/webhook`) instead of polling.\n- Application Controller memory: each Application requires watching all managed resources. At scale, shard the Application Controller by cluster: `argocd-application-controller` with `--shard` flag.\n- Git repo structure: use an App-of-Apps pattern or ApplicationSet with a directory generator to avoid manually managing 20 × N Applications.\n\n### 4. App-of-Apps pattern\n\nAn \"app of apps\" is an Argo CD Application that manages other Applications. The root Application syncs a directory of Application manifests, which in turn sync actual workloads.\n\n```\nroot-app (Application)\n  └── syncs: gitops/apps/\n        ├── frontend-app.yaml  (Application for frontend)\n        ├── backend-app.yaml   (Application for backend)\n        └── infra-app.yaml     (Application for infrastructure)\n```\n\n**Bootstrap sequence** (which requires one imperative step):\n```bash\n# Install Argo CD (one-time)\nkubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml\n\n# Apply the root app (one-time)\nkubectl apply -f root-app.yaml\n\n# From here, all changes go through Git\n```\n\nAfter bootstrap, Argo CD manages itself and all applications declaratively.\n\n### 5. Flux controller diagnosis\n\n```bash\n# Overview: all Flux objects and their status\nflux get all -A\n\n# Example: Kustomization stuck\nflux get kustomization my-app -n flux-system\n# NAME      READY   MESSAGE\n# my-app    False   apply failed: failed to create resource: ...\n\n# Detailed events for a specific object\nkubectl describe kustomization my-app -n flux-system\n# Look for: Events section showing reconciliation errors\n\n# Source status (is the Git repo reachable?)\nflux get source git flux-system -n flux-system\n# If NotReady: SSH key auth failure, network policy blocking source controller → GitHub, wrong branch\n\n# Force a reconciliation\nflux reconcile kustomization my-app -n flux-system\n\n# Suspend and resume (useful for debugging without disabling permanently)\nflux suspend kustomization my-app\n# ... manual investigation ...\nflux resume kustomization my-app\n```\n\n**Common Flux `NotReady` causes**:\n| Symptom | Likely cause | Fix |\n|---|---|---|\n| `unable to clone` | SSH key not in repo deploy keys | Add `flux-system` public key to GitHub repo |\n| `context deadline exceeded` | Network policy blocking egress to GitHub | Add egress policy for source-controller |\n| `validation failed` | Schema error in YAML | Fix the manifest; `flux diff kustomization` to preview |\n| `health check failed` | A deployed resource is not healthy | Check the failing resource directly with `kubectl describe` |\n| `reconciliation in progress` | Stuck reconciliation | `flux suspend` + `flux resume` to break the loop |\n\n### 6. Secrets in GitOps\n\nSecrets cannot be committed to Git in plaintext. Three patterns:\n\n**External Secrets Operator** (preferred): secrets live in AWS Secrets Manager / Vault / GCP Secret Manager. ESO creates Kubernetes Secrets by pulling from the external store.\n```yaml\napiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nspec:\n  refreshInterval: 1h\n  secretStoreRef:\n    name: aws-secretsmanager\n    kind: ClusterSecretStore\n  target:\n    name: my-app-secret\n  data:\n    - secretKey: DATABASE_URL\n      remoteRef:\n        key: prod/my-app/database-url\n```\n\n**Sealed Secrets**: a controller holds a cluster-specific key. Secrets are encrypted with the public key and committed to Git as `SealedSecret` objects. The controller decrypts them at apply time. Risk: if the cluster key is lost, the secrets must be re-sealed.\n\n**SOPS with age or KMS**: Git-committed YAML files are encrypted with SOPS. Flux has native SOPS decryption support. The decryption key is stored in a Kubernetes Secret (bootstrapped imperatively once).\n\n## Operational Relevance\n\n- **selfHeal: true means manual changes are reverted**. Ensure all engineers know this. A hotfix that bypasses Git will be undone within 3 minutes. For genuine hotfixes under incident conditions, the correct path is an emergency commit to Git, not a direct `kubectl apply`.\n- **Pruning deletes resources removed from Git**. `prune: true` is convenient but dangerous for resources that should persist (PersistentVolumeClaims, CRDs). Use `argocd.argoproj.io/sync-options: Prune=false` on resources that should never be pruned.\n- **Argo CD does not manage cluster bootstrap**. The Argo CD installation itself, cluster registration, and the root Application require an initial imperative step. Document and automate this bootstrap procedure; it's needed for disaster recovery.\n- **Git history is the deployment audit log**. The commit that triggered a deployment, the reviewer who approved it, and the time it happened are all in `git log`. For compliance requirements, this is often superior to kubectl audit logs.\n\n## Debugging / Failure Scenarios\n\n### Scenario: Application is OutOfSync but sync keeps failing\n\n1. `argocd app get my-app` — check the sync status and last sync message.\n2. `argocd app diff my-app` — see exactly what differs between Git and the cluster.\n3. Common causes: resource validation webhook rejecting the sync, RBAC insufficient for the Application Controller service account, resource already owned by another Application.\n4. Check Application Controller logs: `kubectl logs -n argocd deployment/argocd-application-controller`.\n5. If a webhook is rejecting: `kubectl describe validatingwebhookconfigurations` and check if the webhook is blocking the specific resource kind.\n\n### Scenario: Flux Kustomization applies successfully but pods crash\n\nGitOps applied the manifests without error, but the pods are in `CrashLoopBackOff`. This is expected behavior — GitOps guarantees that manifests are applied; it does not guarantee that the resulting pods are healthy (unless you have health checks configured).\n\n1. Check health assessment: `flux get kustomization my-app` — Flux marks kustomizations Healthy only after all managed resources pass their health checks.\n2. `kubectl describe pod <crashing-pod>` for the actual error.\n3. Flux will continuously retry health checks; the kustomization will eventually mark as `Failed` if pods don't become healthy within `spec.timeout`.\n4. Fix: push a corrected manifest to Git; Flux will apply it on the next reconciliation.\n\n## Observability\n\n- **Sync success rate per Application**: track `argocd_app_sync_total{phase=\"Succeeded\"}` vs `{phase=\"Failed\"}`. Alert on failure rate > 5%.\n- **OutOfSync Application count**: `argocd_app_info{sync_status=\"OutOfSync\"}` — any nonzero value is worth alerting on if `selfHeal` is enabled (should auto-resolve).\n- **Reconciliation lag**: time between Git commit and cluster apply. Alert if > 5 minutes (indicates webhook failure or polling delay).\n- **Flux controller readiness**: `gotk_reconcile_condition{type=\"Ready\",status=\"False\"}` — alert on any controller NotReady.\n- **Secret rotation lag**: if using External Secrets Operator, track `externalsecret_sync_calls_total{status=\"error\"}` to detect failed secret rotations.\n\n## References\n- Argo CD documentation (argo-cd.readthedocs.io).\n- Flux documentation (fluxcd.io/docs).\n- Weaveworks \"GitOps: What You Need to Know\" (gitops.tech).\n- Codefresh \"Argo CD vs Flux\" comparison (codefresh.io/blog).\n- External Secrets Operator documentation (external-secrets.io).\n\n## Labs\n- [argo-canary-lab.md](labs/argo-canary-lab.md)\n- [rollback-recommendation-memo-lab.md](labs/rollback-recommendation-memo-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "argo-cd-architecture",
+      "title": "Argo CD architecture",
+      "level": 3
+    },
+    {
+      "id": "flux-architecture",
+      "title": "Flux architecture",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-drift-detection-and-auto-remediation",
+      "title": "1. Drift detection and auto-remediation",
+      "level": 3
+    },
+    {
+      "id": "2-sync-waves-and-hooks",
+      "title": "2. Sync waves and hooks",
+      "level": 3
+    },
+    {
+      "id": "3-applicationset-for-multi-cluster-deployments",
+      "title": "3. ApplicationSet for multi-cluster deployments",
+      "level": 3
+    },
+    {
+      "id": "4-app-of-apps-pattern",
+      "title": "4. App-of-Apps pattern",
+      "level": 3
+    },
+    {
+      "id": "5-flux-controller-diagnosis",
+      "title": "5. Flux controller diagnosis",
+      "level": 3
+    },
+    {
+      "id": "6-secrets-in-gitops",
+      "title": "6. Secrets in GitOps",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-application-is-outofsync-but-sync-keeps-failing",
+      "title": "Scenario: Application is OutOfSync but sync keeps failing",
+      "level": 3
+    },
+    {
+      "id": "scenario-flux-kustomization-applies-successfully-but-pods-crash",
+      "title": "Scenario: Flux Kustomization applies successfully but pods crash",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

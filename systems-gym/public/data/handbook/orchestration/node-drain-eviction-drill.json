@@ -1,0 +1,57 @@
+{
+  "id": "orchestration/labs/node-drain-eviction-drill",
+  "topic": "orchestration",
+  "pageId": "orchestration/labs/node-drain-eviction-drill",
+  "pagePath": "orchestration/labs/node-drain-eviction-drill.md",
+  "title": "Incident Drill: Node Drain and Eviction",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "orchestration/kubernetes-reliability.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Node Drain and Eviction\n\n**Type**: Incident Drill\n**Section**: orchestration/kubernetes-reliability.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAn operator starts draining a node pool before a maintenance window. The rollout stalls, PDB violations appear, and one GPU workload is terminated without checkpointing. You need to identify what was missing in the workload and platform policy.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/orchestration/node-drain\ncd ~/labs/orchestration/node-drain\ncat > evidence.txt <<'EOF'\nkubectl drain node-a blocked on pdb/api\ndeployment api replicas=2, pdb minAvailable=2\ngpu-trainer pod has no preStop hook and no checkpoint sidecar\nmaintenance window spare capacity minimal\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Separate the two failure modes\nExplain the difference between:\n- drain blocked by PDB\n- drain causing wasted GPU work\n\n### Exercise 2: Pick the first platform correction\nChoose one:\n- force drain immediately everywhere\n- remove all PDBs\n- stage spare capacity and fix workload eviction semantics before repeating\n- only increase node count permanently\n\n## Validation\nYou should conclude the platform lacked both disruption-safe service budgets and workload-specific drain behavior for expensive GPU jobs.\n\n## Discussion\nThis is the operational core of node lifecycle work: a drain is a workload contract test, not just a cluster command.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-separate-the-two-failure-modes",
+      "title": "Exercise 1: Separate the two failure modes",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-pick-the-first-platform-correction",
+      "title": "Exercise 2: Pick the first platform correction",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

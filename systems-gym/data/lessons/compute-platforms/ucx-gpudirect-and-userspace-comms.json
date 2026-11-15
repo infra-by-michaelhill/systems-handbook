@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-ucx-gpudirect-and-userspace-comms",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+  "pagePath": "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+  "title": "UCX, GPUDirect, and Userspace Communications",
+  "estimatedDuration": "12m",
+  "script": "After a driver update, every distributed training job on the cluster slows down by 35 percent. The GPUs are fine. The InfiniBand links are up. nvidia-smi looks normal. ibstat shows active ports. The problem is invisible to every standard health check, and it takes two days to find: the updated container image no longer loads nvidia_peermem, so GPUDirect RDMA silently fell back to staging all GPU-to-GPU communication through host memory. Nobody got an error. Nobody got a warning. The system just chose a slower path and kept going.\n\nThat scenario captures exactly why UCX matters. UCX is not a library you configure once and forget. It is a path selector — it decides how messages actually move across host memory, GPU memory, shared memory, and RDMA-capable networks. Problems at this layer confuse teams because the application still runs, the links look healthy, and yet performance collapses because the chosen path is no longer the one the design assumed.\n\nThe numbers make the difference tangible. A healthy GPUDirect RDMA path for small transfers often lives around 2 to 5 microseconds on modern fabrics. A staged path that bounces through host memory is commonly several times slower — closer to 10 to 15 microseconds once extra copies and setup are included. For large transfers, the bandwidth gap widens further. If UCX falls back to TCP on nodes that previously used RDMA, cluster-wide slowdowns in the 30 to 50 percent range are normal before you see any application-level error message. GPUDirect is not a binary checkbox. It is a conditional fast path that only exists when GPU, NIC, topology, driver stack, and policy all line up simultaneously.\n\nThe reasons GPUDirect does not materialize in production are predictable and worth memorizing. GPU and NIC are on poor PCIe root complexes — the direct peer path does not exist or is inefficient. IOMMU or ACS settings block the peer path. A driver or container image update removed capability. UCX policy forced a fallback transport. Or the nvidia_peermem kernel module is absent, so RDMA capability exists in theory but not in the running stack. Each of these looks different from the application's perspective — some cause a slight slowdown, some a dramatic one — but they all have the same root cause: the fast path was assumed but never verified.\n\nThe first diagnostic move is to compare what UCX could use with what it actually chose. Run ucx_info -d to see available transports and devices. Run ucx_perftest against a peer to measure actual bandwidth. Check lsmod | grep nvidia_peermem to confirm the peer-memory path exists. Those three checks tell you which transports were eligible, whether the GPU-to-NIC path is real, and whether measured performance matches the intended transport. If a workload regresses only after a message-size or batch-size change, suspect the eager versus rendezvous threshold, because UCX can move the same application onto a different protocol path without any hardware change at all.\n\nEager versus rendezvous behavior is the subtler dimension that catches teams off guard. UCX uses eager protocols for small messages — optimize latency by sending immediately. For larger transfers, it switches to rendezvous protocols that negotiate the data path first. That threshold is configurable through UCX_RNDV_THRESH. Operationally, a batch-size change can shift the dominant message size across this threshold, moving the workload from low-latency small-message behavior to a path dominated by registration, pinning, and data-movement setup. The hardware did not change. The protocol did.\n\nMemory registration and buffer management create another class of performance problems that do not look like network issues. Userspace communication stacks pay real setup costs for pinning and registering memory with the NIC. Symptoms include throughput cliffs on first use, uneven latency after allocator churn, and pathological behavior when buffers are constantly recreated instead of reused. These failures live in the communication substrate but present as application jitter.\n\nMulti-rail — splitting large transfers across multiple NICs — sounds like a universal win, but it is actually a topology decision. Multi-rail helps only when the devices are good candidates, locality is acceptable, and the application pattern benefits from striping. Two mediocre rails on bad NUMA placement can lose to one well-placed rail. Blind multi-rail increases complexity without benefit on poorly placed devices.\n\nThe staff-level lesson is to treat the communication substrate as a verified capability, not an assumption. When many distributed jobs regress together after an image, driver, or topology change, suspect the shared communication layer before tuning the framework. Prove the chosen transport with ucx_info and ucx_perftest. Prove locality with nvidia-smi topo. Then decide whether you need policy changes, topology fixes, or a different runtime setting. UCX is often the glue layer that explains why MPI, NCCL, and distributed frameworks all regress together after the same platform change — because they all share the same path selector underneath.",
+  "sections": [
+    {
+      "title": "UCX Is A Path Selector",
+      "text": "UCX decides how communication actually moves. Performance collapses when the chosen path silently falls back to a slower transport without any error message.",
+      "startPercent": 0
+    },
+    {
+      "title": "GPUDirect RDMA Is A Conditional Fast Path",
+      "text": "2-5 microseconds direct versus 10-15 microseconds staged. GPU, NIC, topology, driver, and nvidia_peermem must all line up. If any is missing, the fallback is silent.",
+      "startPercent": 14
+    },
+    {
+      "title": "Why The Fast Path Disappears",
+      "text": "Poor PCIe roots, IOMMU settings, container image drift, UCX policy, and missing nvidia_peermem are the predictable reasons GPUDirect does not materialize in production.",
+      "startPercent": 28
+    },
+    {
+      "title": "Verify What UCX Actually Chose",
+      "text": "ucx_info -d, ucx_perftest, and lsmod | grep nvidia_peermem are the three checks that reveal eligible transports, actual bandwidth, and peer-memory status.",
+      "startPercent": 44
+    },
+    {
+      "title": "Eager Versus Rendezvous Changes The Protocol",
+      "text": "A batch-size change can shift the dominant message size across the rendezvous threshold, moving the workload onto a different protocol path without any hardware change.",
+      "startPercent": 60
+    },
+    {
+      "title": "Treat The Substrate As Verified, Not Assumed",
+      "text": "When multiple frameworks regress together after the same platform change, the shared communication layer is the most likely cause. Prove the path before tuning the framework.",
+      "startPercent": 80
+    }
+  ]
+}

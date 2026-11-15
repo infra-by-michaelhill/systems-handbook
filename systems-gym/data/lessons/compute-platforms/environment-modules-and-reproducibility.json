@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-environment-modules-and-reproducibility",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/environment-modules-and-reproducibility",
+  "pagePath": "compute-platforms/environment-modules-and-reproducibility.md",
+  "title": "Environment Modules and Reproducibility",
+  "estimatedDuration": "10m",
+  "script": "A training job ran perfectly last Thursday. Same script, same data, same cluster. Today it is 20 percent slower and nobody changed the code. That is not a mystery. It is a reproducibility failure, and understanding why it happens — and why it shows up as a performance regression instead of a crash — is the point of this lesson.\n\nReproducibility in cluster environments is mostly dependency control, not only source control. A job's behavior depends on compilers, runtime libraries, the MPI stack, the CUDA or ROCm stack, GPU drivers, environment variables, mount layout, and scheduler-provided metadata. Source code is one input. The runtime environment is dozens of inputs, and any one of them can change the outcome. Module systems exist because shared clusters need a structured way to expose and switch those dependencies without rebuilding the whole system per workload.\n\nThe module systems you will encounter — Tcl Environment Modules and Lmod — work by modifying PATH, LD_LIBRARY_PATH, compiler and MPI wrappers, include and library paths, and helper environment variables for CUDA, UCX, NCCL, and MPI. Loading a module is not installing software. It is rerouting your shell's dependency resolution to a specific version of a specific stack. That distinction matters because it means the same binary can behave differently depending on which modules are loaded, which order they were loaded in, and what the shell already had in its environment before modules were applied.\n\nHere is the common misconception: containers solve reproducibility, so modules are obsolete. Containers help package userland, but clusters still have host-coupled components that containers cannot fully encapsulate. The GPU driver is on the host. Kernel and cgroups behavior is on the host. Fabric libraries and device plugins are host-dependent. Site-local launch wrappers are cluster-specific. A containerized job that works on cluster A and fails on cluster B is usually failing at one of those host boundaries, not inside the container. Modules remain useful for selecting the site-approved MPI or CUDA ABI boundary, exposing host-level performance libraries, and keeping login and batch tools aligned. The operationally mature approach is often modules defining the supported cluster interface while containers define the application stack.\n\nReproducibility failures have a specific signature that helps you recognize them. They almost always appear first as performance regressions rather than clean crashes. Why? Because most dependency changes do not break the API contract. They change which code path executes at runtime. A CUDA version change might select a different kernel implementation. A fabric library update might route traffic through a different transport. An MPI rebuild might change the eager-to-rendezvous threshold. The job still runs. The outputs might even be correct. But performance shifts because the runtime took a different path through the same logical operation.\n\nThe common drift sources are predictable. A user's shell startup file exports unexpected variables that override module settings. The default module collection changed cluster-wide after a maintenance window. Library path order changed after patching, causing a different version of a shared library to be resolved first. Or the job ran on a different CPU, GPU, or fabric generation than before — same partition name, different hardware class underneath.\n\nThe practical defense is explicit environment capture. The minimum useful manifest for every production batch or training run includes the git revision or release artifact, the module list or container image digest, the job script and launch command, the environment diff from a known clean baseline, the scheduler allocation details, and the node type and accelerator type. Without that metadata, rerunning a job days later becomes guesswork. With it, you can diff the two runs and find the one variable that changed.\n\nThe Thursday mystery from the opening is now diagnosable. Compare the default module set before and after the maintenance window. Check driver and runtime versions on the nodes that were actually used. Inspect the scheduler environment policy — did the batch shell inherit different state? Identify whether the job landed on a different node class. One of those will be different, and that difference explains the 20 percent regression without anyone having changed the code.",
+  "sections": [
+    {
+      "title": "Reproducibility Is Dependency Control",
+      "text": "A job depends on compilers, runtimes, drivers, fabric libraries, and environment variables — source code is one input among dozens.",
+      "startPercent": 0
+    },
+    {
+      "title": "Modules Reroute Resolution, Not Install Software",
+      "text": "Loading a module changes which version of which stack your shell resolves. The same binary can behave differently depending on module order and pre-existing environment.",
+      "startPercent": 14
+    },
+    {
+      "title": "Containers Do Not Remove Host Dependencies",
+      "text": "GPU drivers, kernel behavior, fabric libraries, and site-local wrappers remain host-coupled. The mature approach is modules for the cluster interface, containers for the application stack.",
+      "startPercent": 28
+    },
+    {
+      "title": "Regressions Before Crashes",
+      "text": "Most dependency changes do not break APIs — they change which code path executes at runtime. That is why reproducibility failures show up as performance shifts, not errors.",
+      "startPercent": 46
+    },
+    {
+      "title": "Predictable Drift Sources",
+      "text": "Shell startup exports, default module changes, library path reordering, and silent hardware class changes are the usual suspects when a job regresses without code changes.",
+      "startPercent": 64
+    },
+    {
+      "title": "Capture The Environment Manifest",
+      "text": "Git revision, module list, image digest, environment diff, allocation details, and node type are the minimum metadata that turn reruns from guesswork into engineering.",
+      "startPercent": 82
+    }
+  ]
+}

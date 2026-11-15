@@ -1,0 +1,153 @@
+{
+  "id": "linux/syscalls",
+  "topic": "linux",
+  "pageId": "linux/syscalls",
+  "pagePath": "linux/syscalls.md",
+  "title": "Syscalls",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What exactly happens between `write()` in userspace and execution of kernel code on x86-64?",
+    "Why is `clock_gettime()` often much faster than a normal syscall path?",
+    "How do Spectre/Meltdown mitigations change syscall cost profiles on real fleets?",
+    "When does syscall overhead matter enough to justify batching (`io_uring`) or API redesign?",
+    "How do `SA_RESTART` and restartable syscalls change error handling behavior under signals?",
+    "What is the practical difference between `fork`, `clone`, and `execve` in modern containerized systems?",
+    "How can you trace a production process's syscall behavior without causing unacceptable overhead?",
+    "How do seccomp filters interact with performance and compatibility for container workloads?",
+    "Why do some \"permission denied\" incidents come from capabilities/seccomp rather than filesystem ACLs?",
+    "Which syscall semantics are most commonly misunderstood in distributed systems and low-latency services?"
+  ],
+  "rawMarkdown": "# Syscalls\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. What exactly happens between `write()` in userspace and execution of kernel code on x86-64?\n2. Why is `clock_gettime()` often much faster than a normal syscall path?\n3. How do Spectre/Meltdown mitigations change syscall cost profiles on real fleets?\n4. When does syscall overhead matter enough to justify batching (`io_uring`) or API redesign?\n5. How do `SA_RESTART` and restartable syscalls change error handling behavior under signals?\n6. What is the practical difference between `fork`, `clone`, and `execve` in modern containerized systems?\n7. How can you trace a production process's syscall behavior without causing unacceptable overhead?\n8. How do seccomp filters interact with performance and compatibility for container workloads?\n9. Why do some \"permission denied\" incidents come from capabilities/seccomp rather than filesystem ACLs?\n10. Which syscall semantics are most commonly misunderstood in distributed systems and low-latency services?\n\n## Mental Model\nA syscall is the controlled interface between unprivileged process code and privileged kernel services.\n\n- User code runs in ring 3 and cannot execute privileged instructions or directly drive hardware.\n- Kernel code runs in ring 0 and owns device access, memory management, scheduler, and security enforcement.\n- Syscalls are the normal kernel entry path for user-originated service requests.\n\nIn production terms, syscalls are both:\n\n- The mechanism that gives applications power.\n- A major source of latency/overhead/visibility for hot paths.\n\n## Control Flow / Architecture\nx86-64 syscall path (high level):\n\n1. Userspace places syscall number in `rax` and args in `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.\n2. `SYSCALL` instruction transfers control to kernel entry address in `MSR_LSTAR` (`entry_SYSCALL_64`).\n3. Kernel entry code saves user context, switches to kernel stack/context, validates syscall number.\n4. Dispatch to handler (conceptually `sys_call_table[rax]`, plus wrappers/audit/trace hooks).\n5. Handler returns result:\n   - non-negative value for success\n   - negative errno for failure in kernel convention\n6. Exit path restores state and returns to userspace (`SYSRET`/iret path depending on conditions).\n\nFast-path exception:\n\n- Some time-related calls can be satisfied via vDSO userspace code without full ring transition.\n\n## Internal Mechanics\n### 1) What a syscall is\nPrivilege separation is enforced by CPU and kernel policy.\n\n- User processes cannot safely/legally access hardware MMIO, privileged MSRs, or scheduler internals directly.\n- Syscalls provide validated, permission-checked operations (`open`, `mmap`, `futex`, etc.).\n- For user-originated work, this syscall path is the legitimate kernel service interface (as opposed to faults, traps, or interrupts raised by exceptional conditions).\n\n### 2) x86-64 syscall mechanism details\nKey points:\n\n- Entry instruction: `SYSCALL`.\n- Hardware loads kernel `CS/SS` selectors from syscall MSR state and jumps to target from `MSR_LSTAR` (`entry_SYSCALL_64`).\n- `rcx` and `r11` are clobbered by the ABI during entry/exit path.\n- Argument register order differs from normal C-call ABI after third arg (`r10` instead of `rcx`).\n- Exit returns through `SYSRET`-style path when safe, restoring user context and dropping back to ring 3.\n\nCommon pitfall:\n\n- Inline assembly syscall wrappers that use wrong register assignments or forget clobbers.\n\n### 3) vDSO (virtual Dynamic Shared Object)\n\nThe kernel maps a small read-only page of executable code and data into every process's address space. This is the vDSO. User code (via libc) calls functions in this page directly — no `SYSCALL` instruction, no ring transition, no kernel stack switch.\n\n**Mechanism**:\n1. During process creation, the kernel maps the vDSO page at a randomized address (ASLR applies to vDSO too).\n2. The kernel communicates the vDSO address via the ELF auxiliary vector: `AT_SYSINFO_EHDR` contains the address of the vDSO ELF header.\n3. `ld.so` reads the auxvec, parses the vDSO ELF, and installs function pointers for the exported symbols.\n4. When libc calls `clock_gettime()`, it uses the vDSO implementation which reads the kernel's shared `vvar` page (a read-only mapping of kernel variables like the current time and clocksource) and computes the result entirely in userspace.\n\n**What runs via vDSO** (architecture-dependent): `clock_gettime`, `clock_getres`, `gettimeofday`, `getcpu`.\n\n**Why it matters**: A full `clock_gettime` syscall costs ~100-200ns. The vDSO path costs ~10-20ns — an order of magnitude cheaper for high-frequency timing queries (trading loop tick counters, GPU kernel launch timing, span start/end timestamps).\n\n```bash\n# See the vDSO mapping in a process's address space\ncat /proc/<pid>/maps | grep vdso\ncat /proc/<pid>/maps | grep vvar      # the shared kernel variable page\n\n# Disassemble the vDSO (dump it out of the process)\ndd if=/proc/<pid>/mem bs=4096 skip=$((0x7fff_ffff_0000 / 4096)) count=1 of=/tmp/vdso.so 2>/dev/null\nobjdump -d /tmp/vdso.so\n```\n\n### 4) vsyscall (legacy)\nLegacy vsyscall characteristics (x86-64):\n\n- Historically fixed mapping at `0xffffffffff600000`.\n- Replaced by vDSO due security/perf flexibility concerns.\n- Fixed address undermined ASLR assumptions.\n- Modern kernels typically emulate (`vsyscall=emulate`) or disable (`vsyscall=none`).\n\n### 5) Syscall overhead and optimization\n\nA full syscall on modern x86-64 costs roughly **100–200ns** in the absence of mitigations. The components:\n- `SYSCALL` instruction: saves `rip`, `rflags`, `rcx`, `r11`; sets kernel `CS/SS`; jumps to `MSR_LSTAR`\n- Kernel entry: save all user registers, switch to kernel stack, call handler\n- `SYSRET`: restore user registers, drop back to ring 3\n\n**Spectre/Meltdown mitigations significantly increase this cost** on affected hardware generations:\n\n| Mitigation | What it does | Overhead |\n|---|---|---|\n| **KPTI** (Kernel Page Table Isolation) | Maintains separate page tables for user and kernel mode; flushes TLB on every kernel entry/exit | +50–100ns on non-PCID hardware; much less with PCID |\n| **Retpoline** | Replaces indirect branch instructions with return trampolines to prevent speculative execution of attacker-controlled targets | ~10–30ns per affected indirect branch in the syscall path |\n| **IBRS/eIBRS** | Restricts indirect branch speculation across privilege level transitions | eIBRS (enhanced, hardware-supported) has ~5–10ns overhead; original IBRS was 50–100ns |\n| **STIBP** | Prevents cross-thread branch target injection (SMT) | Enabled per-task or globally; minimal to moderate overhead |\n\nTo check which mitigations are active:\n```bash\ncat /sys/devices/system/cpu/vulnerabilities/*\ngrep . /sys/devices/system/cpu/vulnerabilities/spectre_v2\n```\n\n**Measuring syscall overhead**:\n```bash\n# Count syscalls and measure time\nperf stat -e syscalls:sys_enter_read -a -- sleep 10\n\n# Measure clock_gettime vDSO vs syscall path (via LD_PRELOAD tricks or perf)\nperf stat -e syscalls:sys_enter_clock_gettime ./workload   # should be near-zero if vDSO active\n```\n\n**Optimization patterns**:\n- Batch I/O with `io_uring` — amortize syscall cost across many operations; SQPOLL mode eliminates syscalls entirely for the submission path\n- Use `recvmmsg`/`sendmmsg` for UDP workloads — receive/send multiple messages per syscall\n- Design event loops around `epoll_wait` blocking calls rather than tight-loop non-blocking reads\n- Keep seccomp filters efficient — every syscall pays the BPF filter evaluation cost when seccomp is active\n\nThroughput intuition:\n\n- a busy service can easily issue `50k-200k` syscalls per second\n- if the hot path is dominated by tiny `read`/`write` calls, batching APIs such as `writev`, `sendmmsg`, or `io_uring` usually buy more than micro-optimizing handler internals\n\n### 6) Anatomy of a syscall handler\n\n**Kernel source convention**: handlers are defined with `SYSCALL_DEFINE` macros that handle argument count and marshaling:\n\n```c\nSYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)\n{\n    /* handler body */\n}\n```\n\nThis generates `sys_read()` and registers it in `sys_call_table`. The macros also insert argument copy validation and tracing hooks.\n\n**Error semantics**: the kernel returns a negative `errno` value (e.g., `-EINVAL`, `-ENOENT`). The libc wrapper detects a negative return value, negates it, stores it in `errno`, and returns `-1` to the caller.\n\n**Restartable syscalls and ERESTARTSYS**: when a blocking syscall is interrupted by a signal, the kernel must decide what to return to userspace. The flow:\n\n1. Process calls a blocking syscall (e.g., `read()` on a socket waiting for data).\n2. A signal arrives and is delivered to the process.\n3. The kernel needs to unblock the syscall to deliver the signal.\n4. The syscall handler returns `ERESTARTSYS` (not a real errno — it's an internal kernel code).\n5. The kernel's signal delivery code checks `ERESTARTSYS`:\n   - If the signal handler was installed with `SA_RESTART`: the kernel transparently re-enters the syscall after the signal handler returns. From userspace's perspective, the syscall never failed.\n   - If the handler was **not** installed with `SA_RESTART`: the kernel converts `ERESTARTSYS` to `EINTR` and returns `-1` to userspace. The application must explicitly retry.\n\nNot all syscalls use `ERESTARTSYS`. Some use `ERESTARTNOHAND` (never restarted) or `ERESTART_RESTARTBLOCK` (requires special restart handling, used by `nanosleep`/`clock_nanosleep` to restart with remaining time).\n\n```bash\n# See whether SA_RESTART is set for a given signal handler\ncat /proc/<pid>/status | grep SigCgt   # signals with handlers set\n# SA_RESTART is a per-handler flag, not visible directly in /proc — check source or use gdb\n```\n\n### 7) Key syscalls every systems engineer should know\nProcess syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `fork` | Create child process | CoW address space; child gets copied FD table refs | Using `fork` heavily in multithreaded services without exec discipline |\n| `clone` | Create task with selected sharing/isolation | `CLONE_VM`, `CLONE_THREAD`, `CLONE_NEW*` define behavior | Misusing namespace flags and breaking isolation/reaping |\n| `execve` | Replace process image | PID remains; memory image replaced; CLOEXEC FDs closed | Assuming process identity resets after exec |\n| `exit` | Terminate calling process/thread group context | Exit code consumed by parent wait | Not flushing/closing critical state paths |\n| `wait4` | Reap child and collect status/resource usage | Blocking/nonblocking wait variants | Zombie leaks due missing wait path |\n| `getpid` | Get TGID process ID | vDSO/cache interactions in libc possible | Assuming PID uniqueness across namespaces |\n| `getppid` | Get parent PID | Namespace-aware parent view | Misreading PPID in nested PID namespaces |\n\nMemory syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `mmap` | Map memory/file region | `MAP_PRIVATE` vs `MAP_SHARED`, protections, alignment rules | Mapping with wrong sharing/protection and causing CoW explosions |\n| `munmap` | Unmap mapped range | Range must match mapping granularity | Unmapping partial regions incorrectly |\n| `mprotect` | Change mapping permissions | Permission transitions can trigger shootdowns | Frequent permission flips on hot path |\n| `mlock` | Pin pages in RAM | Subject to limits/caps | Locking too much memory and starving reclaim |\n| `madvise` | Provide usage hints | Behavior varies by hint; advisory not absolute | Treating hints as strict guarantees |\n| `brk` | Adjust process heap end | Legacy allocator mechanism | Assuming modern allocators rely exclusively on `brk` |\n\nFile I/O syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `open` | Open file and create FD | `O_CLOEXEC`, `O_NONBLOCK`, `O_DIRECT` etc. | `open` + later `fcntl(FD_CLOEXEC)` race |\n| `read` | Read bytes from FD | May return short reads | Assuming full-size reads always |\n| `write` | Write bytes to FD | May return short writes | Ignoring partial writes / `EINTR` |\n| `pread64` | Positional read | Does not change shared file offset | Mixing with shared-offset logic incorrectly |\n| `pwrite64` | Positional write | Offset-explicit write | Assuming atomic multi-writer semantics by default |\n| `close` | Release FD reference | Final close may trigger flush/errors | Ignoring close errors on critical data paths |\n| `lseek` | Move file offset | Invalid on many non-seekable FDs | Calling on sockets/pipes |\n| `fsync` | Flush file data+metadata | Stronger durability semantics | Overusing fsync and killing throughput |\n| `fdatasync` | Flush data + required metadata | Usually less metadata flush than fsync | Assuming identical guarantees to fsync everywhere |\n| `stat` | Path metadata query | Path-based lookup | TOCTOU race when used for authorization |\n| `fstat` | FD metadata query | FD-based avoids path race | Forgetting FD may refer to changed file object |\n\nAdvanced I/O syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `sendfile` | Kernel-side file->socket transfer | Avoid user copy for common path | Assuming works for all FD combinations |\n| `splice` | Move data via pipe buffers | Flexible kernel data plumbing | Using without understanding blocking behavior |\n| `io_uring_setup` | Create io_uring instance | Configures SQ/CQ rings | Ignoring feature/probe compatibility checks |\n| `io_uring_enter` | Submit/wait operations | Batching reduces syscall frequency | Tiny batches that lose benefits |\n| `io_uring_register` | Register resources | Fixed buffers/files for lower overhead | Registration churn that cancels gains |\n\nFD/sys multiplexing syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `dup` | Duplicate FD to lowest free number | Aliases same open file description | Assuming independent file offset |\n| `dup2` | Duplicate onto specific FD | Atomically replaces target FD | Clobbering important FD accidentally |\n| `dup3` | `dup2` + flags (`O_CLOEXEC`) | Atomic CLOEXEC setup | Not using CLOEXEC where needed |\n| `fcntl` | FD and file status control | `F_GETFD/F_SETFD`, `F_GETFL/F_SETFL`, locks | Confusing FD flags vs file flags |\n| `ioctl` | Device/socket-specific control | Command-specific ABI | Portability issues and weak validation |\n| `select` | FD readiness bitmap | O(n), FD_SETSIZE limit | Using at large FD counts |\n| `poll` | FD readiness array | O(n) scalable beyond FD_SETSIZE | High overhead at massive connection counts |\n| `epoll_create1` | Create epoll instance | Event-driven readiness model | Not using CLOEXEC |\n| `epoll_ctl` | Register/modify/remove interests | `ADD/MOD/DEL` semantics | Edge-trigger misuse (not draining to EAGAIN) |\n| `epoll_wait` | Wait for readiness events | Returns ready list | Assuming one event means all data consumed |\n\nSocket syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `socket` | Create socket endpoint | Domain/type/protocol selection | Wrong domain/type causing subtle behavior |\n| `bind` | Bind local address/port | Required for servers and some clients | Port conflicts / wildcard misuse |\n| `listen` | Mark socket passive | Backlog semantics with kernel queues | Mis-sizing backlog |\n| `accept4` | Accept incoming connection | Can atomically set flags (NONBLOCK/CLOEXEC) | Using `accept` then racing on `fcntl` |\n| `connect` | Initiate connection | Blocking/nonblocking connect semantics | Mis-handling `EINPROGRESS` |\n| `send` | Send data | Flags affect behavior (`MSG_DONTWAIT`, etc.) | Assuming full send completion |\n| `recv` | Receive data | May return short reads/EOF | Treating 0 as transient instead of peer close |\n| `sendmsg` | Scatter-gather + ancillary data send | Needed for `SCM_RIGHTS`, advanced control | Complex CMSG formatting bugs |\n| `recvmsg` | Receive message + ancillary data | Control message parsing required | Ignoring truncated control data |\n| `setsockopt` | Configure socket behavior | TCP/UDP/socket-level options | Unsafe defaults for latency/throughput |\n\nSync/time syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `futex` | Fast userspace locking primitive | Kernel wait/wake on contention only | Misaligned futex word / incorrect state protocol |\n| `nanosleep` | Relative sleep | Signal interruption possible | Ignoring remaining time on EINTR |\n| `clock_nanosleep` | Absolute/relative sleep on chosen clock | Absolute mode avoids drift | Using relative sleeps in periodic loops and accumulating jitter |\n\nCapability/security syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `setuid` | Set user ID | Privilege transitions with security constraints | Irreversible drops handled incorrectly |\n| `setgid` | Set group ID | Credential transition | Group privilege assumptions wrong |\n| `setresuid` | Set real/effective/saved UIDs | Fine-grained credential control | Leaving a privileged saved UID unintentionally |\n| `prctl` | Process control misc API | `PR_SET_NO_NEW_PRIVS`, naming, seccomp prereqs | Using broad prctl without compatibility checks |\n| `seccomp` | Install/query seccomp state | Filter mode with BPF | Blocking needed syscalls in production |\n| `capset` | Set capability sets | Works with capability model and bounding limits | Misunderstanding effective vs permitted sets |\n\nNamespace/cgroup-related syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `clone` (`CLONE_NEW*`) | Create task in new namespace(s) | PID/mount/net/user/etc. isolation | Namespace setup order bugs |\n| `unshare` | Detach current task into new namespace(s) | Per-namespace constraints apply | Assuming all namespaces can be unshared in any context |\n| `setns` | Join existing namespace | Requires FD to namespace object | Joining wrong namespace and corrupting diagnostics |\n\nSignal syscalls:\n\n| Name | Purpose | Key flags/semantics | Common mistakes |\n|---|---|---|---|\n| `kill` | Send signal to process/group | PID semantics include groups and special values | Sending to process group accidentally |\n| `tgkill` | Send signal to specific thread in TGID | Thread-targeted delivery | Using `kill` when thread precision is required |\n| `sigaction` | Install signal handlers | Flags like `SA_RESTART`, `SA_SIGINFO` | Unsafe handler code paths |\n| `sigprocmask` | Block/unblock signal masks | Per-thread mask behavior | Forgetting thread-local semantics |\n| `signalfd` | Receive signals via FD | Integrates with `epoll` loops | Not blocking signals before signalfd consumption |\n\n### 8) Tracing syscalls\n`strace`:\n\n- High fidelity, high overhead relative to tracepoint/eBPF methods.\n- Common options:\n  - filtering: `-e trace=...`\n  - timing: `-T`\n  - summary: `-c`\n\n`perf trace`:\n\n- Lower-overhead syscall tracing path using kernel instrumentation.\n- Better suited for continuous sampling than naive full strace on busy services.\n\nRule of thumb:\n\n- `strace` can perturb a hot process by `10-100x`\n- `perf trace` is usually materially lighter and is the better first move once the process is busy enough that ptrace overhead changes behavior\n\n`bpftrace`:\n\n- Flexible tracing via syscall tracepoints.\n- Example pattern: `tracepoint:syscalls:sys_enter_*`.\n\nLive syscall of a thread:\n\n- `/proc/<pid>/syscall` shows current syscall number/args for running task context.\n\n### 9) Syscall filtering with seccomp\nMechanism:\n\n- `SECCOMP_SET_MODE_FILTER` installs BPF-based allow/deny logic.\n- Usually deployed with `no_new_privs` and profiles generated via libseccomp/runtime tooling.\n\nOperational reality:\n\n- Docker and Kubernetes defaults block risky syscalls while allowing common runtime needs.\n- Policy drift across kernel versions and workload upgrades is a frequent failure source.\n\n## Operational Relevance\n- High-frequency syscall paths (`read/write/poll/clock`) shape latency ceilings in networking and storage-heavy services.\n- Syscall policy (`seccomp`, capabilities) is a major component of container hardening and blast-radius control.\n- Incorrect syscall assumptions cause production incidents: leaked FDs across exec, short-read/write bugs, futex lock path failures, and unsafe signal handling.\n- In AI/HPC clusters, syscall overhead and wakeup behavior affect control-plane throughput and node-level scheduling responsiveness.\n\n## Debugging / Failure Scenarios\n### 1) Service is slow under load but CPU looks available\n```bash\nstrace -f -tt -T -p <pid>\nperf trace -p <pid>\ncat /proc/<pid>/syscall\n```\nLikely causes:\n\n- Blocking syscall hotspots, excessive tiny syscalls, lock/futex contention.\n\n### 2) New container image crashes with `EPERM`\n```bash\ncat /proc/<pid>/status | rg '^Seccomp|^Cap'\njournalctl -k -b | rg -i seccomp\n```\nLikely causes:\n\n- Seccomp profile blocks required syscall.\n- Capability set missing for requested operation.\n\n### 3) Intermittent `EINTR` failures in IO loops\n```bash\nstrace -f -e trace=read,write,recvfrom,sendto,nanosleep -p <pid>\n```\nLikely causes:\n\n- Signal interruptions not handled or restart policy misunderstood.\n\n### 4) Zombie accumulation after deploy\n```bash\nstrace -f -e trace=clone,fork,vfork,execve,wait4 -p <parent_pid>\nps -eo pid,ppid,state,cmd | awk '$3 ~ /Z/'\n```\nLikely causes:\n\n- Parent not calling `wait*` reliably after child exits.\n\n### 5) High syscall rate causing throughput collapse\n```bash\nperf stat -e syscalls:sys_enter_* -a -- sleep 10\nperf trace --sort comm\n```\nLikely causes:\n\n- Small unbatched operations, inefficient API usage, missing event/batching design.\n\n### 6) Repeated failing `open()` or `connect()` in traces\n```bash\nstrace -c -p <pid>\nperf trace -p <pid>\nausyscall --dump | head\n```\nLikely causes:\n\n- path, DNS, permission, or configuration failure rather than kernel slowness\n\n## Observability\nCore syscall observability commands:\n\n```bash\n# Attach focused syscall tracing\nstrace -f -e trace=network,read,write -T -p <pid>\n\n# Summary mode\nstrace -c -p <pid>\n\n# Lower-overhead tracing\nperf trace -p <pid>\n\n# Syscall currently executing\ncat /proc/<pid>/syscall\n\n# bpftrace syscall entry distribution\nbpftrace -e 'tracepoint:syscalls:sys_enter_* { @[probe] = count(); }'\n```\n\nSignals worth tracking in production:\n\n- Syscall rate per request/operation.\n- Top syscall latency distribution (`read`, `write`, `futex`, `epoll_wait`, `connect`).\n- Seccomp deny counts after policy/image updates.\n- `EINTR`, `EAGAIN`, `EMFILE`, `ENFILE`, `EPERM` error-rate changes.\n\n## References\n- Linux syscall table (x86-64): https://filippo.io/linux-syscall-table/\n- Alternate syscall table explorer: https://syscalls.mebeim.net/?table=x86/64/x64/latest\n- Linux kernel x86-64 entry path docs: https://docs.kernel.org/arch/x86/entry_64.html\n- Linux kernel ELF auxvec docs (vDSO discovery context): https://docs.kernel.org/arch/x86/elf_auxvec.html\n- man page: `vdso(7)`: https://man7.org/linux/man-pages/man7/vdso.7.html\n- man page: `syscall(2)`: https://man7.org/linux/man-pages/man2/syscall.2.html\n- man page: syscall overview `intro(2)`: https://man7.org/linux/man-pages/man2/intro.2.html\n- man page: `seccomp(2)`: https://man7.org/linux/man-pages/man2/seccomp.2.html\n- man page: `strace(1)`: https://man7.org/linux/man-pages/man1/strace.1.html\n- man page: `perf-trace(1)`: https://man7.org/linux/man-pages/man1/perf-trace.1.html\n- man page: `signal(7)`: https://man7.org/linux/man-pages/man7/signal.7.html\n- man pages: `io_uring_setup(2)`, `io_uring_enter(2)`, `io_uring_register(2)`: https://man7.org/linux/man-pages/man2/io_uring_setup.2.html, https://man7.org/linux/man-pages/man2/io_uring_enter.2.html, https://man7.org/linux/man-pages/man2/io_uring_register.2.html\n- Docker seccomp defaults: https://docs.docker.com/engine/security/seccomp/\n- Kubernetes seccomp tutorial/defaults: https://kubernetes.io/docs/tutorials/security/seccomp/\n- LWN: On vsyscalls and the vDSO: https://lwn.net/Articles/446528/\n- LWN: Meltdown/Spectre mitigation details: https://lwn.net/Articles/744287/\n- LWN: io_uring introduction: https://lwn.net/Articles/776703/\n- Brendan Gregg Linux performance resources: https://www.brendangregg.com/linuxperf.html\n- Brendan Gregg perf tracing primer: https://www.brendangregg.com/blog/2014-06-22/perf-cpu-sample.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Syscalls on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Syscalls is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Syscalls is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-what-a-syscall-is",
+      "title": "1) What a syscall is",
+      "level": 3
+    },
+    {
+      "id": "2-x86-64-syscall-mechanism-details",
+      "title": "2) x86-64 syscall mechanism details",
+      "level": 3
+    },
+    {
+      "id": "3-vdso-virtual-dynamic-shared-object",
+      "title": "3) vDSO (virtual Dynamic Shared Object)",
+      "level": 3
+    },
+    {
+      "id": "4-vsyscall-legacy",
+      "title": "4) vsyscall (legacy)",
+      "level": 3
+    },
+    {
+      "id": "5-syscall-overhead-and-optimization",
+      "title": "5) Syscall overhead and optimization",
+      "level": 3
+    },
+    {
+      "id": "6-anatomy-of-a-syscall-handler",
+      "title": "6) Anatomy of a syscall handler",
+      "level": 3
+    },
+    {
+      "id": "7-key-syscalls-every-systems-engineer-should-know",
+      "title": "7) Key syscalls every systems engineer should know",
+      "level": 3
+    },
+    {
+      "id": "8-tracing-syscalls",
+      "title": "8) Tracing syscalls",
+      "level": 3
+    },
+    {
+      "id": "9-syscall-filtering-with-seccomp",
+      "title": "9) Syscall filtering with seccomp",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-service-is-slow-under-load-but-cpu-looks-available",
+      "title": "1) Service is slow under load but CPU looks available",
+      "level": 3
+    },
+    {
+      "id": "2-new-container-image-crashes-with-eperm",
+      "title": "2) New container image crashes with `EPERM`",
+      "level": 3
+    },
+    {
+      "id": "3-intermittent-eintr-failures-in-io-loops",
+      "title": "3) Intermittent `EINTR` failures in IO loops",
+      "level": 3
+    },
+    {
+      "id": "4-zombie-accumulation-after-deploy",
+      "title": "4) Zombie accumulation after deploy",
+      "level": 3
+    },
+    {
+      "id": "5-high-syscall-rate-causing-throughput-collapse",
+      "title": "5) High syscall rate causing throughput collapse",
+      "level": 3
+    },
+    {
+      "id": "6-repeated-failing-open-or-connect-in-traces",
+      "title": "6) Repeated failing `open()` or `connect()` in traces",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

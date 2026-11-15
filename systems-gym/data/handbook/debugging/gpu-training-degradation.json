@@ -1,0 +1,68 @@
+{
+  "id": "debugging/gpu-training-degradation",
+  "topic": "debugging",
+  "pageId": "debugging/gpu-training-degradation",
+  "pagePath": "debugging/gpu-training-degradation.md",
+  "title": "run short representative step or nccl-tests",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# run short representative step or nccl-tests\n\n## Scenario\nTraining step time increased and sustained, MFU dropped below baseline, or NCCL collectives became slow/unreliable.\n\n## Fast Triage\n- First 5 minutes:\n  - Confirm regression against last known-good baseline.\n  - Scope to one job, one node subset, or cluster-wide.\n- First 15 minutes:\n  - Determine whether bottleneck is compute, communication, or input pipeline.\n  - Check GPU health (thermals, ECC, XID) and fabric counters.\n- First hour:\n  - Confirm root cause class (NCCL topology/fabric, hardware throttle/error, data loader bottleneck, config drift).\n  - Mitigate (drain nodes, adjust NCCL settings, rollback model/config changes).\n\n## Decision Tree\n1. Workload/config change (batch size, model graph, precision, optimizer) caused expected shift.\n2. NCCL collective path degraded (algorithm/topology mismatch).\n3. Fabric issue (IB/RoCE bandwidth/errors).\n4. GPU hardware health issue (thermal throttling, ECC/XID).\n5. PCIe/NVLink path degradation.\n6. Data loader or storage pipeline bottleneck.\n\n## High-Signal Commands\n1. Re-establish baseline and diff changes.\n- Compare with last successful run: code commit, hyperparameters, NCCL env, node type, firmware.\n\n2. Validate GPU utilization and memory behavior.\n\n```bash\ndcgmi dmon -e 1001,1002,1003\nnvidia-smi dmon -s pucm -d 1\n```\n\nIf SM utilization low with high step time, likely waiting on comms/input.\n\n3. Inspect NCCL diagnostics.\n\n```bash\nexport NCCL_DEBUG=INFO\n# run short representative step or nccl-tests\n```\n\nIf logs show repeated slow/allreduce warnings or topology fallback, communication path likely.\n\n4. Isolate collective bandwidth with nccl-tests.\n\n```bash\nall_reduce_perf -b 8M -e 1G -f 2 -g 1\n```\n\nIf measured bandwidth << expected for topology, investigate fabric/NVLink/PCIe.\n\n5. Check IB fabric health and throughput.\n\n```bash\nibstat\nperfquery -x\nib_send_bw -d <hca> -F\nib_read_bw -d <hca> -F\n```\n\nIf port errors/retries rise or bandwidth low, fabric path is likely root cause.\n\n6. Check NVLink/PCIe topology and errors.\n\n```bash\nnvidia-smi topo -m\nnvidia-smi nvlink -e\ndmesg -T | egrep -i 'nvrm|xid|pcie|nvlink'\n```\n\nIf NVLink errors or PCIe link downtraining observed, drain affected nodes.\n\n7. Check thermal and power throttling.\n\n```bash\nnvidia-smi --query-gpu=index,temperature.gpu,power.draw,clocks.sm,clocks_throttle_reasons.active --format=csv\n```\n\nIf clocks throttled by thermal/power reasons, cooling/power cap branch is likely.\n\n8. Check ECC and XID health.\n\n```bash\ndcgmi health -g <group> -c\ndmesg -T | grep -i xid\n```\n\nInterpretation:\n- Persistent severe XID or uncorrectable ECC patterns -> drain and hardware escalation.\n\n9. Check data pipeline bottleneck.\n\n```bash\n# Python training loop profiling example\npy-spy top --pid <trainer_pid>\n```\n\nIf loader/CPU preprocessing dominates while GPUs idle, input pipeline is bottleneck.\n\n10. Mitigation decision.\n- Fabric/NCCL path: reroute/drain bad nodes, adjust NCCL algorithm/env.\n- Thermal/power: reduce load temporarily, fix cooling/power policy.\n- Data pipeline: increase prefetch/workers, improve storage throughput.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| NCCL topology mismatch | NCCL logs show fallback path and low allreduce bandwidth | Pin correct NCCL settings, topology-aware placement | Topology validation in job launcher |\n| Fabric degradation | perfquery errors, low ib_send_bw | Drain/fix fabric links, switch remediation | Continuous IB/RoCE health monitoring |\n| Thermal throttling | High temp + throttle reasons active | Restore cooling, remove power cap constraints | Thermal SLO and rack cooling audits |\n| ECC/XID hardware faults | Repeated XID/UE ECC on affected nodes | Drain/replace node/GPU | Automated node quarantine policy |\n| Data loader bottleneck | GPU idle while CPU loader busy | Optimize input pipeline, cache data locally | Data pipeline perf tests per model |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- MFU regression >20% persists after quick branch checks.\n- Hardware health counters show repeated severe faults.\n- Cluster-wide training throughput impact spans multiple jobs/teams.\n\nEscalate to:\n- GPU platform team (fabric/topology/driver).\n- Storage/data pipeline team for input bottlenecks.\n- Hardware ops for node/GPU replacement.\n\nBring:\n- Baseline vs current MFU and step time.\n- NCCL logs and nccl-tests results.\n- Fabric counters and GPU health outputs.\n- Node list affected and timeline.\n\n## Debrief\n- What changed before regression (code/config/topology/firmware)?\n- Were fabric and GPU health alerts timely?\n- Did job placement violate topology assumptions?\n- Were bad nodes auto-drained quickly enough?\n- What benchmark/regression test should gate future rollouts?\n\n## References\n- [hardware/gpu-architecture.md](../hardware/gpu-architecture.md)\n- [hardware/network-hardware.md](../hardware/network-hardware.md)\n- [hardware/power-and-thermal.md](../hardware/power-and-thermal.md)\n- [hardware/hardware-observability.md](../hardware/hardware-observability.md)\n- [compute-platforms/gpu-clusters.md](../compute-platforms/gpu-clusters.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

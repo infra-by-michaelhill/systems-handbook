@@ -1,0 +1,97 @@
+{
+  "id": "observability/labs/ebpf-flame-graph-lab",
+  "topic": "observability",
+  "pageId": "observability/labs/ebpf-flame-graph-lab",
+  "pagePath": "observability/labs/ebpf-flame-graph-lab.md",
+  "title": "Lab: eBPF CPU Flame Graph with perf and py-spy",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "observability/continuous-profiling.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: eBPF CPU Flame Graph with perf and py-spy\n\n**Type**: Hands-on Lab\n**Section**: observability/continuous-profiling.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Linux host; `perf`; `git`; `python3`; `pip`; optional `bpftrace`; browser or SVG viewer\n\n## Objective\n\nRun a CPU-intensive Python workload, capture profiles with two methods, and generate a flame graph that you can interpret mechanically rather than aesthetically. The two profiling paths are:\n\n- `perf` plus Brendan Gregg's FlameGraph tools\n- `py-spy` as a runtime-aware profiler for Python\n\nIf `bpftrace` is available and your host permits it, you will also capture a stack-sampling view there and compare how the stacks differ. The point is not just to produce an SVG. It is to understand what profiling quality depends on and how to identify the real hot path.\n\n## Prerequisites\n\n### Software\n\nInstall the core tools on Debian/Ubuntu-like systems:\n\n```bash\nsudo apt-get update\nsudo apt-get install -y linux-tools-common linux-tools-generic linux-tools-$(uname -r) git python3 python3-pip\n```\n\nOptional:\n\n```bash\nsudo apt-get install -y bpftrace\n```\n\nInstall `py-spy`:\n\n```bash\npython3 -m pip install --user py-spy\nexport PATH=\"$HOME/.local/bin:$PATH\"\n```\n\nClone Brendan Gregg's FlameGraph tools:\n\n```bash\nmkdir -p ~/labs/observability\ncd ~/labs/observability\ngit clone https://github.com/brendangregg/FlameGraph.git\n```\n\n### Permissions and host notes\n\n- `perf` may require root or a permissive `perf_event_paranoid` setting\n- `bpftrace` typically requires root\n- if Python stacks look shallow under `perf`, that is part of the lab, not a failure\n\n### Prior Reading\n\n- [Continuous Profiling](../continuous-profiling.md)\n\n## Setup\n\nCreate a working directory:\n\n```bash\nmkdir -p ~/labs/observability/flamegraph\ncd ~/labs/observability/flamegraph\n```\n\nCreate `cpu_hog.py`:\n\n```python\n#!/usr/bin/env python3\nimport math\nimport time\n\n\ndef busy_leaf(x):\n    total = 0.0\n    for i in range(20000):\n        total += math.sqrt((i % 997) * x)\n    return total\n\n\ndef medium_path():\n    acc = 0.0\n    for n in range(300):\n        acc += busy_leaf(n + 1)\n    return acc\n\n\ndef hot_loop():\n    while True:\n        medium_path()\n\n\nif __name__ == \"__main__\":\n    print(\"starting cpu_hog\")\n    time.sleep(1)\n    hot_loop()\n```\n\nMake it executable:\n\n```bash\nchmod +x cpu_hog.py\n```\n\nStart the workload in one terminal:\n\n```bash\npython3 cpu_hog.py\n```\n\nIn a second terminal, find its PID:\n\n```bash\nPID=$(pgrep -f cpu_hog.py | head -n 1)\necho \"$PID\"\n```\n\nSanity-check that it is consuming CPU:\n\n```bash\ntop -H -p \"$PID\"\n```\n\nExpected output highlight:\n\n```text\nPID USER ... %CPU ... COMMAND\n12345 you  ... 99.0 ... python3\n```\n\n## Exercises\n\n### Exercise 1: Capture a CPU profile with `perf`\n\nRecord 30 seconds of stack samples:\n\n```bash\nsudo perf record -F 99 -g -p \"$PID\" -- sleep 30\n```\n\nExpected output highlight:\n\n```text\n[ perf record: Woken up ... to write data ]\n[ perf record: Captured and wrote ... perf.data ... ]\n```\n\nConvert the profile into folded stacks:\n\n```bash\nsudo perf script > out.perf\n~/labs/observability/FlameGraph/stackcollapse-perf.pl out.perf > out.folded\nhead -n 5 out.folded\n```\n\nGenerate the SVG flame graph:\n\n```bash\n~/labs/observability/FlameGraph/flamegraph.pl out.folded > perf-flame.svg\nls -lh perf-flame.svg\n```\n\nOpen it in a browser:\n\n```bash\npython3 -m http.server 8000\n```\n\nThen visit `http://localhost:8000/perf-flame.svg`.\n\nExpected result:\n\n- a flame graph with a small number of dominant Python/native call paths\n- if Python user-space frames are incomplete, you may see native interpreter frames dominating\n\nThis is still a valid result. It demonstrates symbolization and unwinding limits.\n\n### Exercise 2: Identify the hot path from folded stacks\n\nFind the heaviest folded stacks:\n\n```bash\nsort -k2 -nr out.folded | head -n 10\n```\n\nExpected output shape:\n\n```text\npython3;...;hot_loop;medium_path;busy_leaf  1234\npython3;...;hot_loop;medium_path;busy_leaf  1208\n```\n\nQuestions to answer:\n\n1. Which function is the dominant leaf?\n2. Which parent path makes it hot?\n3. Is the flame graph wide at the leaf, the middle, or both?\n\nInterpretation guide:\n\n- width represents cumulative sample count\n- x-position does not represent time\n- a wide middle frame means many hot leaves share that parent path\n\n### Exercise 3: Capture a Python-aware profile with `py-spy`\n\nRecord an SVG directly with `py-spy`:\n\n```bash\npy-spy record --pid \"$PID\" --duration 30 --rate 99 -o pyspy-flame.svg\nls -lh pyspy-flame.svg\n```\n\nOptional top-like view:\n\n```bash\npy-spy top --pid \"$PID\"\n```\n\nOpen `pyspy-flame.svg` in the browser and compare it with `perf-flame.svg`.\n\nExpected comparison points:\n\n- `py-spy` often shows clearer Python function names\n- `perf` may show more native frames and less interpreter structure\n- both should still identify the same dominant logical hot path if profiling worked well\n\n### Exercise 4: Optional `bpftrace` sampling\n\nIf `bpftrace` is installed and permitted on your host, run:\n\n```bash\nsudo bpftrace -e 'profile:hz:99 /pid == '$PID'/ { @[ustack] = count(); } interval:s:10 { exit(); }' > bpftrace-stacks.txt\nhead -n 40 bpftrace-stacks.txt\n```\n\nExpected result:\n\n- aggregated stack samples printed as stack blocks with counts\n- user-space symbols may be partial depending on the environment\n\nThis output is not a flame graph yet, but it gives the same conceptual signal:\n\n- repeated stack blocks with high counts are the hot paths\n\n### Exercise 5: Contrast on-CPU profiling with a waiting workload\n\nStop the CPU hog:\n\n```bash\nkill \"$PID\"\n```\n\nCreate `sleepy.py`:\n\n```python\n#!/usr/bin/env python3\nimport time\n\nwhile True:\n    time.sleep(0.05)\n```\n\nRun it:\n\n```bash\npython3 sleepy.py\n```\n\nCapture its PID and record with `perf` again:\n\n```bash\nSLEEP_PID=$(pgrep -f sleepy.py | head -n 1)\nsudo perf record -F 99 -g -p \"$SLEEP_PID\" -- sleep 15\nsudo perf script > sleepy.perf\n~/labs/observability/FlameGraph/stackcollapse-perf.pl sleepy.perf > sleepy.folded\n~/labs/observability/FlameGraph/flamegraph.pl sleepy.folded > sleepy-flame.svg\n```\n\nExpected observation:\n\n- the on-CPU profile is sparse or mostly scheduler/runtime overhead\n\nInterpretation:\n\n- on-CPU profiles answer where scheduled CPU time is spent\n- they do not explain latency dominated by waiting\n\nThis is the practical reason off-CPU profiling exists.\n\n## Validation\n\nPass criteria:\n\n- you generated `perf-flame.svg`\n- you generated `pyspy-flame.svg`\n- you identified the dominant hot function from at least one profile\n- you can explain that flame graph width is cumulative sample weight, not elapsed time\n- you can explain why the waiting workload produces an unhelpful on-CPU profile\n\nUseful validation commands:\n\n```bash\nls -lh perf-flame.svg pyspy-flame.svg\nsort -k2 -nr out.folded | head -n 5\n```\n\n## Teardown\n\nStop any remaining lab processes:\n\n```bash\npkill -f cpu_hog.py || true\npkill -f sleepy.py || true\n```\n\nStop the local HTTP server if you started it:\n\n```bash\npkill -f 'python3 -m http.server 8000' || true\n```\n\nRemove the workspace if desired:\n\n```bash\nrm -rf ~/labs/observability/flamegraph\n```\n\n## Discussion\n\nThis lab demonstrates four operational points:\n\n- flame graphs are statistical summaries of stack samples, not execution timelines\n- profiling quality depends on symbolization and unwinding quality\n- runtime-aware profilers can expose high-level frames that generic profilers miss\n- on-CPU profiles are insufficient when the real bottleneck is waiting\n\nIn production, the next step is not manually generating SVGs forever. It is deploying continuous profiling so the same evidence is queryable by service, version, and incident window. The point of tools like Parca and Pyroscope is operational continuity, not prettier pictures.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "permissions-and-host-notes",
+      "title": "Permissions and host notes",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-capture-a-cpu-profile-with-perf",
+      "title": "Exercise 1: Capture a CPU profile with `perf`",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-hot-path-from-folded-stacks",
+      "title": "Exercise 2: Identify the hot path from folded stacks",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-capture-a-python-aware-profile-with-py-spy",
+      "title": "Exercise 3: Capture a Python-aware profile with `py-spy`",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-optional-bpftrace-sampling",
+      "title": "Exercise 4: Optional `bpftrace` sampling",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-contrast-on-cpu-profiling-with-a-waiting-workload",
+      "title": "Exercise 5: Contrast on-CPU profiling with a waiting workload",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

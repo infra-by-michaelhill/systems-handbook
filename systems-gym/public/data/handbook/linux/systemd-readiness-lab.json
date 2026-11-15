@@ -1,0 +1,62 @@
+{
+  "id": "linux/labs/systemd-readiness-lab",
+  "topic": "linux",
+  "pageId": "linux/labs/systemd-readiness-lab",
+  "pagePath": "linux/labs/systemd-readiness-lab.md",
+  "title": "Lab: systemd Readiness and Restart Semantics",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "linux/systemd-and-service-lifecycle.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: systemd Readiness and Restart Semantics\n\n**Type**: Hands-on Lab\n**Section**: linux/systemd-and-service-lifecycle.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Linux host with systemd user units\n\n## Objective\n\nCompare a service that is considered active immediately with one that signals readiness only after initialization.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/linux/systemd-readiness\ncd ~/labs/linux/systemd-readiness\ncat > slow_app.sh <<'EOF'\n#!/bin/sh\necho \"starting initialization\"\nsleep 5\necho \"ready\"\nsleep 60\nEOF\nchmod +x slow_app.sh\nmkdir -p ~/.config/systemd/user\ncat > ~/.config/systemd/user/slow-simple.service <<EOF\n[Unit]\nDescription=Slow app simple\n[Service]\nType=simple\nExecStart=$PWD/slow_app.sh\nRestart=no\nEOF\nsystemctl --user daemon-reload\n```\n\n## Exercises\n\n### Exercise 1: Start the simple unit\n\n```bash\nsystemctl --user start slow-simple.service\nsystemctl --user status slow-simple.service --no-pager\njournalctl --user -u slow-simple.service -n 20 --no-pager\n```\n\nObserve that systemd marks the unit active before the script prints `ready`.\n\n### Exercise 2: Explain the operational problem\nWrite down why `Type=simple` can misrepresent readiness for services with long initialization.\n\n## Validation\n- the unit should become active immediately\n- logs should show real readiness arriving later\n\n## Teardown\n\n```bash\nsystemctl --user stop slow-simple.service || true\nrm -f ~/.config/systemd/user/slow-simple.service\nsystemctl --user daemon-reload\nrm -rf ~/labs/linux/systemd-readiness\n```\n\n## Discussion\nThis is the smallest useful readiness lab: “process exists” and “service is ready” are different states, and systemd will only know the difference if the unit is designed to express it.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-start-the-simple-unit",
+      "title": "Exercise 1: Start the simple unit",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-operational-problem",
+      "title": "Exercise 2: Explain the operational problem",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

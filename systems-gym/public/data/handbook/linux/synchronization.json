@@ -1,0 +1,168 @@
+{
+  "id": "linux/synchronization",
+  "topic": "linux",
+  "pageId": "linux/synchronization",
+  "pagePath": "linux/synchronization.md",
+  "title": "Synchronization",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why can code that is correct on x86 fail on ARM without explicit acquire/release ordering?",
+    "What is the exact point where a pthread mutex transitions from fast userspace CAS to a kernel `futex()` sleep/wake path?",
+    "How do you choose between spinlock, mutex, rwlock, RCU, and lock-free structures for a latency-critical hot path?",
+    "Why does CAS-based code still fail under ABA, and what reclamation strategy fixes it safely?",
+    "How does `SO_REUSEPORT`-style work partitioning interact with lock contention and false sharing in multi-core services?",
+    "How do you confirm a tail-latency spike is lock contention versus scheduler starvation versus cache-line ping-pong?",
+    "How does RCU deliver near-zero read-side cost, and what operational failures show up when grace periods stall?",
+    "When should you use condition variables, semaphores, or lock-free queues for producer-consumer pipelines?",
+    "Why can false sharing cause 10x-100x regressions even when no lock is contended?",
+    "How do you debug priority inversion in mixed real-time and best-effort thread pools?"
+  ],
+  "rawMarkdown": "# Synchronization\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Why can code that is correct on x86 fail on ARM without explicit acquire/release ordering?\n2. What is the exact point where a pthread mutex transitions from fast userspace CAS to a kernel `futex()` sleep/wake path?\n3. How do you choose between spinlock, mutex, rwlock, RCU, and lock-free structures for a latency-critical hot path?\n4. Why does CAS-based code still fail under ABA, and what reclamation strategy fixes it safely?\n5. How does `SO_REUSEPORT`-style work partitioning interact with lock contention and false sharing in multi-core services?\n6. How do you confirm a tail-latency spike is lock contention versus scheduler starvation versus cache-line ping-pong?\n7. How does RCU deliver near-zero read-side cost, and what operational failures show up when grace periods stall?\n8. When should you use condition variables, semaphores, or lock-free queues for producer-consumer pipelines?\n9. Why can false sharing cause 10x-100x regressions even when no lock is contended?\n10. How do you debug priority inversion in mixed real-time and best-effort thread pools?\n\n## Mental Model\nSynchronization is not one problem. It is four separate problems:\n\n1. Ordering: ensure one core observes writes in the sequence your algorithm needs.\n2. Exclusion: ensure only safe combinations of threads update shared state.\n3. Coordination: block/wake threads efficiently when work or capacity changes.\n4. Reclamation: free shared memory only when no reader can still access it.\n\nMost production failures come from optimizing one axis (for example lock overhead) while violating another (for example memory ordering or safe reclamation).\n\n## Control Flow / Architecture\nTypical flow in high-throughput systems:\n\n1. Fast path uses atomics or uncontended lock acquisition in userspace.\n2. If contention appears, threads either spin briefly or block in kernel (`futex`, semaphore, rwsem).\n3. Wakeup path returns ownership to waiting thread(s), then memory ordering guarantees make updates visible.\n4. Read-heavy structures may bypass locks entirely with RCU or lock-free reads.\n5. Background maintenance (grace periods, deferred frees, compaction) resolves lifecycle and fairness concerns.\n\nDesign pattern:\n\n1. Keep critical section small and data-local.\n2. Use the weakest memory ordering that is still correct.\n3. Separate read-mostly paths from write/update paths.\n4. Instrument contention continuously.\n\n## Internal Mechanics\n### 1) Memory ordering and CPU guarantees\nReordering sources:\n\n- CPU can retire and expose memory operations out of source order.\n- Compiler can reorder operations unless constrained by atomic semantics or barriers.\n\nArchitecture differences:\n\n- x86-64 is TSO (Total Store Order): load->load and store->store order is preserved, but a later load may observe before an earlier store to a different address (store-buffer effect).\n- ARM is weaker and requires explicit barriers for many patterns that appear to work on x86.\n\nBarrier examples:\n\n- x86: `mfence`, `lfence`, `sfence` (often implied by locked atomics where relevant).\n- ARM: `dmb`, `dsb`.\n\nC11/C++ atomics:\n\n- `memory_order_relaxed`: atomicity only, no inter-thread ordering.\n- `memory_order_acquire`: no following read/write may move before the acquire.\n- `memory_order_release`: no prior read/write may move after the release.\n- `memory_order_acq_rel`: both directions for read-modify-write.\n- `memory_order_seq_cst`: strongest global order, simplest to reason about, typically highest fence cost.\n\nPractical rule:\n\n- Use acquire/release pairs for most lock-free queues/states.\n- Use `relaxed` only when you have proven no ordering dependency.\n\nCompiler barriers:\n\n- GNU inline asm barrier: `asm volatile(\"\" ::: \"memory\")`\n- C++ barrier-only primitive: `std::atomic_signal_fence(...)`\n\n### 2) Atomic operations\nCore operations:\n\n- CAS (compare-and-swap):\n  - GCC builtins: `__sync_bool_compare_and_swap`, `__atomic_compare_exchange_n`\n  - C++: `std::atomic<T>::compare_exchange_strong/weak`\n- Fetch-add/fetch-or:\n  - GCC: `__atomic_fetch_add`, `__atomic_fetch_or`\n  - C++: `std::atomic<T>::fetch_add`\n\nCAS details:\n\n- `compare_exchange_weak` can fail spuriously and should be used in loops.\n- `compare_exchange_strong` has stricter success behavior but can be slower on some architectures.\n\nARM LL/SC model:\n\n- `LDXR`/`STXR` style load-linked/store-conditional underlies atomic loops.\n- Contention causes repeated SC failures, which changes performance profile versus x86 CAS.\n\nABA problem:\n\n- Pointer changes A->B->A can make CAS succeed while logical state changed.\n- Mitigations:\n  - version-tagged/stamped pointers,\n  - hazard pointers,\n  - epoch-based reclamation.\n\n### 3) Spinlocks\nSpinlocks busy-wait until ownership is released.\n\nBest use:\n\n- Very short critical sections (typically < 1 us).\n- Contexts where sleeping is illegal (interrupt/low-level kernel paths).\n\nTypes:\n\n- Ticket lock: FIFO fairness by ticket numbering.\n- MCS lock: each waiter spins on local memory, reducing cache-line bouncing under high core counts.\n\nPitfalls:\n\n- Burns CPU while waiting.\n- Priority inversion when low-priority owner is preempted.\n- Severe NUMA cost when many remote sockets spin on shared ownership state.\n\nDecision boundary:\n\n- Spinlocks beat mutexes when expected hold time is less than context-switch + wakeup overhead.\n\n### 4) Mutex (pthreads and kernel)\npthread mutex:\n\n- Uncontended fast path is typically a single atomic transition and often lands around the few-tens-of-nanoseconds class on modern CPUs.\n- Contended path blocks with `futex(FUTEX_WAIT...)` and wakes with `FUTEX_WAKE`, pushing cost into the low-microseconds class or worse once scheduler delay is included.\n\nCommon types:\n\n- `PTHREAD_MUTEX_NORMAL`\n- `PTHREAD_MUTEX_ERRORCHECK`\n- `PTHREAD_MUTEX_RECURSIVE`\n\nKernel `struct mutex`:\n\n- Sleepable lock, not valid in hard interrupt context.\n- Lockdep/debug checks catch misuse in debug kernels.\n\nPriority inversion handling:\n\n- PI mutex/futex variants propagate waiter priority to lock owner to prevent unbounded inversion.\n\n### 5) Futex deep dive\nFutex model:\n\n1. Fast path: atomic CAS on shared 32-bit word in userspace, no syscall.\n2. Slow path: on contention, thread executes `futex(FUTEX_WAIT...)`.\n3. Unlock path wakes one or more waiters via `futex(FUTEX_WAKE...)`.\n\nPerformance implication:\n\n- Uncontended mutexes are near-atomic cost.\n- Contended mutexes pay scheduler and kernel wakeup latency.\n- This is why a lock that looks \"cheap\" in a microbenchmark can become a p99 problem as soon as it starts sleeping instead of spinning.\n\nVariants:\n\n- `FUTEX_WAIT_PRIVATE` / `FUTEX_WAKE_PRIVATE`: process-local optimization (`FUTEX_PRIVATE_FLAG`).\n- `FUTEX_REQUEUE` / `FUTEX_CMP_REQUEUE`: move waiters between futexes (core to condvar design).\n- PI futex (`FUTEX_LOCK_PI`, etc.) for priority inheritance.\n\nRobust futexes:\n\n- Thread registers robust list with kernel.\n- If owner exits while holding lock, waiter sees owner-death state (`EOWNERDEAD`) and must repair protected state.\n\nCross-process placement:\n\n- Futex word must be shared in mapped memory (`shm`, `memfd`, shared file mapping).\n- Use stable offsets within shared region; raw virtual addresses differ per process.\n\n### 6) RCU (Read-Copy-Update)\nRCU separates read and update costs:\n\n1. Readers enter `rcu_read_lock()` and read without writer lock contention.\n2. Writer creates new version and publishes pointer atomically.\n3. Old version is reclaimed only after grace period confirms pre-existing readers are gone.\n\nKey APIs:\n\n- `rcu_read_lock()` / `rcu_read_unlock()`\n- `call_rcu()` (deferred callback)\n- `synchronize_rcu()` (blocking wait for grace period)\n\nWhere used:\n\n- Kernel routing tables, task lists, module structures, and many read-mostly indexes.\n- Userspace equivalents via `liburcu`.\n\nTradeoff:\n\n- Read path is extremely cheap.\n- Writes pay grace-period latency and reclamation complexity.\n\n### 7) Reader-writer locks\n`pthread_rwlock` and kernel `rwsem` allow many readers or one writer.\n\nGood fit:\n\n- Read-heavy data with infrequent writes.\n\nRisks:\n\n- Writer starvation under reader-biased policy.\n- Writer-prefer policies reduce starvation but can hurt read latency under write bursts.\n\nGuideline:\n\n- Use rwlock only when read concurrency is materially beneficial and write frequency is low.\n\n### 8) Condition variables\nCondition variables coordinate state changes, not ownership.\n\nBehavior:\n\n- `pthread_cond_wait()` atomically releases mutex and sleeps.\n- Wakeup requires re-acquiring mutex.\n- Spurious wakeups occur by design.\n\nCorrect pattern:\n\n```c\npthread_mutex_lock(&m);\nwhile (!ready) {\n    pthread_cond_wait(&cv, &m);\n}\n/* consume ready state */\npthread_mutex_unlock(&m);\n```\n\nImplementation note:\n\n- Typical glibc condvar paths use futex wait/requeue patterns.\n\n### 9) Semaphores\nSemaphores represent available permits.\n\nTypes:\n\n- Counting semaphore: allow N concurrent holders.\n- Binary semaphore: 0/1 signaling primitive.\n\nDifference from mutex:\n\n- Semaphore does not enforce owner identity; any thread can `sem_post`.\n\nUse cases:\n\n- Producer-consumer queues, connection pools, rate limiting tokens.\n\n### 10) Lock-free data structures\nCommon patterns:\n\n- Michael-Scott queue: lock-free MPMC queue using CAS on head/tail links.\n- Treiber stack: lock-free stack, simple but ABA-prone.\n- SPSC ring buffer: one producer/one consumer with memory barriers and index discipline, usually without atomic read-modify-write operations; widely used in DPDK and high-rate telemetry paths.\n\nMemory reclamation:\n\n- Hazard pointers: per-thread protected pointers prevent premature free.\n- Epoch-based reclamation: defer frees until no thread remains in prior epoch.\n\nWithout reclamation discipline, lock-free code becomes use-after-free code.\n\n### 11) False sharing\nFalse sharing occurs when independent variables share one cache line and are written by different cores.\n\nImpact:\n\n- Cache-line ping-pong across cores/sockets, often producing large latency and throughput collapse.\n\nMitigation:\n\n- Align and pad hot counters/flags to cache line boundaries (`alignas(64)`, `__cacheline_aligned`).\n- Partition per-core/per-NUMA-node and aggregate later.\n\nDetection:\n\n```bash\nperf c2c record -a -- sleep 10\nperf c2c report --stdio\n```\n\n### 12) Kernel synchronization primitives (reference)\n- `spinlock_t`: spinning lock; must not sleep while held.\n- `mutex`: sleepable mutual exclusion; not for hard IRQ context.\n- `rwsem`: sleepable reader-writer semaphore.\n- `completion`: one-shot wait/notify for event completion.\n- `seqlock`/seqcount: readers retry on writer progress, excellent for small read-mostly scalar sets.\n- `atomic_t` / `atomic64_t`: kernel atomic wrappers with explicit ordering APIs.\n\n### 13) Performance comparison (approximate)\nNumbers below are order-of-magnitude guidance; CPU generation, NUMA topology, and contention patterns dominate real results.\n\n| Mechanism | Uncontended cost | Contended cost | Use case |\n|---|---|---|---|\n| Spinlock | ~2-5 ns | wastes CPU | ISR or <1 us critical section |\n| Futex/mutex | ~20-50 ns | ~1-5 us | General-purpose blocking synchronization |\n| RCU read side | ~0-2 ns | N/A | Read-heavy shared kernel data |\n| CAS (atomic) | ~5 ns | retries/backoff | Counter, single-word state transitions |\n| SPSC ring buffer | ~1-3 ns | N/A | One producer/one consumer queue |\n\n## Operational Relevance\n- AI inference/training services: queue handoff design determines whether model-serving threads block or stay CPU-resident.\n- HPC and quant: tail latency is often lock contention plus cross-socket coherence traffic, not raw compute shortage.\n- GPU platforms: scheduler and runtime coordination threads can deadlock or jitter when mutex/condvar policy is wrong.\n- Distributed systems: one noisy lock in a metadata service can cascade into global timeout storms.\n\nIn practice, synchronization choices are architecture decisions, not implementation details.\n\n## Debugging / Failure Scenarios\n### 1) High tail latency from lock contention\nGoal: prove contention hot locks and measure wait time.\n\n```bash\nperf lock record -p <pid> -- sleep 20\nperf lock report\nperf stat -p <pid> -e context-switches,cpu-migrations,cache-misses -- sleep 20\n```\n\nIf `perf lock` is unavailable in environment, use userspace probes (`bpftrace`/uprobes) around lock wrappers.\n\n### 2) Process appears CPU-bound but throughput is flat\nGoal: detect spin-wait and false sharing.\n\n```bash\nperf top -p <pid>\nperf c2c record -p <pid> -- sleep 15\nperf c2c report --stdio\n```\n\nSigns:\n\n- Large cycles in spin loops.\n- Heavy HITM (modified-line transfer) between cores on shared cache lines.\n\n### 3) Threads blocked in mutex/condvar unexpectedly\nGoal: verify futex wait behavior and wakeup paths.\n\n```bash\nstrace -f -tt -e futex -p <pid>\ncat /proc/<pid>/status | rg 'State|Threads|voluntary_ctxt_switches|nonvoluntary_ctxt_switches'\n```\n\nIf wakeups are missing, inspect condition predicate logic and ensure wait loop uses `while`, not `if`.\n\n### 4) RCU stall or delayed reclamation in kernel path\nGoal: confirm grace-period delays and identify long readers.\n\n```bash\ndmesg | rg -i 'rcu|stall'\ncat /sys/kernel/debug/rcu/rcu_pending 2>/dev/null || true\n```\n\nLong non-preemptible readers or CPU starvation can delay grace periods and retain old versions unexpectedly.\n\n### 5) Priority inversion under mixed-priority workloads\nGoal: detect high-priority waiters blocked by low-priority owners.\n\n```bash\nchrt -p <pid>\nperf sched record -p <pid> -- sleep 15\nperf sched latency\n```\n\nUse PI mutex/futex for critical lock paths in real-time-sensitive components.\n\n## Observability\nUseful continuous signals:\n\n1. Lock wait distributions (not only averages).\n2. Context-switch rate and runqueue latency by thread pool.\n3. Cache-to-cache transfer and false-sharing indicators.\n4. Futex syscall rate (`FUTEX_WAIT`, `FUTEX_WAKE`) and wakeup latency.\n5. RCU grace-period and callback backlog for kernel-intensive hosts.\n\nUseful commands:\n\n```bash\nperf lock report\nperf c2c report --stdio\nperf sched latency\nperf stat -e context-switches,cpu-migrations,cache-misses,LLC-load-misses -p <pid> -- sleep 10\ncat /proc/<pid>/sched\ncat /proc/<pid>/status\n```\n\nFor user-space lock hotspots in production, combine `perf` call graphs with targeted `bpftrace` histograms around mutex/futex wrappers.\n\n## References\n- Ulrich Drepper, Futexes Are Tricky: https://www.akkadia.org/drepper/futex.pdf\n- Kernel RCU documentation (Paul E. McKenney and contributors): https://docs.kernel.org/RCU/index.html\n- LKMM (Linux Kernel Memory Model) docs: https://docs.kernel.org/dev-tools/lkmm/index.html\n- LKMM ordering guide: https://docs.kernel.org/dev-tools/lkmm/docs/ordering.html\n- Preshing on Programming, acquire/release semantics: https://preshing.com/20120913/acquire-and-release-semantics/\n- Preshing on Programming, acquire/release fences: https://preshing.com/20130922/acquire-and-release-fences/\n- `futex(2)` man page: https://man7.org/linux/man-pages/man2/futex.2.html\n- `pthread_mutex_init(3)` man page: https://man7.org/linux/man-pages/man3/pthread_mutex_init.3.html\n- `pthread_rwlock_init(3p)` man page: https://man7.org/linux/man-pages/man3/pthread_rwlock_init.3p.html\n- `sem_init(3)` man page: https://man7.org/linux/man-pages/man3/sem_init.3.html\n- `perf-c2c(1)` man page: https://man7.org/linux/man-pages/man1/perf-c2c.1.html\n- DPDK ring library documentation: https://doc.dpdk.org/guides/prog_guide/ring_lib.html\n- CppCon lock-free talks (search): https://www.youtube.com/results?search_query=CppCon+lock-free+programming\n- CPPNOW lock-free talks (search): https://www.youtube.com/results?search_query=CPPNOW+lock-free+programming\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Synchronization on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Synchronization is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Synchronization is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-memory-ordering-and-cpu-guarantees",
+      "title": "1) Memory ordering and CPU guarantees",
+      "level": 3
+    },
+    {
+      "id": "2-atomic-operations",
+      "title": "2) Atomic operations",
+      "level": 3
+    },
+    {
+      "id": "3-spinlocks",
+      "title": "3) Spinlocks",
+      "level": 3
+    },
+    {
+      "id": "4-mutex-pthreads-and-kernel",
+      "title": "4) Mutex (pthreads and kernel)",
+      "level": 3
+    },
+    {
+      "id": "5-futex-deep-dive",
+      "title": "5) Futex deep dive",
+      "level": 3
+    },
+    {
+      "id": "6-rcu-read-copy-update",
+      "title": "6) RCU (Read-Copy-Update)",
+      "level": 3
+    },
+    {
+      "id": "7-reader-writer-locks",
+      "title": "7) Reader-writer locks",
+      "level": 3
+    },
+    {
+      "id": "8-condition-variables",
+      "title": "8) Condition variables",
+      "level": 3
+    },
+    {
+      "id": "9-semaphores",
+      "title": "9) Semaphores",
+      "level": 3
+    },
+    {
+      "id": "10-lock-free-data-structures",
+      "title": "10) Lock-free data structures",
+      "level": 3
+    },
+    {
+      "id": "11-false-sharing",
+      "title": "11) False sharing",
+      "level": 3
+    },
+    {
+      "id": "12-kernel-synchronization-primitives-reference",
+      "title": "12) Kernel synchronization primitives (reference)",
+      "level": 3
+    },
+    {
+      "id": "13-performance-comparison-approximate",
+      "title": "13) Performance comparison (approximate)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-high-tail-latency-from-lock-contention",
+      "title": "1) High tail latency from lock contention",
+      "level": 3
+    },
+    {
+      "id": "2-process-appears-cpu-bound-but-throughput-is-flat",
+      "title": "2) Process appears CPU-bound but throughput is flat",
+      "level": 3
+    },
+    {
+      "id": "3-threads-blocked-in-mutexcondvar-unexpectedly",
+      "title": "3) Threads blocked in mutex/condvar unexpectedly",
+      "level": 3
+    },
+    {
+      "id": "4-rcu-stall-or-delayed-reclamation-in-kernel-path",
+      "title": "4) RCU stall or delayed reclamation in kernel path",
+      "level": 3
+    },
+    {
+      "id": "5-priority-inversion-under-mixed-priority-workloads",
+      "title": "5) Priority inversion under mixed-priority workloads",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

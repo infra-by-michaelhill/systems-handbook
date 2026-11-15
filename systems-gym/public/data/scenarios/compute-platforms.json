@@ -1,0 +1,522 @@
+{
+  "topic": "compute-platforms",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "compute-platforms-scenario-01",
+      "topic": "compute-platforms",
+      "title": "Large GPU Job Pending While Capacity Looks Free",
+      "context": "A 128-GPU training job has been pending for hours. Users point at `sinfo` and insist there are many free GPUs in the cluster. The queue reason alternates between `Priority` and `Resources`, and operators are split between blaming Slurm fairshare, fragmentation, or a hidden reservation. You need to determine whether the real blocker is policy, fit, or future reservation behavior before you change scheduling knobs.",
+      "relatedPages": [
+        "compute-platforms/slurm.md",
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+        "compute-platforms/slurm-partitions-qos-and-preemption.md",
+        "compute-platforms/resource-scheduling.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "pending-jobs",
+        "fairshare",
+        "fragmentation"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-01-f1",
+          "question": "What do you check first to separate a policy blocker from a placement blocker?",
+          "answer": "Start with the job's live scheduling evidence instead of cluster-wide averages. Inspect the pending reason, priority components, eligible partitions, reservation state, and the actual node shape required by the job. A large tightly coupled job can remain legitimately blocked even when many individual GPUs are free if the free capacity is fragmented, reserved, or fenced by partition or QOS policy.\n\nThe key operator move is to debug from job fit and scheduler reasoning outward, not from a superficial free-GPU count.",
+          "hint": "Free GPUs are not the same thing as a valid contiguous fit for a large job.",
+          "answerChecklist": [
+            "inspect pending reason and priority inputs first",
+            "compare requested job shape with actual schedulable node layout",
+            "check reservations, partitions, and QOS before changing policy"
+          ],
+          "expectedSignals": [
+            "job pending reason and priority data",
+            "eligible partitions or reservations",
+            "node shape fragmentation versus requested placement"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-01-f2",
+          "question": "Why can `sinfo` showing free GPUs still be consistent with `PENDING (Resources)` for this job?",
+          "answer": "Because Slurm schedules complete job shapes, not just aggregate free devices. Large jobs may require simultaneous availability across a specific partition, walltime window, topology slice, or reservation boundary. If the free GPUs are spread across incompatible nodes, held for a higher-priority reservation, or blocked by partition and QOS rules, the scheduler is still correct to report a resource fit problem.\n\nThe useful lesson is that cluster supply must be interpreted through scheduler policy and topology, not raw utilization counters.",
+          "answerChecklist": [
+            "distinguish aggregate free capacity from a schedulable fit",
+            "include topology, reservation, and policy constraints in the explanation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-02",
+      "topic": "compute-platforms",
+      "title": "New GPU Nodes Join the Fleet but Underperform Immediately",
+      "context": "A new rack of GPU nodes passes basic reachability checks and joins production. Jobs launch successfully, but step time and collective performance are consistently worse on the new cohort. Users suspect software regressions, but the degradation is tightly correlated to the newly commissioned hosts. You need to decide whether the issue is application-level, scheduler-level, or a commissioning miss in topology, firmware, or health gating.",
+      "relatedPages": [
+        "compute-platforms/cluster-lifecycle-and-provisioning.md",
+        "compute-platforms/gpu-node-bringup-and-health.md",
+        "compute-platforms/cluster-observability.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "commissioning",
+        "gpu-nodes",
+        "topology",
+        "bringup"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-02-f1",
+          "question": "What is the right diagnosis frame once the regression is clearly cohort-correlated to new nodes?",
+          "answer": "Treat it as a lifecycle and admission problem first, not an application regression. If the slowdown tracks a newly commissioned hardware cohort, the leading hypotheses are BIOS power profile, firmware drift, PCIe or GPU/NIC topology mismatch, missing burn-in validation, or a hidden image and driver skew. The first job is to compare the new nodes against a known-good cohort at the hardware and provisioning boundary.\n\nThis keeps you from burning time on model-level theories before disproving a far more likely node-class issue.",
+          "answerChecklist": [
+            "treat the problem as commissioning or admission drift first",
+            "compare new nodes directly against known-good nodes"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-02-f2",
+          "question": "Which admission gates should have prevented these nodes from taking production work if the fleet were operating correctly?",
+          "answer": "Production admission should have required validated topology, correct firmware and BIOS baseline, matching driver and runtime stack, active telemetry, and successful burn-in or benchmark checks. A node being reachable and registered with the scheduler is not enough. Trustworthy admission means the node has proven it behaves like the intended performance class.\n\nIf a bad cohort reached production, the platform failure is not only the node state itself but the missing gate that allowed it in.",
+          "answerChecklist": [
+            "call out topology, firmware, driver, telemetry, and burn-in gates",
+            "distinguish reachable from production-ready"
+          ],
+          "expectedSignals": [
+            "commissioning report or topology snapshot",
+            "image and firmware revision parity",
+            "burn-in or canary benchmark variance"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-03",
+      "topic": "compute-platforms",
+      "title": "Distributed Training Hangs During Collective Operations",
+      "context": "A multi-node training job runs for nearly two hours and then appears to hang during a communication-heavy phase. GPU utilization drops unevenly, NCCL logs are sparse, and the network team says the fabric looks mostly quiet. Application engineers argue that the model code is deadlocked. You need to determine whether the real issue is in collective topology, transport selection, a straggling node, or the higher-level framework.",
+      "relatedPages": [
+        "compute-platforms/collective-communication.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "compute-platforms/cluster-observability.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "nccl",
+        "collectives",
+        "ucx",
+        "hang"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-03-f1",
+          "question": "What is the first useful split when a collective appears to hang with little obvious error output?",
+          "answer": "First separate framework logic from communication substrate reality by proving what transport path and cohort behavior the job is actually using. Check whether one rank or node is lagging, whether NCCL or UCX selected the expected transport, and whether the topology forces a slower or broken path between some participants. A collective hang often reflects one weak participant or an unexpected transport fallback rather than a clean application-level deadlock.\n\nThe right operator move is to ask what communication path the job really took, not what path you assumed it would take.",
+          "hint": "Start by proving chosen transport and rank behavior, not by reading model code first.",
+          "answerChecklist": [
+            "separate communication substrate from model logic",
+            "verify chosen transport and rank or node straggler behavior",
+            "inspect topology assumptions explicitly"
+          ],
+          "expectedSignals": [
+            "NCCL or UCX transport selection details",
+            "rank-level step or collective timing variance",
+            "node-local health or thermal anomalies"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-03-f2",
+          "question": "Why does a mostly idle fabric not clear the communication stack as a suspect?",
+          "answer": "Because a bad transport choice, topology mismatch, or one slow participant can prevent the collective from ever driving the fabric hard. If traffic is routed through the wrong path, staged through host memory, or blocked waiting on a lagging rank, the network may look quiet precisely because the communication substrate is failing before it can saturate the wire.\n\nA quiet fabric can therefore be evidence of bad path selection or synchronization loss, not proof that communication is healthy.",
+          "answerChecklist": [
+            "quiet network does not imply healthy collective behavior",
+            "include transport fallback, topology mismatch, and straggler effects"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-04",
+      "topic": "compute-platforms",
+      "title": "Same Job Script Behaves Differently on Two Clusters",
+      "context": "A job script that has been reliable on one cluster starts failing or slowing down on another cluster that supposedly has the same scheduler and similar hardware. Users insist the clusters are equivalent, but operators suspect hidden environment drift. Containers are used in some workflows, but modules are still part of the site runtime interface. You need to determine whether the difference is code, environment, scheduler launch semantics, or host-coupled runtime state.",
+      "relatedPages": [
+        "compute-platforms/environment-modules-and-reproducibility.md",
+        "compute-platforms/mpi-runtime-and-job-launch.md",
+        "compute-platforms/slurm-job-launch-and-runtime.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "modules",
+        "reproducibility",
+        "mpi",
+        "runtime"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-04-f1",
+          "question": "What is the correct diagnosis frame when the same script diverges across nominally similar clusters?",
+          "answer": "Treat it as an environment resolution and launch-path problem until proven otherwise. The script is only one layer; actual behavior also depends on modules, runtime library paths, scheduler-provided environment, MPI or PMIx integration, driver stack, and host-coupled fabric or CUDA boundaries. Two clusters with the same scheduler can still expose meaningfully different execution environments.\n\nThe first job is to capture and compare the effective runtime environment, not just the script text.",
+          "answerChecklist": [
+            "focus on effective runtime environment rather than script text alone",
+            "include modules, launch path, and host-coupled runtime state"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-04-f2",
+          "question": "Why do reproducibility failures often show up first as performance regressions rather than clean crashes?",
+          "answer": "Because many environment mismatches still produce a runnable process, just not the intended one. Wrong library order, different MPI or CUDA ABI boundaries, leaked shell variables, or a different host-side communication path can preserve correctness while degrading throughput, startup latency, or collective efficiency. That makes environment drift easy to miss if you only watch for hard failures.\n\nIn cluster operations, reproducibility is often a performance discipline before it becomes a correctness discipline.",
+          "answerChecklist": [
+            "environment drift can preserve correctness while hurting performance",
+            "treat reproducibility as both performance and correctness work"
+          ],
+          "expectedSignals": [
+            "module list or environment diff",
+            "launcher and PMI or PMIx behavior",
+            "library and runtime path differences"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-05",
+      "topic": "compute-platforms",
+      "title": "Shared Filesystem Looks Healthy but Jobs Stall on Metadata",
+      "context": "The storage team reports that the cluster filesystem is up and serving bandwidth, yet large training and preprocessing jobs are slowing down across many nodes. Aggregate throughput charts look acceptable, but job startup and checkpoint phases are much worse than normal. Users say the storage layer cannot be the issue because bulk read bandwidth is not saturated. You need to decide whether this is a metadata, small-file, or queueing problem rather than a pure bandwidth shortage.",
+      "relatedPages": [
+        "compute-platforms/hpc-storage.md",
+        "compute-platforms/cluster-observability.md",
+        "compute-platforms/workload-isolation.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "storage",
+        "metadata",
+        "lustre",
+        "checkpointing"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-05-f1",
+          "question": "What is the first useful mental split when storage throughput looks fine but jobs still stall?",
+          "answer": "Separate bulk bandwidth from metadata and access-pattern behavior. Shared filesystems can look healthy at the aggregate throughput layer while jobs are actually bottlenecked on metadata storms, small-file fan-out, startup directory walks, or checkpoint queueing behavior. In cluster storage, 'not bandwidth-saturated' does not mean 'not storage-limited.'\n\nThe right move is to ask what operation class got slower: sequential bulk transfer, metadata lookup, namespace traversal, or many-client checkpoint bursts.",
+          "answerChecklist": [
+            "separate bandwidth issues from metadata and access-pattern issues",
+            "identify the operation class that actually regressed"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-05-f2",
+          "question": "Which shared-cluster behaviors make metadata and small-file problems cluster-wide rather than workload-local?",
+          "answer": "Many jobs hitting the same namespace patterns, checkpoint cadence, or scratch layout can turn a localized workload habit into a cluster-wide coordination problem. Startup bursts, repeated directory scans, and lots of tiny file operations create shared contention on metadata services even when data servers still show usable bandwidth. That is why the filesystem can look 'up' while user-visible progress collapses.\n\nOperators need to understand both the storage internals and the workload shape to explain these incidents correctly.",
+          "answerChecklist": [
+            "cluster-wide metadata pressure can come from shared workload behavior",
+            "healthy bulk bandwidth does not eliminate namespace contention"
+          ],
+          "expectedSignals": [
+            "metadata operation backlog or latency",
+            "small-file or directory traversal patterns",
+            "checkpoint burst correlation across jobs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-06",
+      "topic": "compute-platforms",
+      "title": "Controller Failover Preserves Jobs but the Queue Freezes",
+      "context": "A planned network maintenance event takes out the primary `slurmctld`. Running jobs keep going, but new submissions hang, `squeue` becomes sluggish, and users report that the backup controller appears active without actually advancing the queue. Operators need to decide whether this is a clean failover with residual latency, a bad `StateSaveLocation` handoff, or a wider trust and config continuity problem.",
+      "relatedPages": [
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "compute-platforms/slurm.md",
+        "sre/incident-management.md",
+        "distributed-systems/consensus.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "ha",
+        "controller-failover",
+        "queue-freeze"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-06-f1",
+          "question": "What do you check first to decide whether the backup controller is truly authoritative or only looks alive?",
+          "answer": "Check active-controller identity, controller RPC health, scheduler-loop progress, and whether the backup has current shared state and matching trust or config inputs. A failover is only successful if the backup can both answer clients and make correct new decisions. Running jobs surviving on nodes does not prove that the control plane has resumed authority.",
+          "hint": "Do not confuse surviving data plane with restored control plane.",
+          "answerChecklist": [
+            "verify which controller is actually active",
+            "check scheduler-loop and RPC progress, not only process liveness",
+            "confirm fresh shared state and trust or config continuity"
+          ],
+          "expectedSignals": [
+            "active controller identity",
+            "controller RPC latency",
+            "scheduler cycle progress and state-save freshness"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-06-f2",
+          "question": "Why is slow or stale shared controller state a more dangerous HA failure than a simple short controller outage?",
+          "answer": "Because a short outage is obvious and usually recovers cleanly once authority returns, while stale or inconsistent state can bring the cluster back in a partially wrong world. That can freeze queues, lose recent decisions, or trigger destructive reconciliation while appearing healthier than a hard-down controller. Bad state continuity corrupts control-plane truth, which is worse than temporary absence.",
+          "answerChecklist": [
+            "stale state can create incorrect reconciliation after failover",
+            "partially wrong control-plane truth is often worse than a clean brief outage"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-07",
+      "topic": "compute-platforms",
+      "title": "User Says the Job Disappeared but the Cluster Is Healthy",
+      "context": "A user reports that a job 'vanished' after failing overnight. `squeue` does not show it, dashboards look healthy, and on-call suspects a scheduler bug. Another operator argues that the team is reading the wrong state plane and that the real issue is whether the failure happened at admission, launch, runtime, or accounting visibility.",
+      "relatedPages": [
+        "compute-platforms/slurm-command-model-and-daily-usage.md",
+        "compute-platforms/slurm-job-launch-and-runtime.md",
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "software-engineering/cli-scripting.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "cli",
+        "squeue",
+        "sacct"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-07-f1",
+          "question": "What is the first useful split when a user says a job disappeared but live queue views are empty?",
+          "answer": "Separate live scheduler state from historical accounting and step-runtime state. A job absent from `squeue` may have completed, failed, or never reached the live queue in the way the user assumes. The first move is to query the right plane: live queue, terminal history, or controller detail. Without that split, operators can mistake ordinary lifecycle transitions for scheduler corruption.",
+          "hint": "Start by asking which subsystem should still know about this job right now.",
+          "answerChecklist": [
+            "separate live queue view from accounting and runtime history",
+            "use the correct command family for the job phase you are investigating",
+            "do not assume empty squeue means scheduler data loss"
+          ],
+          "expectedSignals": [
+            "squeue versus sacct result mismatch",
+            "scontrol job detail if still controller-visible",
+            "launch or step logs for runtime failure"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-07-f2",
+          "question": "Why is this class of incident often a command-model problem before it is a scheduler problem?",
+          "answer": "Because Slurm exposes different truths through different command families, and operators often project one command's semantics onto another. If you query a historical question with a live-state tool, or a step-runtime problem with an admission tool, the system looks contradictory when it is actually being precise. Understanding the command model is what keeps routine lifecycle behavior from being escalated as control-plane corruption.",
+          "answerChecklist": [
+            "different commands answer different lifecycle questions",
+            "apparent contradiction often comes from using the wrong command plane"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-08",
+      "topic": "compute-platforms",
+      "title": "Cluster Looks Half Empty but Large Training Jobs Still Wait for Hours",
+      "context": "A compute cluster shows many apparently free GPUs across several partitions, yet multi-node distributed training jobs continue to pend for hours while smaller jobs start quickly. Researchers argue the scheduler is underutilizing the fleet, but operators suspect the problem is deeper than raw free-device count. You need to determine whether the real issue is fragmentation, gang-scheduling shape, policy design, or control-plane assumptions about what 'free' really means.",
+      "relatedPages": [
+        "compute-platforms/foundations.md",
+        "compute-platforms/resource-scheduling.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "foundations",
+        "fragmentation",
+        "gang-scheduling",
+        "utilization"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-08-f1",
+          "question": "What is the first useful split when aggregate free GPUs look high but large jobs still do not start?",
+          "answer": "Separate inventory totals from allocatable shape. Large distributed jobs need the right combination of node count, GPU locality, partition eligibility, and fabric health all at the same time. A cluster can look underutilized in aggregate while being effectively full for gang-scheduled jobs if free GPUs are scattered across the wrong nodes or policy buckets. The first step is to inspect whether the job's requested shape can actually be assembled from the current free topology.",
+          "hint": "For tightly coupled jobs, 'free' only counts if it is free in the right shape.",
+          "answerChecklist": [
+            "compare aggregate free inventory with the requested placement shape",
+            "check topology, partition, and locality constraints",
+            "treat fragmentation as a policy and topology problem, not only a utilization number"
+          ],
+          "expectedSignals": [
+            "free GPUs spread across many nodes without enough contiguous fit",
+            "pending reasons tied to partition, QOS, or topology constraints",
+            "small jobs backfilling around large gang-scheduled requests"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-08-f2",
+          "question": "Why can pushing for higher nominal utilization make this class of cluster worse for users?",
+          "answer": "Because maximizing instantaneous occupancy often increases fragmentation and reduces the scheduler's ability to admit large, high-value jobs promptly. If the platform fills every gap with small work, it can raise utilization while lowering delivered useful GPU-hours for the workloads the cluster exists to serve. Good cluster operations optimize for completed useful work under the actual job mix, not for a single utilization number.",
+          "answerChecklist": [
+            "nominal utilization and useful throughput are different objectives",
+            "aggressive backfill can hurt large-job latency and delivered value"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-09",
+      "topic": "compute-platforms",
+      "title": "Design the GPU Health-Check Pipeline for a 10,000-GPU Cluster",
+      "context": "You are responsible for fleet health policy on a 10,000-GPU training cluster. The platform needs to catch bad GPUs, bad nodes, and bad interconnect paths before they poison large jobs, but every false positive drains expensive capacity and every intrusive health test competes with real user work. Design the health-check pipeline: what you test continuously versus opportunistically, how often you test, what constitutes failure, and how nodes move through quarantine, remediation, and return-to-service.",
+      "relatedPages": [
+        "compute-platforms/gpu-node-bringup-and-health.md",
+        "compute-platforms/cluster-observability.md",
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "observability/gpu-health-and-failure-signals.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gpu-health",
+        "fleet-operations",
+        "quarantine",
+        "design"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-09-f1",
+          "question": "What is the false-positive cost of your design, and how do you keep health automation from draining too much good capacity?",
+          "answer": "The false-positive cost is lost useful GPU-hours, queue growth, and reduced trust in the health system. A sound design separates hard failures from weak signals, uses multi-signal correlation before draining, and stages remediation so one suspicious event does not immediately remove healthy nodes from service. The health pipeline should spend confidence carefully because every unnecessary drain is an availability and cost decision, not just an ops inconvenience.",
+          "answerChecklist": [
+            "name lost GPU-hours and queue impact as the real false-positive cost",
+            "separate hard-drain signals from trend-only or review-required signals",
+            "use multi-signal correlation and staged remediation before removing capacity"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-09-f2",
+          "question": "How do you handle nodes that fail intermittently instead of cleanly?",
+          "answer": "Treat flapping nodes as a lifecycle-policy problem, not a binary pass-fail problem. The design should track recent failure history, cohort correlation, and job-impact evidence so intermittent offenders are escalated from observe to quarantine to burn-in instead of bouncing indefinitely between healthy and unhealthy. Otherwise the fleet keeps reintroducing low-confidence capacity into large jobs where the blast radius is highest.",
+          "answerChecklist": [
+            "track failure history and flapping patterns over time",
+            "escalate intermittent nodes through stronger quarantine states instead of endless reentry",
+            "weight job-impact evidence more heavily than isolated one-off events"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-09-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "The likely failure mode is optimizing for one class of defect while missing another or turning the health system itself into a capacity destroyer. A design that is too passive ships bad nodes into expensive jobs; a design that is too aggressive creates self-inflicted scarcity and operator override culture. The answer should therefore state what class of failure your policy is most likely to miss or overreact to and how you would detect that drift in the health program itself.",
+          "answerChecklist": [
+            "identify whether the design is more likely to miss subtle faults or over-drain healthy nodes",
+            "acknowledge that health policy can fail by blindness or by capacity destruction",
+            "define feedback signals that show the health system itself is drifting out of balance"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compute-platforms-scenario-10",
+      "topic": "compute-platforms",
+      "title": "Add Topology-Aware Scheduling to an Existing Slurm Cluster",
+      "context": "Your Slurm cluster currently schedules mostly by raw resource fit, but larger distributed jobs are increasingly sensitive to NVLink islands, rack locality, and fabric oversubscription domains. You need to introduce topology-aware scheduling without making the cluster unusably fragmented for ordinary jobs. Design the constraint model: what topology dimensions become explicit scheduler constraints, which are hard versus soft preferences, and how users express intent without turning every submission into a topology dissertation.",
+      "relatedPages": [
+        "compute-platforms/resource-scheduling.md",
+        "compute-platforms/slurm.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "topology-aware-scheduling",
+        "constraints",
+        "design"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "compute-platforms-scenario-10-f1",
+          "question": "What happens to utilization when you add topology awareness, and how do you justify that tradeoff?",
+          "answer": "Nominal utilization usually falls before useful utilization improves, because the scheduler stops treating all free GPUs as interchangeable. That is a good trade if it raises delivered throughput for the jobs that actually depend on topology and reduces expensive misplacements. The design has to explain which workload classes deserve stricter placement and where softer placement is still acceptable so the cluster does not become artificially scarce for everyone.",
+          "answerChecklist": [
+            "expect nominal packing efficiency to fall before job-quality improves",
+            "justify topology constraints by delivered useful work, not by raw occupancy",
+            "differentiate strict-placement workloads from flexible workloads"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-10-f2",
+          "question": "How do you handle jobs that do not specify topology requirements?",
+          "answer": "The scheduler should supply safe defaults and policy tiers rather than forcing every user to understand hardware topology. Jobs without explicit requirements can be placed with a best-effort policy that prefers good locality when cheap but does not reserve premium topology unnecessarily. The key is to avoid two bad extremes: silently misplacing topology-sensitive jobs and requiring casual users to become fabric experts.",
+          "answerChecklist": [
+            "provide topology defaults instead of requiring expert input on every job",
+            "use best-effort preferences for unspecified jobs while protecting premium placements",
+            "avoid both silent misplacement and excessive user burden"
+          ]
+        },
+        {
+          "id": "compute-platforms-scenario-10-f3",
+          "question": "What is the failure mode of your proposed constraint model?",
+          "answer": "The common failure mode is that the model becomes either too weak to protect communication-heavy jobs or too rigid and fragments the cluster. If the constraints are too implicit, operators still get bad placements with extra complexity. If they are too hard or too numerous, the scheduler spends capacity preserving topology that the workload did not really need. A good answer should state which side your model risks drifting toward and how you would measure that with pending reasons, job outcomes, and topology-fit telemetry.",
+          "answerChecklist": [
+            "identify the risk of under-constraining versus over-constraining placement",
+            "acknowledge fragmentation as a design failure mode, not just an unfortunate side effect",
+            "define telemetry that would show the constraint model is too weak or too rigid"
+          ]
+        }
+      ]
+    }
+  ]
+}

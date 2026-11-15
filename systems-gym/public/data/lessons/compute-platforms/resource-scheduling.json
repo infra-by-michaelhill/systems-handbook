@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-resource-scheduling",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/resource-scheduling",
+  "pagePath": "compute-platforms/resource-scheduling.md",
+  "title": "Resource Scheduling",
+  "estimatedDuration": "7m",
+  "script": "This lesson covers scheduling as the problem of turning requests into safe placement decisions under incomplete, changing information. Schedulers are not only packing engines. They are policy engines, fairness engines, and failure-surface shapers.\n\nThe first useful question is always: what constraint is dominant right now? It may be resource fit, priority, topology, fragmentation, or a policy fence such as reservations and quotas. Many scheduling incidents come from treating all pending work as pure shortage when the real issue is the wrong cluster shape or the wrong governance rule.\n\nGood scheduling policy protects both throughput and predictability. Without fairness, the loudest tenant wins. Without topology awareness, distributed jobs underperform even after they start. Without bounded policies, the platform looks busy but still fails the important jobs.\n\nThe operator habit to build is reading a queue as evidence about policy and fit, not merely as a complaint about capacity. That is how you decide whether to add nodes, adjust requests, modify priority, or redesign placement classes.",
+  "sections": [
+    {
+      "title": "Scheduling Is More Than Packing",
+      "text": "A scheduler decides fit, fairness, and policy at once, so pending work is not automatically a capacity problem.",
+      "startPercent": 0
+    },
+    {
+      "title": "Find The Dominant Constraint",
+      "text": "Operators should separate shortage, fragmentation, topology, and governance before choosing a mitigation.",
+      "startPercent": 36
+    },
+    {
+      "title": "Queue As Evidence",
+      "text": "A backlog tells you something about placement policy and request shape, not just about raw fleet size.",
+      "startPercent": 72
+    }
+  ]
+}

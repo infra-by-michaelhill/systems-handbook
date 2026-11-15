@@ -1,0 +1,141 @@
+{
+  "id": "linux/processes-and-threads",
+  "topic": "linux",
+  "pageId": "linux/processes-and-threads",
+  "pagePath": "linux/processes-and-threads.md",
+  "title": "Processes and Threads",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What actually happens when a multi-threaded service calls `fork()`, and why can that deadlock or crash if the child does anything except `execve()`?",
+    "How do `fork()`, `clone()`, and `execve()` divide responsibility for process creation, thread creation, and image replacement?",
+    "Which `task_struct` fields and `/proc/<pid>/status` fields are most useful for diagnosing scheduler stalls, memory growth, and signal path issues?",
+    "Why can a process show low CPU usage but still exhibit high latency because of context-switch churn and run-queue contention?",
+    "How do PID vs TGID semantics affect signal delivery, debugging, and per-thread vs per-process observability?",
+    "What operational failures produce sustained `D` state tasks, zombie accumulation, or PID exhaustion, and how do you triage each quickly?",
+    "How do container runtimes use `clone()` namespace flags to build isolation boundaries, and where do those boundaries leak operationally?",
+    "When should you prefer a dedicated signal-handling thread or `signalfd()` over ad hoc signal handlers in high-concurrency services?"
+  ],
+  "rawMarkdown": "# Processes and Threads\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. What actually happens when a multi-threaded service calls `fork()`, and why can that deadlock or crash if the child does anything except `execve()`?\n2. How do `fork()`, `clone()`, and `execve()` divide responsibility for process creation, thread creation, and image replacement?\n3. Which `task_struct` fields and `/proc/<pid>/status` fields are most useful for diagnosing scheduler stalls, memory growth, and signal path issues?\n4. Why can a process show low CPU usage but still exhibit high latency because of context-switch churn and run-queue contention?\n5. How do PID vs TGID semantics affect signal delivery, debugging, and per-thread vs per-process observability?\n6. What operational failures produce sustained `D` state tasks, zombie accumulation, or PID exhaustion, and how do you triage each quickly?\n7. How do container runtimes use `clone()` namespace flags to build isolation boundaries, and where do those boundaries leak operationally?\n8. When should you prefer a dedicated signal-handling thread or `signalfd()` over ad hoc signal handlers in high-concurrency services?\n\n## Mental Model\nA Linux process is not just \"a program\". It is a kernel-managed container for:\n\n- An address-space identity (`mm`).\n- A resource-sharing identity (files, FS context, signal handlers).\n- One or more schedulable execution contexts (threads/tasks).\n\nA Linux thread is a task that may share most process resources but still has its own scheduler state, registers, stack, and signal mask.\n\nFor infrastructure systems, the key model is:\n\n- `fork()` duplicates execution context cheaply using copy-on-write (CoW).\n- `clone()` selects which resources are shared vs isolated.\n- `execve()` replaces the user-space image while keeping process identity.\n- `wait*()` completes lifecycle accounting by reaping exited children.\n\n## Control Flow / Architecture\n1. Task creation:\n   - `fork()` creates a new process with mostly copied metadata and CoW memory mappings.\n   - `clone()` creates a new task with explicit sharing/isolation flags.\n2. Thread creation (`pthread_create()` path):\n   - glibc maps pthread creation to `clone()` with thread-sharing flags.\n3. Program replacement:\n   - `execve()` loads new executable image and runtime linker path (`ld.so`) if dynamically linked.\n4. Scheduling and execution:\n   - Runnable tasks are queued by scheduler class/policy and context-switched on cores.\n5. Signal and lifecycle handling:\n   - Signals are delivered to a thread or thread-group, depending on source/type.\n   - Exiting children remain zombies until parent calls `waitpid()`/`wait4()`/`waitid()`.\n6. Container runtime path (high-level):\n   - Runtime uses `clone()` namespace flags, sets up cgroups/mounts/network, then `execve()` for container PID 1.\n\n## Internal Mechanics\n### `task_struct` and process identity\nKey fields that matter operationally:\n\n- `pid`: task ID (thread ID in a thread group).\n- `tgid`: thread-group ID (commonly what users call \"process ID\").\n- `mm`: address-space descriptor (`NULL` for kernel threads).\n- `files`: file-descriptor table pointer.\n- `signal` / `sighand`: shared signal disposition and group signal state.\n- `state` / `exit_state`: scheduler-visible run/sleep/exit state.\n- Scheduler fields (policy, priority, runtime accounting) driving CPU placement and latency behavior.\n\nPID vs TGID:\n\n- Single-thread process: `pid == tgid`.\n- Multi-thread process: each thread has unique `pid` (TID), all share one `tgid`.\n\nUseful `/proc/<pid>/status` fields:\n\n| Field | Why it matters |\n|---|---|\n| `State` | Fast classification: runnable, sleeping, `D` state, zombie |\n| `VmSize`, `VmRSS` | Virtual vs resident memory growth |\n| `Threads` | Thread count drift, oversubscription signals |\n| `SigBlk`, `SigPnd` | Signal masking and pending-signal diagnostics |\n| `voluntary_ctxt_switches`, `nonvoluntary_ctxt_switches` | Blocking vs preempted behavior |\n\n### `fork()` internals and CoW\n`fork()` creates a child task with mostly duplicated metadata and shared physical pages via CoW.\n\nWhat happens conceptually:\n\n1. Kernel allocates child task metadata.\n2. Parent page tables are duplicated, but pages are mapped read-only CoW.\n3. FD table entries reference same open-file descriptions (shared file offsets/flags).\n4. Parent and child diverge lazily on first write fault (CoW page copy).\n\nWhy `fork()` is \"cheap\" but not free:\n\n- Initial memory copy is avoided.\n- CoW faults later can create latency spikes if child writes many pages.\n- Large address spaces make page-table duplication and TLB/cache effects visible.\n- Thread creation via `clone()`/`pthread_create()` is also not free: on modern server systems it is usually in the tens-of-microseconds class, which is why thread churn in hot request paths shows up long before CPU saturates.\n\nWhat is not inherited from `fork()` (high-signal subset):\n\n- Pending signals.\n- Memory locks (`mlock*`).\n- Process-associated record locks.\n- POSIX timers.\n- Outstanding async I/O contexts.\n\n**Forking a multithreaded process**: When `fork()` is called from a multithreaded process, the child gets exactly **one thread** — the one that called `fork()`. All other threads in the parent simply cease to exist in the child. This creates an immediate hazard: if any of those threads held a mutex (e.g., the heap allocator's lock, a logging lock, `libc` internal locks), those mutexes are locked in the child with no thread to unlock them. Calling anything that acquires those locks in the child — including `malloc`, `printf`, or most libc functions — will deadlock.\n\nThe only safe operation after forking a multithreaded process is to call `execve()` immediately. If you need to do work in the child before exec, use `pthread_atfork()` handlers to release locks on fork. This constraint is why Python's `multiprocessing` module uses `spawn` (fork + exec) or `forkserver` mode by default on macOS and in 3.12+.\n\n`vfork()` contract:\n\n- Parent is suspended until child calls `_exit()` or `execve()`.\n- Child runs in parent's address space; unsafe general-purpose use.\n- Use only for immediate exec path with strict discipline.\n\n### `clone()` and sharing model\n`clone()` lets user space choose resource sharing explicitly.\n\nKey flags (subset):\n\n- `CLONE_VM`: share address space.\n- `CLONE_FS`: share cwd/root/umask context.\n- `CLONE_FILES`: share FD table.\n- `CLONE_SIGHAND`: share signal handlers.\n- `CLONE_THREAD`: same thread group (`tgid`).\n- `CLONE_NEWNS`: new mount namespace.\n- `CLONE_NEWPID`: new PID namespace.\n- `CLONE_NEWNET`: new network namespace.\n- `CLONE_NEWUSER`: new user namespace.\n\n`pthread_create()` mapping:\n\n- NPTL uses `clone()` with thread-sharing flags (`CLONE_VM`, `CLONE_FILES`, `CLONE_SIGHAND`, `CLONE_THREAD`, plus TLS/TID bookkeeping flags).\n\nContainer runtime mapping:\n\n- Runtime uses `clone()`/`clone3()` with namespace flags, then mount/network/cgroup setup, then `execve()` of container init process.\n\n### `execve()` replacement semantics\n`execve()` replaces the current process image.\n\nReplaced:\n\n- Code, data, heap, user stack.\n- Most process memory mappings.\n- Signal handlers reset to default except ignored signals.\n\nPersisted:\n\n- PID/TGID identity (process continuity).\n- Credentials (unless setuid/setgid or LSM policy changes apply).\n- Open FDs unless `FD_CLOEXEC`/`O_CLOEXEC` is set.\n\nExecution path (conceptual):\n\n1. Validate executable format and permissions.\n2. Load ELF and interpreter (`PT_INTERP`, usually dynamic linker).\n3. Build new user stack (`argv`, `envp`, auxv).\n4. Apply ASLR layout decisions.\n5. Jump to new program entry.\n\nImportant edge case:\n\n- If one thread in a multithreaded process calls `execve()`, the other threads are terminated as part of image replacement.\n\n### Thread model, TLS, and stacks\nLinux user threading in production is usually NPTL 1:1:\n\n- One user thread maps to one kernel task.\n- Scheduler sees and schedules each thread independently.\n\nGreen-thread runtimes (M:N or cooperative models):\n\n- Runtime multiplexes user coroutines/fibers on a smaller set of kernel threads.\n- Great for concurrency density, but blocking syscalls and CPU pinning must be handled carefully.\n\nTLS and stack:\n\n- TLS is per-thread and used heavily by libc/runtime state.\n- Stack size defaults are influenced by `ulimit -s` and runtime policy.\n- Guard pages detect stack overflow via fault instead of silent corruption.\n\n### Process states and wait semantics\nCommon states:\n\n- `R`: running or runnable.\n- `S`: interruptible sleep.\n- `D`: uninterruptible sleep (usually waiting on I/O/resource).\n- `T`: stopped/traced.\n- `Z`: zombie (exited, not yet reaped).\n- `X`: dead (transient internal terminal state).\n\nZombie lifecycle:\n\n- Child exits, retains minimal kernel metadata (PID, exit status, accounting).\n- Parent must reap with `waitpid()`/`wait4()`/`waitid()`.\n- If parent exits, child is reparented to PID 1 or a subreaper.\n\nSubreaper (`PR_SET_CHILD_SUBREAPER`):\n\n- Critical in container/supervisor stacks so intermediary init processes reap descendants reliably.\n\n### Signals in multithreaded processes\nSignal delivery model:\n\n- Process-directed signals can be delivered to any eligible unblocked thread in group.\n- Thread-directed signals target specific thread (for example synchronous fault signals).\n- Signal masks are per-thread.\n\nConstraints:\n\n- `SIGKILL` and `SIGSTOP` cannot be blocked or handled.\n\nOperationally robust patterns:\n\n- Block signals in workers, centralize handling in a dedicated thread.\n- Or use `signalfd()` to integrate signals into `epoll` event loops.\n\n### Context switching costs\nKernel context switch includes:\n\n- Save/restore registers, stack pointer, instruction pointer.\n- SIMD/FPU state management.\n- TLS pointer and scheduler bookkeeping.\n- Address-space switch and related TLB implications when switching between processes.\n\nCost model:\n\n- Direct switch cost is often sub-microsecond to a few microseconds depending on workload and CPU.\n- Indirect effects (cache/TLB disruption, NUMA locality loss) dominate tail latency under load.\n\nUseful counters:\n\n- `/proc/<pid>/status`: `voluntary_ctxt_switches`, `nonvoluntary_ctxt_switches`.\n- `/proc/stat`: system-wide `ctxt` growth rate.\n\n## Operational Relevance\nWhy this matters in AI/HPC/quant/distributed infra:\n\n- Fork-heavy launcher paths can bottleneck node startup and worker fan-out.\n- Thread oversubscription in compute services inflates context switching and p99 latency.\n- PID namespace and subreaper mistakes create zombie leaks inside containers, causing `pids.max` exhaustion.\n- `D` state accumulation from networked storage or block-layer stalls can make nodes appear healthy but unschedulable.\n- Incorrect signal strategy breaks graceful shutdown, checkpointing, and rolling restart safety.\n\n## Debugging / Failure Scenarios\n### 1) Fork/exec storm with latency spikes\nSymptoms:\n- High context-switch rate, low effective throughput, frequent child churn.\n\nWorkflow:\n```bash\nvmstat 1\npidstat -w -u -r 1\ncat /proc/stat | awk '/ctxt/ {print $2}'\nperf sched record -- sleep 10 && perf sched latency\n```\n\nActions:\n- Confirm whether request path repeatedly forks.\n- Move to worker pools or pre-fork model if churn is avoidable.\n\n### 2) Zombie accumulation\nSymptoms:\n- Growing `Z` count, eventually PID-space pressure or `pids.max` breaches.\n\nWorkflow:\n```bash\nps -eo pid,ppid,state,cmd | awk '$3 ~ /Z/'\npstree -p\nstrace -f -e trace=wait4 -p <parent_pid>\n```\n\nActions:\n- Fix parent reap logic.\n- In containerized services, ensure PID 1 or subreaper behavior is correct.\n\n### 3) Persistent `D` state tasks\nSymptoms:\n- Tasks unkillable with normal signals, high IO wait, queue backlogs.\n\nWorkflow:\n```bash\nps -eLo pid,ppid,tgid,tid,state,wchan:32,comm | awk '$5==\"D\"'\ncat /proc/<pid>/stack\ndmesg -T | rg -i 'blk|scsi|nvme|nfs|timeout|reset|hung'\n```\n\nActions:\n- Localize blocking layer (disk, network filesystem, driver, firmware).\n- Treat as infrastructure fault domain issue, not just application bug.\n\n### 4) Signal handling races in multithreaded service\nSymptoms:\n- Intermittent shutdown hangs, missed reloads, inconsistent interrupt behavior.\n\nWorkflow:\n```bash\ncat /proc/<pid>/status | rg 'Threads|SigBlk|SigIgn|SigCgt'\nstrace -ff -e trace=rt_sigaction,rt_sigprocmask,rt_sigtimedwait -p <pid>\n```\n\nActions:\n- Standardize per-thread masks.\n- Use a dedicated signal thread or `signalfd()` model.\n\n### 5) Container process-tree leak / PID exhaustion\nSymptoms:\n- Pods fail to start children, `fork()` returns `EAGAIN`, cgroup pids at limit.\n\nWorkflow:\n```bash\ncat /sys/fs/cgroup/<cgroup>/pids.current\ncat /sys/fs/cgroup/<cgroup>/pids.max\ncat /proc/1/status | rg 'Name|Pid|PPid|Threads'\n```\n\nActions:\n- Fix init/reaping inside container.\n- Tune `pids.max` only after leak root cause is resolved.\n\n## Observability\nHost-level signals:\n\n```bash\n# System-wide context switch rate\ncat /proc/stat | awk '/ctxt/ {print $2}'\n\n# Total tasks and runnable tasks\ncat /proc/loadavg\n\n# Fork count since boot\ncat /proc/vmstat | awk '/nr_forks/ {print $2}'\n\n# CPU pressure (stall indicator)\ncat /proc/pressure/cpu\n```\n\nProcess-level signals:\n\n```bash\ncat /proc/<pid>/status\ncat /proc/<pid>/sched\ncat /proc/<pid>/wchan\nls /proc/<pid>/fd | wc -l\n```\n\n`/proc/<pid>/fd` is the fastest first check when latency or child-process bugs turn out to be descriptor leaks rather than scheduler problems.\n\nCgroup-level signals:\n\n```bash\ncat /sys/fs/cgroup/<group>/pids.current\ncat /sys/fs/cgroup/<group>/pids.max\ncat /sys/fs/cgroup/<group>/cpu.stat\n```\n\nUseful continuous tools:\n\n```bash\npidstat -w -u -r -t 1\nps -eLo pid,ppid,tgid,tid,psr,pcpu,state,comm --sort=-pcpu\nperf sched timehist\n```\n\nRecommended alerts:\n\n- Sustained zombie count growth.\n- `pids.current / pids.max` above threshold.\n- Persistent `D` state task count > 0 on critical nodes.\n- Sudden increase in nonvoluntary context switches and CPU pressure.\n\n## References\n- Linux kernel docs: `/proc` filesystem: https://docs.kernel.org/filesystems/proc.html\n- Linux kernel docs: scheduler documentation index: https://docs.kernel.org/scheduler/index.html\n- Linux kernel docs: CFS design: https://docs.kernel.org/scheduler/sched-design-CFS.html\n- Linux kernel docs: cgroup v2 (pids controller context): https://docs.kernel.org/admin-guide/cgroup-v2.html\n- man page: `fork(2)`: https://man7.org/linux/man-pages/man2/fork.2.html\n- man page: `clone(2)`: https://man7.org/linux/man-pages/man2/clone.2.html\n- man page: `execve(2)`: https://man7.org/linux/man-pages/man2/execve.2.html\n- man page: `waitpid(2)`: https://man7.org/linux/man-pages/man2/waitpid.2.html\n- man page: `prctl(2)` (`PR_SET_CHILD_SUBREAPER`): https://man7.org/linux/man-pages/man2/prctl.2.html\n- man page: `pthread_create(3)`: https://man7.org/linux/man-pages/man3/pthread_create.3.html\n- man page: `signalfd(2)`: https://man7.org/linux/man-pages/man2/signalfd.2.html\n- LWN: NPTL background: https://lwn.net/Articles/10710/\n- LWN: `clone3()` design and documentation work: https://lwn.net/Articles/803209/\n- Linux Plumbers talk (process creation path relevance): https://lpc.events/event/16/contributions/1213/\n- Brendan Gregg Linux performance methods: https://www.brendangregg.com/linuxperf.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Processes and Threads on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Processes and Threads is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Processes and Threads is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "task_struct-and-process-identity",
+      "title": "`task_struct` and process identity",
+      "level": 3
+    },
+    {
+      "id": "fork-internals-and-cow",
+      "title": "`fork()` internals and CoW",
+      "level": 3
+    },
+    {
+      "id": "clone-and-sharing-model",
+      "title": "`clone()` and sharing model",
+      "level": 3
+    },
+    {
+      "id": "execve-replacement-semantics",
+      "title": "`execve()` replacement semantics",
+      "level": 3
+    },
+    {
+      "id": "thread-model-tls-and-stacks",
+      "title": "Thread model, TLS, and stacks",
+      "level": 3
+    },
+    {
+      "id": "process-states-and-wait-semantics",
+      "title": "Process states and wait semantics",
+      "level": 3
+    },
+    {
+      "id": "signals-in-multithreaded-processes",
+      "title": "Signals in multithreaded processes",
+      "level": 3
+    },
+    {
+      "id": "context-switching-costs",
+      "title": "Context switching costs",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-forkexec-storm-with-latency-spikes",
+      "title": "1) Fork/exec storm with latency spikes",
+      "level": 3
+    },
+    {
+      "id": "2-zombie-accumulation",
+      "title": "2) Zombie accumulation",
+      "level": 3
+    },
+    {
+      "id": "3-persistent-d-state-tasks",
+      "title": "3) Persistent `D` state tasks",
+      "level": 3
+    },
+    {
+      "id": "4-signal-handling-races-in-multithreaded-service",
+      "title": "4) Signal handling races in multithreaded service",
+      "level": 3
+    },
+    {
+      "id": "5-container-process-tree-leak-pid-exhaustion",
+      "title": "5) Container process-tree leak / PID exhaustion",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

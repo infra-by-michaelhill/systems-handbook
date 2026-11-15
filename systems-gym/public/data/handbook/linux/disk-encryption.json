@@ -1,0 +1,143 @@
+{
+  "id": "linux/disk-encryption",
+  "topic": "linux",
+  "pageId": "linux/disk-encryption",
+  "pagePath": "linux/disk-encryption.md",
+  "title": "Disk Encryption and TPM-Backed Unlock",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What exactly happens on the read and write path when a filesystem sits on top of a LUKS2 dm-crypt volume?",
+    "Why is LUKS2 with Argon2id materially stronger against offline brute-force than LUKS1 defaults?",
+    "How do key slots, KDF parameters, and the master key interact, and why does adding a passphrase not re-encrypt user data?",
+    "Which PCRs should be bound for TPM auto-unlock in a Secure Boot environment, and what operational breakages should you expect after updates?",
+    "What is the difference between verified boot and measured boot, and why do both matter for encrypted-root systems?",
+    "How do you design fallback and recovery so TPM auto-unlock failures do not create fleet-wide outages?",
+    "How do clevis+tang and TPM-only unlock differ in threat model and operational dependencies?",
+    "How do you validate that a host is in a trusted boot state before releasing disk keys or secrets remotely?",
+    "Which commands provide enough evidence to debug a failed boot-time unlock without exposing key material?",
+    "What encryption and integrity choices should you make for high-throughput infrastructure versus tamper-resistance requirements?"
+  ],
+  "rawMarkdown": "# Disk Encryption and TPM-Backed Unlock\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. What exactly happens on the read and write path when a filesystem sits on top of a LUKS2 dm-crypt volume?\n2. Why is LUKS2 with Argon2id materially stronger against offline brute-force than LUKS1 defaults?\n3. How do key slots, KDF parameters, and the master key interact, and why does adding a passphrase not re-encrypt user data?\n4. Which PCRs should be bound for TPM auto-unlock in a Secure Boot environment, and what operational breakages should you expect after updates?\n5. What is the difference between verified boot and measured boot, and why do both matter for encrypted-root systems?\n6. How do you design fallback and recovery so TPM auto-unlock failures do not create fleet-wide outages?\n7. How do clevis+tang and TPM-only unlock differ in threat model and operational dependencies?\n8. How do you validate that a host is in a trusted boot state before releasing disk keys or secrets remotely?\n9. Which commands provide enough evidence to debug a failed boot-time unlock without exposing key material?\n10. What encryption and integrity choices should you make for high-throughput infrastructure versus tamper-resistance requirements?\n\n## Mental Model\nDisk encryption on Linux is a layered control plane:\n\n1. Device mapper provides virtual block devices.\n2. dm-crypt provides sector-level encryption/decryption transform.\n3. LUKS provides standardized on-disk key management (headers, key slots, metadata).\n4. TPM2 and/or network-bound mechanisms automate key release only under trusted conditions.\n\nThe encrypted data path is fast and transparent once unlocked; the hard engineering problem is key release policy and lifecycle operations (updates, rollbacks, recovery).\n\n## Control Flow / Architecture\nSteady-state I/O path:\n\n`application -> VFS -> page cache -> dm-crypt (decrypt/encrypt) -> underlying block device`\n\n1. Application issues read/write.\n2. VFS and page cache handle filesystem path.\n3. Block request reaches dm-crypt target in device mapper stack.\n4. dm-crypt decrypts on read / encrypts on write.\n5. Request is sent to underlying block device.\n6. Filesystem sees decrypted blocks via `/dev/mapper/<name>`.\n\nBoot-time unlock path (typical server):\n\n1. UEFI firmware starts boot chain.\n2. Secure Boot verifies signed boot components.\n3. Measured boot extends hashes into TPM PCRs.\n4. initramfs starts `systemd-cryptsetup`.\n5. TPM2 token is attempted first; if policy matches PCRs, key unseals.\n6. If TPM unseal fails, passphrase/keyfile slot fallback is used.\n7. Root filesystem mounts and normal systemd boot continues.\n\n## Internal Mechanics\n### 1) dm-crypt and device mapper\nDevice mapper is the kernel framework for virtual block devices. Multiple storage features are implemented as dm targets:\n\n- dm-crypt\n- LVM\n- dm-raid\n- dm-multipath\n\ndm-crypt specifics:\n\n- dm-crypt is a device-mapper target that applies transparent block encryption.\n- It operates below filesystem level, so ext4/xfs/btrfs are unaware of ciphertext details.\n- Opened encrypted devices are exposed as `/dev/mapper/<name>` and consumed like ordinary block devices.\n\nData-path implication:\n\n- Encryption is on block I/O path, not on per-file syscall API, so all filesystems and tools above it inherit encryption at rest.\n\n### 2) LUKS (Linux Unified Key Setup)\nLUKS is the standardized key-management layer on top of dm-crypt.\n\nLUKS1 vs LUKS2:\n\n- LUKS1:\n  - simpler metadata layout\n  - PBKDF2-only key-derivation model\n  - wide compatibility with older tooling\n- LUKS2:\n  - Argon2id support (memory-hard)\n  - JSON metadata area and extensibility\n  - token support (for TPM/FIDO/other integrations)\n  - integrity integration with dm-integrity\n\nOn-disk structure (conceptual):\n\n1. Header metadata:\n   - magic/version\n   - cipher and mode (for example `aes-xts-plain64`)\n   - KDF parameters\n   - keyslot metadata\n2. Key slots:\n   - up to 8 slots in LUKS1\n   - up to 32 slots in LUKS2\n   - each slot stores encrypted master-key material, protected by per-slot KDF output\n3. Master key:\n   - actual bulk-encryption key used by dm-crypt for sectors\n   - not stored in plaintext on disk\n\nKey derivation path:\n\n1. User passphrase (or keyfile) is input.\n2. Slot salt + KDF (`Argon2id` or `PBKDF2`) derives slot key.\n3. Slot key decrypts master key for that slot.\n4. Master key is loaded into kernel key context and used for data I/O.\n\nCipher guidance:\n\n- `aes-xts-plain64` is common default for disk sectors.\n- Avoid new CBC deployments for block-device encryption.\n\nIntegrity mode:\n\n- LUKS2 with `--integrity` can add authenticated sectors (via dm-integrity integration).\n- This improves detection of silent corruption and some tamper/replay scenarios, at capacity/performance cost.\n\n### 3) `cryptsetup` operations\n```bash\n# Create LUKS2 container\ncryptsetup luksFormat --type luks2 --pbkdf argon2id /dev/sdX\n\n# Open (decrypt)\ncryptsetup open /dev/sdX cryptname\n\n# Close\ncryptsetup close cryptname\n\n# Add a key slot (second passphrase or keyfile)\ncryptsetup luksAddKey /dev/sdX\n\n# Inspect header\ncryptsetup luksDump /dev/sdX\n\n# Benchmark KDF parameters\ncryptsetup benchmark\n\n# Online re-encryption (LUKS2 only)\ncryptsetup reencrypt /dev/sdX\n```\n\nOperational notes:\n\n- `luksAddKey` usually updates only keyslot metadata; data blocks are not re-encrypted just because a new passphrase is added.\n- `reencrypt` is an I/O-heavy, risk-sensitive operation; schedule maintenance windows and verify backups.\n\n### 4) TPM2 fundamentals\nTPM2 provides hardware/firmware-rooted security primitives:\n\n- key generation and protected storage\n- secure random numbers\n- sealing/unsealing bound to platform state\n- attestation (quote/signature over measured state)\n\nPCR behavior:\n\n- PC-class TPM2 implementations expose a PCR bank with at least 24 PCR indices.\n- TPM PCRs are extended, not overwritten.\n- Extension formula is hash-chain style (newPCR depends on previous PCR and new measurement), creating tamper-evident measurement history.\n\nTypical PCR roles in PC/server boot chains (platform/profile dependent):\n\n- PCR 0: firmware code\n- PCR 1: firmware configuration\n- PCR 2: option ROM code\n- PCR 4: bootloader/EFI app measurement\n- PCR 7: Secure Boot policy/state\n- PCR 8-9: GRUB config/kernel command-line measurements when configured\n\nSealing model:\n\n- Secret is sealed with policy tied to chosen PCR values.\n- TPM unseals only when current measured state matches policy.\n- If boot chain changes (tamper or expected update), unseal can fail by design.\n\nUse case:\n\n- seal LUKS unlock secret to known-good boot measurements so stolen disk alone is insufficient for decryption.\n\n### 5) TPM-backed automatic LUKS unlock\nUsing `systemd-cryptenroll` (systemd 248+):\n\n```bash\n# Enroll TPM2, binding to PCRs 0+2+4+7 (firmware + bootloader + Secure Boot)\nsystemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+2+4+7 /dev/sdX\n\n# On boot, systemd-cryptsetup tries TPM2 slot first, falls back to passphrase\n```\n\nLifecycle behavior:\n\n- TPM token occupies a LUKS2 slot/token entry.\n- Keep at least one human recovery method (passphrase/keyfile) separate from TPM policy.\n\nclevis + tang (NBDE):\n\n- clevis: client framework binding LUKS auto-unlock to policy pins (TPM2, tang, SSS).\n- tang: network service contributing cryptographic material; does not store client plaintext secrets.\n- Use case: require datacenter network reachability for unlock so stolen/offline disk cannot be unlocked.\n\nMeasured vs verified boot:\n\n- Verified boot (Secure Boot): blocks unsigned/untrusted boot components.\n- Measured boot: records hashes into PCRs for later attestation and policy gating.\n\nBoth together provide stronger assurance than either alone.\n\n### 6) Remote attestation\nRemote attestation answers: \"Is this node in an expected measured state?\"\n\nMechanism:\n\n1. Verifier sends nonce/challenge.\n2. Node requests TPM quote over selected PCRs using attestation key.\n3. Verifier checks signature and compares PCR values to approved baseline.\n\nUse cases:\n\n- Google's ATTEST-style fleet integrity verification programs\n- confidential compute trust workflows (for example AMD SEV / Intel TDX ecosystems)\n- key-release gating to only measured, compliant hosts\n\nTooling:\n\n- `tpm2_quote`, `tpm2_verifysignature` (tpm2-tools)\n- Keylime for larger fleet attestation and policy orchestration\n\n### 7) Full stack integration and update lifecycle\nTypical stack:\n\n`UEFI Secure Boot -> GRUB (measured) -> kernel (verified) -> initramfs runs systemd-cryptsetup -> TPM2 unseals LUKS master key -> real root mounts -> systemd userspace`\n\n1. UEFI and Secure Boot validate signed boot components.\n2. Measured boot extends component hashes into TPM PCRs.\n3. GRUB and kernel/initramfs stage the early userspace unlock path.\n4. `systemd-cryptsetup` requests TPM unseal and activates encrypted root.\n5. Real root mounts and normal systemd boot continues.\n\nWhat commonly breaks TPM auto-unlock (expected security behavior):\n\n- kernel image/initramfs changes\n- bootloader binary or `grub.cfg` changes\n- Secure Boot DB/KEK/policy rotation\n- firmware updates\n\nRecovery path:\n\n1. unlock with fallback passphrase slot\n2. verify intended boot chain change\n3. re-enroll TPM policy/token for new PCR baseline\n\n### 8) Observability and debugging commands\n```bash\ncryptsetup luksDump /dev/sdX          # header, slots, tokens\nsystemd-cryptenroll --list /dev/sdX   # enrolled tokens\ntpm2_pcrread sha256                   # current PCR values\ntpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements  # firmware measurement log\ndmsetup table --showkeys              # show dm-crypt target config (requires root)\njournalctl -b -u systemd-cryptsetup@* # boot-time LUKS unlock logs\n```\n\nSafety note:\n\n- `dmsetup table --showkeys` can expose sensitive key material; restrict access and avoid logging raw output to shared systems.\n\n## Operational Relevance\n- Principal-level infra teams need predictable key release behavior across firmware, kernel, and bootloader updates.\n- AI/HPC/quant fleets often optimize unattended boot; TPM/NBDE policies must avoid trading availability for weak trust boundaries.\n- Attestation-linked unlock patterns help enforce that only measured/approved hosts can access encrypted data volumes.\n- Encryption design is a reliability problem as much as a security problem: recovery slots, rollout sequencing, and observability are mandatory.\n\n## Debugging / Failure Scenarios\n### 1) Host no longer auto-unlocks after update\n1. Check boot logs: `journalctl -b -u systemd-cryptsetup@*`.\n2. Compare current PCRs: `tpm2_pcrread sha256`.\n3. Confirm expected change (firmware/kernel/bootloader policy).\n4. Unlock with fallback passphrase.\n5. Re-enroll TPM token with intended PCR policy.\n\n### 2) `cryptsetup open` fails with wrong key message\n1. Inspect slots: `cryptsetup luksDump /dev/sdX`.\n2. Verify intended slot enabled and not corrupted.\n3. Benchmark and tune KDF only after correctness checks.\n4. Validate keyboard layout/input method in early boot environments.\n\n### 3) Unexpected unlock prompt on some nodes only\n1. Compare `systemd-cryptenroll --list` outputs between good and bad nodes.\n2. Check Secure Boot and firmware versions.\n3. Verify PCR policy is consistent with platform generation and bootloader measurement behavior.\n\n### 4) Suspected tampering vs routine config drift\n1. Parse event log: `tpm2_eventlog ...`.\n2. Compare measured components against change window.\n3. If unknown measurements appear, treat as security incident and revoke trust baseline.\n\n### 5) Re-encryption rollout risk\n1. Validate backups and recovery keys before `cryptsetup reencrypt`.\n2. Stage rollout by node class.\n3. Monitor I/O latency and boot fallback paths during change window.\n\n## Observability\nSteady-state signals to collect:\n\n1. LUKS slot/token inventory drift (`luksDump`, `systemd-cryptenroll --list`).\n2. TPM PCR baseline drift per host role.\n3. Boot-time unlock success/fallback rates from `systemd-cryptsetup` logs.\n4. dm-crypt device mapping state and performance impact (I/O latency, queueing).\n5. Firmware/bootloader/kernel version correlation with unlock failures.\n\nMinimal periodic checks:\n\n```bash\ncryptsetup luksDump /dev/sdX\nsystemd-cryptenroll --list /dev/sdX\ntpm2_pcrread sha256\njournalctl -u systemd-cryptsetup@* --since \"-24h\"\n```\n\n## References\n- cryptsetup project and LUKS docs: https://gitlab.com/cryptsetup/cryptsetup\n- LUKS2 on-disk format specification: https://gitlab.com/cryptsetup/cryptsetup/-/blob/main/docs/on-disk-format-luks2.pdf\n- `systemd-cryptenroll` manual (freedesktop): https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html\n- TPM2 Software Stack documentation: https://tpm2-software.github.io/\n- tpm2-tools command docs (`tpm2_quote`, `tpm2_verifysignature`, `tpm2_eventlog`):\n  - https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/\n  - https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_verifysignature.1/\n  - https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_eventlog.1/\n- clevis documentation: https://github.com/latchset/clevis\n- tang documentation: https://github.com/latchset/tang\n- TCG PC Client Platform Firmware Profile (PCR usage reference): https://trustedcomputinggroup.org/wp-content/uploads/TCG_PCClient_PFP_r1p05_05_3feb20.pdf\n- LWN on measured boot and TPM ecosystem:\n  - https://lwn.net/Articles/1032026/\n  - https://lwn.net/Articles/870198/\n  - https://lwn.net/Articles/674650/\n  - https://lwn.net/Articles/706960/\n- Keylime attestation project: https://keylime.dev/\n- Keylime source and docs: https://github.com/keylime/keylime\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Disk Encryption and TPM-Backed Unlock on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Disk Encryption and TPM-Backed Unlock is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Disk Encryption and TPM-Backed Unlock is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-dm-crypt-and-device-mapper",
+      "title": "1) dm-crypt and device mapper",
+      "level": 3
+    },
+    {
+      "id": "2-luks-linux-unified-key-setup",
+      "title": "2) LUKS (Linux Unified Key Setup)",
+      "level": 3
+    },
+    {
+      "id": "3-cryptsetup-operations",
+      "title": "3) `cryptsetup` operations",
+      "level": 3
+    },
+    {
+      "id": "4-tpm2-fundamentals",
+      "title": "4) TPM2 fundamentals",
+      "level": 3
+    },
+    {
+      "id": "5-tpm-backed-automatic-luks-unlock",
+      "title": "5) TPM-backed automatic LUKS unlock",
+      "level": 3
+    },
+    {
+      "id": "6-remote-attestation",
+      "title": "6) Remote attestation",
+      "level": 3
+    },
+    {
+      "id": "7-full-stack-integration-and-update-lifecycle",
+      "title": "7) Full stack integration and update lifecycle",
+      "level": 3
+    },
+    {
+      "id": "8-observability-and-debugging-commands",
+      "title": "8) Observability and debugging commands",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-host-no-longer-auto-unlocks-after-update",
+      "title": "1) Host no longer auto-unlocks after update",
+      "level": 3
+    },
+    {
+      "id": "2-cryptsetup-open-fails-with-wrong-key-message",
+      "title": "2) `cryptsetup open` fails with wrong key message",
+      "level": 3
+    },
+    {
+      "id": "3-unexpected-unlock-prompt-on-some-nodes-only",
+      "title": "3) Unexpected unlock prompt on some nodes only",
+      "level": 3
+    },
+    {
+      "id": "4-suspected-tampering-vs-routine-config-drift",
+      "title": "4) Suspected tampering vs routine config drift",
+      "level": 3
+    },
+    {
+      "id": "5-re-encryption-rollout-risk",
+      "title": "5) Re-encryption rollout risk",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

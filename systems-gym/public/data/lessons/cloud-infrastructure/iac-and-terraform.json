@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-iac-and-terraform",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/iac-and-terraform",
+  "pagePath": "cloud-infrastructure/iac-and-terraform.md",
+  "title": "IaC And Terraform",
+  "estimatedDuration": "8m",
+  "script": "This lesson is about treating Terraform as change control for infrastructure, not as a templating convenience. The key idea is that Terraform operates on three things at once: configuration, provider reality, and state. Safe operation depends on all three matching closely enough for the plan to mean what you think it means.\n\nState is the dangerous file. It is the map from resource addresses in code to real provider objects. Lose that map, corrupt it, or let multiple writers race on it, and Terraform stops being a safe declarative system and becomes a destructive guessing machine. That is why remote state, locking, plan review, and controlled refactors matter so much.\n\nRead plans like risk documents. If a resource is going to be destroyed and recreated, first determine whether the problem is immutable arguments, address drift from `count` or `for_each`, or provider behavior change. If an object already exists in the console, import it and reconcile until the plan is clean instead of letting Terraform replace it casually. If workspaces hide real environment differences, prefer explicit stacks or directories.\n\nGood module design is narrow, opinionated, versioned, and reviewable. Bad modules become pseudo-platforms with dozens of variables and no clear lifecycle ownership. The goal is not maximal abstraction. The goal is infrastructure change that can be understood, reviewed, and resumed safely after partial failure.",
+  "sections": [
+    {
+      "title": "Configuration Plus State",
+      "text": "Terraform is only trustworthy when reviewed configuration, accurate state, and real provider objects all line up.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why State Is Dangerous",
+      "text": "State is the identity map for infrastructure, which is why locking, imports, and careful refactors matter more than clever HCL.",
+      "startPercent": 37
+    },
+    {
+      "title": "Operational Terraform Discipline",
+      "text": "Narrow modules, serialized applies, explicit diff review, and clean recovery from partial applies are what make Terraform usable in production.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "id": "foundational-texts/books-distributed-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-distributed-systems",
+  "pagePath": "foundational-texts/books-distributed-systems.md",
+  "title": "Books: Distributed Systems",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Books: Distributed Systems\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Reference\n\nUse this page as the second pass after [Books: Systems](./books-systems.md), not the first. For most engineers, DDIA is still the best first tradeoff book; this page is where you go next for mechanism depth, formal taxonomy, and sharper skepticism about what distributed systems really guarantee.\n\n## Petrov (2019) — Database Internals\n### What It Is\nA practitioner-focused internals book that connects storage engines and distributed database mechanisms at implementation depth. It matters because it bridges \"paper concepts\" and the concrete mechanics that determine real latency, durability, and failure behavior.\n\n### The Core Claim\nDatabase behavior in production is dominated by storage-engine and replication internals (layout, logging, concurrency control, consensus), not by query syntax or vendor-level feature lists.\n\n### Key Ideas to Extract\n1. **B-tree vs LSM tradeoff envelope**: write, read, and space amplification move together; you cannot optimize all three simultaneously.\n2. **RUM-style intuition**: read/update/memory (space) tradeoffs are design constraints, not tuning accidents.\n3. **WAL mechanics**: durability and crash recovery semantics come from write-ahead discipline and replay model details.\n4. **MVCC operational consequences**: snapshot isolation, version retention, and compaction/vacuum behavior directly shape tail latency.\n5. **Compaction and maintenance as foreground cost**: background maintenance affects p95/p99 and throughput collapse points.\n6. **Consensus in database context**: Paxos/Raft details matter when they intersect log replication, failover, and membership changes.\n7. **Operational implication**: storage-engine choice sets a long-term performance/failure profile that no amount of query tuning can fully undo.\n\n### Conditions and Limits\n- Part I (storage engines) is generally stronger and more consistently actionable than Part II.\n- Some sections compress complex protocol proofs; pair with primary papers for theorem-level precision.\n- Product examples are illustrative, not canonical implementation references.\n\n### Common Misreadings\n- **Misreading**: \"Database Internals is a cookbook for picking one best engine.\"  \n  **Correction**: it provides mechanism-level tradeoff reasoning; engine choice remains workload-dependent.\n- **Misreading**: \"WAL guarantees durability regardless of flush policy.\"  \n  **Correction**: durability depends on exact fsync/group-commit/ordering semantics in implementation and configuration.\n\n### Where This Applies\n- [replication.md](../distributed-systems/replication.md)\n- [consistency-models.md](../distributed-systems/consistency-models.md)\n- [distributed-transactions.md](../distributed-systems/distributed-transactions.md)\n- [storage-hardware.md](../hardware/storage-hardware.md)\n\n### Reading Guidance\nRead Part I carefully. In Part II, treat Chapter 14 (consensus) as mandatory and read it alongside Raft/Paxos primary sources. Use remaining Part II chapters selectively when mapping concepts to a concrete system design.\n\n### Citation\nPetrov, A. *Database Internals: A Deep Dive into How Distributed Data Systems Work.* O'Reilly Media, 2019.  \nPublisher page: https://www.oreilly.com/library/view/database-internals/9781492040330/\n\n## Tanenbaum & Van Steen (4th ed.) — Distributed Systems\n### What It Is\nAn academic distributed systems textbook with broad coverage of communication, naming, synchronization, consistency, replication, and fault tolerance. It is useful as a concept atlas when you need formal taxonomy and classic algorithm context.\n\n### The Core Claim\nDistributed systems design is a set of explicit model choices (naming, time, coordination, failure handling), and understanding those models is required before implementation-specific optimization is meaningful.\n\n### Key Ideas to Extract\n1. **Naming system taxonomy**: flat, structured, and attribute-based naming solve different discovery and indirection problems.\n2. **Clock synchronization models**: Cristian/NTP-style synchronization clarifies when time is a hint versus a correctness input.\n3. **Mutual exclusion algorithms**: token-, permission-, and quorum-based designs expose fundamental coordination tradeoffs.\n4. **Election algorithms**: bully/ring-style patterns teach liveness assumptions and failure-detector dependencies.\n5. **Two-phase commit behavior**: atomic commit protocols are coordination mechanisms with clear blocking failure modes.\n6. **Consistency vocabulary discipline**: formal terminology prevents conflating linearizability, serializability, and eventual guarantees.\n7. **Operational implication**: this text is strongest for building precise shared language across teams before architecture debates.\n\n### Conditions and Limits\n- It is academically broad, so depth is uneven relative to production operations concerns.\n- Some examples feel dated against cloud-native deployment realities.\n- For practical design tradeoffs, it should be paired with more operational texts (for example DDIA and system papers).\n\n### Common Misreadings\n- **Misreading**: \"This textbook is enough for production architecture decisions.\"  \n  **Correction**: it gives models and algorithms; production decisions still require workload and operations context.\n- **Misreading**: \"Classic algorithms are obsolete in cloud systems.\"  \n  **Correction**: many cloud control-plane patterns are direct descendants of these mechanisms.\n- **Misreading**: \"Transparency means distributed failure should be hidden from operators and callers.\"  \n  **Correction**: transparency is the aspiration; partial failure, skew, and coordination cost are the reality you still have to reason about explicitly.\n\n### Where This Applies\n- [foundations.md](../distributed-systems/foundations.md)\n- [consensus.md](../distributed-systems/consensus.md)\n- [consistency-models.md](../distributed-systems/consistency-models.md)\n- [routing.md](../networking/routing.md)\n\n### Reading Guidance\nUse this as a supplemental reference, not primary reading order. Skim to orient, then deep-read the sections that map to your immediate problem. For most practitioners, DDIA remains the first-pass operational text. Pair any strong product guarantee you read here with Jepsen-style adversarial analysis before treating it as an operational fact.\n\n### Citation\nTanenbaum, A. S., Van Steen, M. *Distributed Systems* (4th ed.), 2023.  \nBook site: https://www.distributed-systems.net/\n\n## Ibryam & Huss (2nd ed.) — Kubernetes Patterns\n### What It Is\nA pattern catalog for Kubernetes-native application and platform design. It is useful because it translates recurring distributed systems concerns (state, lifecycle, coordination, routing) into repeatable deployment patterns.\n\n### The Core Claim\nMany Kubernetes reliability and operability outcomes are architectural-pattern choices; adopting explicit patterns is more effective than ad hoc YAML and one-off controller logic.\n\n### Key Ideas to Extract\n1. **Structural composition patterns**: Sidecar, Adapter, and Ambassador formalize cross-cutting runtime concerns without modifying app binaries.\n2. **Lifecycle coupling mechanics**: Init Container and Sidecar lifecycle choices materially affect startup determinism and shutdown safety.\n3. **Behavioral coordination patterns**: Leader Election, Work Queue, and Scatter-Gather encode distributed coordination at the workload level.\n4. **Configuration and deployment discipline**: declarative rollout/rollback patterns reduce drift and incident blast radius.\n5. **Failure-surface reduction**: patternized health checks and dependency gating prevent fragile startup and cascading failure behavior.\n6. **Platform implication**: standardizing pattern choices enables safer multi-team platform governance.\n7. **Operational implication**: most Kubernetes outages are predictable pattern mismatches (for example sticky state plus stateless scaling assumptions).\n\n### Conditions and Limits\n- Pattern catalogs are abstraction tools, not substitutes for protocol and kernel/network understanding.\n- Some recommendations require adaptation for high-throughput AI/HPC infrastructure constraints.\n- Controller/service-mesh evolution can change implementation details while keeping the pattern intent valid.\n\n### Common Misreadings\n- **Misreading**: \"Patterns are generic best practices to apply everywhere.\"  \n  **Correction**: each pattern has a cost model and failure model; use only when its tradeoff matches workload needs.\n- **Misreading**: \"Sidecars are always the cleanest extension point.\"  \n  **Correction**: sidecars add resource and lifecycle coupling overhead; sometimes node-level or library-level approaches are better.\n\n### Where This Applies\n- [namespaces-cgroups.md](../linux/namespaces-cgroups.md)\n- [load-balancing.md](../networking/load-balancing.md)\n- [network-reliability.md](../networking/network-reliability.md)\n- [network-observability.md](../networking/network-observability.md)\n\n### Reading Guidance\nRead Chapter 1 (predictable demands) and Chapter 3 (declarative deployment) carefully. Then use the rest as a pattern reference during design reviews and production incident retrospectives.\n\n### Citation\nIbryam, B., Huss, R. *Kubernetes Patterns: Reusable Elements for Designing Cloud-Native Applications* (2nd ed.). O'Reilly Media, 2023.  \nPublisher page: https://www.oreilly.com/library/view/kubernetes-patterns-2nd/9781098131678/\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "petrov-2019-database-internals",
+      "title": "Petrov (2019) — Database Internals",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "tanenbaum-van-steen-4th-ed-distributed-systems",
+      "title": "Tanenbaum & Van Steen (4th ed.) — Distributed Systems",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "ibryam-huss-2nd-ed-kubernetes-patterns",
+      "title": "Ibryam & Huss (2nd ed.) — Kubernetes Patterns",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "id": "hardware/power-and-thermal",
+  "topic": "hardware",
+  "pageId": "hardware/power-and-thermal",
+  "pagePath": "hardware/power-and-thermal.md",
+  "title": "Power and Thermal",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "A training node loses ~20% GPU throughput after four hours. Is the root cause thermal throttling, power capping, or facility cooling drift?",
+    "Why does using nameplate TDP for rack planning routinely under- or over-estimate real power needs?",
+    "How do PL1/PL2 (or AMD PPT) settings change throughput, turbo behavior, and rack-level power determinism?",
+    "Why can enabling deep CPU C-states cause p99 jitter in latency-sensitive inference services, and how do you prove causality?",
+    "Which workloads benefit from dynamic P-state governors, and which require fixed high-frequency policy?",
+    "How do you use RAPL energy counters to estimate joules per inference/token and compare tuning options?",
+    "When should you lock GPU clocks and disable auto-boost for reproducibility, and what performance tradeoff does that introduce?",
+    "A rack is within kW budget but still throttles under load. What thermal/airflow signals do you inspect first?",
+    "How do PDU phase balance and power factor affect practical usable capacity for AI racks?",
+    "When do CRAH/DLC designs become mandatory, and what limits remain even after moving to liquid cooling?"
+  ],
+  "rawMarkdown": "# Power and Thermal\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A training node loses ~20% GPU throughput after four hours. Is the root cause thermal throttling, power capping, or facility cooling drift?\n2. Why does using nameplate TDP for rack planning routinely under- or over-estimate real power needs?\n3. How do PL1/PL2 (or AMD PPT) settings change throughput, turbo behavior, and rack-level power determinism?\n4. Why can enabling deep CPU C-states cause p99 jitter in latency-sensitive inference services, and how do you prove causality?\n5. Which workloads benefit from dynamic P-state governors, and which require fixed high-frequency policy?\n6. How do you use RAPL energy counters to estimate joules per inference/token and compare tuning options?\n7. When should you lock GPU clocks and disable auto-boost for reproducibility, and what performance tradeoff does that introduce?\n8. A rack is within kW budget but still throttles under load. What thermal/airflow signals do you inspect first?\n9. How do PDU phase balance and power factor affect practical usable capacity for AI racks?\n10. When do CRAH/DLC designs become mandatory, and what limits remain even after moving to liquid cooling?\n\n## Mental Model\nPerformance is constrained by a closed loop:\n\n1. Workload demand increases switching activity.\n2. Switching increases electrical power draw.\n3. Power draw becomes heat.\n4. If heat removal lags, temperature rises.\n5. Firmware enforces limits via frequency/power throttling.\n\nPower policy and cooling design are therefore first-order performance controls, not just facility concerns.\n\n## Control Flow / Architecture\nRuntime power-thermal control loop (simplified):\n\n1. Workload drives CPU/GPU utilization.\n2. Hardware telemetry tracks temperature, current, power, and headroom.\n3. Firmware/driver applies limits (P-states, PL1/PL2, PPT, GPU power cap).\n4. Clocks/voltage adjust dynamically.\n5. If thermal thresholds are crossed, throttling reduces frequency.\n6. Reduced frequency changes throughput and wall-clock job duration.\n\nFleet-level loop:\n\n1. Node policy determines average and burst draw.\n2. Rack/row cooling and electrical infrastructure determine sustainable envelope.\n3. Cluster schedulers may need placement or power-aware orchestration to avoid synchronized throttling events.\n\n## Internal Mechanics\n### 1) TDP vs actual power draw\nTDP (Thermal Design Power):\n\n- vendor-defined sustained thermal design target for cooling solution sizing.\n- not a strict instantaneous electrical ceiling.\n\nActual draw:\n\n- workload-dependent; idle is often ~20-40% of TDP class.\n- burst compute phases can exceed TDP briefly (turbo windows).\n\nWhy TDP != peak:\n\n- turbo policies allow short-term excursions above sustained envelope before thermal/power limiters clamp clocks.\n\nControl knobs:\n\n- Intel: RAPL long/short limits (PL1/PL2).\n- AMD: PPT and platform power controls.\n- NVIDIA GPUs: `nvidia-smi -pl <watts>`.\n\nFleet implication:\n\n- rack provisioning must use measured workload traces, not only nameplate TDP sums.\n\n### 2) CPU P-states (performance states)\nP-states define voltage/frequency operating points:\n\n- `P0` highest performance point\n- higher P-number generally lower frequency/voltage\n\nLinux control path:\n\n- CPUFreq governors: `performance`, `powersave`, `ondemand`, `schedutil` (availability varies by distro/kernel).\n\nIntel-specific behavior:\n\n- `intel_pstate` (used on modern Intel server generations, Nehalem+) can bypass generic governor behavior.\n- HWP (hardware-managed P-states) lets CPU autonomously choose frequencies within policy limits.\n\nLatency-sensitive guidance:\n\n- `performance` governor avoids ramp-up delay on bursty traffic.\n- common command:\n\n```bash\ncpupower frequency-set -g performance\n```\n\nTurbo behavior:\n\n- single-core turbo is higher than all-core turbo.\n- sustained all-core frequency is limited by power and thermal headroom.\n\n### 3) CPU C-states (idle states)\nC-states are idle power states:\n\n- deeper state => lower idle power, higher wake latency.\n\nTypical intuition (platform-dependent):\n\n- C0 active\n- C1/C1E shallow halt (~0.1 us class wake)\n- C3 can involve cache-related exit costs (~50 us class wake)\n- C6 deeper near-off context save/restore (~100-300 us class wake)\n- C10/package-deep states can reach ~1-10 ms class wake on some platforms\n\nLatency-sensitive policy:\n\n- cap or disable deep idle states when jitter budgets are tight.\n\nExample controls:\n\n```bash\n# kernel cmdline example\ncpu_idle.off=1\n\n# runtime control (platform support dependent)\ncpupower idle-set -D 0\n```\n\nObservability:\n\n- `powertop` for C-state residency and wakeup sources.\n- `turbostat` for per-core/package residency and frequency.\n\nSMI impact:\n\n- System Management Interrupts are firmware-driven and preempt normal execution.\n- can produce unexplained jitter; inspect `SMI` columns in `turbostat`.\n\n### 4) RAPL (Running Average Power Limit)\nRAPL is Intel's interface for energy metering and power limiting.\n\nInterfaces:\n\n- MSRs (low-level)\n- sysfs powercap (`/sys/class/powercap/`)\n- tooling (`turbostat`, `perf`, `powertop`)\n\nDomains (model/platform dependent):\n\n- package (socket)\n- core/PP0\n- uncore (varies by generation)\n- DRAM\n- PP1 (if exposed)\n\nLimit semantics:\n\n- PL1: long-term average power budget.\n- PL2: short-term turbo/burst budget.\n\nCounter example:\n\n```bash\ncat /sys/class/powercap/intel-rapl/intel-rapl:0/energy_uj\n```\n\nAMD parallel:\n\n- AMD HSMP interfaces expose EPYC power telemetry/control hooks on supported platforms.\n\n### 5) GPU power management\nGPU power/performance states:\n\n- `P0` highest performance state\n- higher P-state numbers are progressively lower-power modes\n- H100 SXM-class accelerators sit in the `700 W` TDP class, which is why rack-level power and cooling policy becomes a throughput control loop, not just a facility constraint.\n\nOperational controls:\n\n```bash\nnvidia-smi -pm 1\nnvidia-smi -pl <watts>\nnvidia-smi --auto-boost-default=0\nnvidia-smi --lock-gpu-clocks=<min>,<max>\n```\n\nPractical implications:\n\n- persistence mode avoids repeated init overhead between jobs and is typically enabled by default on production training/inference nodes.\n- power limit capping helps fit rack envelope but reduces clock headroom.\n- disabling auto-boost and locking clocks improves benchmark repeatability and latency consistency.\n- for many training workloads, dropping an H100-class device from `700 W` to `600 W` costs only about `~5-10%` throughput while saving more than `14%` of the instantaneous power draw, which is why controlled caps can improve cluster-level efficiency even when single-node time-to-train gets slightly worse.\n\n### 6) Thermal throttling\nThrottling behavior:\n\n- when junction temperature approaches limit, firmware lowers frequency/voltage to reduce heat generation.\n\nTypical thresholds:\n\n- Intel CPUs often throttle around ~95-100 C class (platform-configurable details vary).\n- NVIDIA datacenter GPUs often begin thermal throttling around ~83-87 C class.\n\nVisibility:\n\n- CPU throttling can be observed with `turbostat` throttle columns (and Intel PCM on supported environments).\n- GPU thermal throttle reasons are visible in `nvidia-smi -q` performance/throttle reason fields.\n\nCascading effect:\n\n- lower clocks -> longer runtime\n- longer runtime can increase total energy and reduce cluster throughput efficiency\n\nRoot causes:\n\n- insufficient airflow or coolant flow\n- high inlet temperature\n- dust/fouling\n- heatsink/TIM degradation\n\nDetection workflow:\n\n1. Compare observed clocks vs expected boost/locked clocks.\n2. Check throttle reason flags (`nvidia-smi -q`, `turbostat`/vendor telemetry).\n3. Correlate with inlet/outlet and facility cooling metrics.\n\n### 7) Power distribution and cooling infrastructure\nRack power delivery:\n\n- PDUs distribute branch power to nodes.\n- per-outlet telemetry is required for accurate node/rack accounting.\n\n3-phase context:\n\n- common datacenter delivery uses 3-phase feeds.\n- common nominal line-to-line ranges: ~208 V class (US deployments) and ~380-415 V class (many EU deployments).\n- phase balancing matters for capacity and reliability.\n\nPower factor:\n\n- `W = VA * PF`\n- modern server PSUs often run high PF (~0.97-0.99), but apparent power sizing still matters for UPS/PDU planning.\n\nThermal containment:\n\n- hot-aisle/cold-aisle containment reduces recirculation and improves cooling efficiency.\n\nCRAC vs CRAH:\n\n- CRAC: direct expansion (DX) refrigerant-based cooling.\n- CRAH: chilled-water air handler; typically preferred for higher density and plant efficiency.\n\nDirect Liquid Cooling (DLC):\n\n- cold plates on CPU/GPU can support ~40-100+ kW/rack class deployments.\n- still requires CDU, manifold, leak controls, facility-side thermal design, and air handling for residual heat.\n\n### 8) Observability model\nPower-thermal observability must combine:\n\n- silicon counters (CPU/GPU power states, throttling flags)\n- node telemetry (BMC/IPMI, fan, inlet/outlet temperature)\n- rack/facility telemetry (PDU phase loads, coolant/air temperatures)\n\nSingle-layer monitoring misses cross-domain failures (for example, normal node counters during facility cooling excursions).\n\n## Operational Relevance\n- Power and thermal policies directly affect training/inference throughput and cluster cost per unit work.\n- Deterministic latency systems usually trade some energy efficiency for shallower C-states and fixed high-frequency policy.\n- Rack density planning must integrate electrical and thermal constraints, not just compute SKU counts.\n- Long-running AI jobs are especially sensitive to slow thermal drift and periodic throttling.\n- Energy-per-result (not only time-to-result) becomes a primary optimization metric at fleet scale.\n\n## Debugging / Failure Scenarios\n### 1) GPU throughput drops after hours of stable run\n1. Inspect `nvidia-smi dmon` power/temp/clock trends over time.\n2. Check throttle reasons in `nvidia-smi -q`.\n3. Compare rack inlet temperature and coolant/airflow telemetry during degradation window.\n4. Validate no unintended power-cap policy change.\n\n### 2) p99 latency jitter appears after enabling power saving\n1. Check governor and idle-state policy (`cpupower`, kernel cmdline).\n2. Measure C-state residency and wake latency proxies (`powertop`, `turbostat`).\n3. Inspect SMI rate and firmware events.\n4. Re-run workload with deep C-states disabled and compare p99/p999 tails.\n\n### 3) Rack under nameplate budget still throttles\n1. Verify phase balance and per-feed limits at PDU.\n2. Check hot-aisle recirculation and inlet deltas across rack height.\n3. Correlate node throttling with local hotspots, not only average room temperature.\n4. Rebalance node placement/power caps to avoid synchronized thermal peaks.\n\n### 4) Throughput variance across identical nodes\n1. Compare PL1/PL2/PPT/GPU caps for drift.\n2. Check BIOS and firmware versions for power-policy differences.\n3. Compare fan curves, sensor calibration, and coolant path performance.\n4. Normalize clocks and rerun fixed workload A/B tests.\n\n### 5) Need to fit high-density GPU nodes into constrained rack kW\n1. Model worst-case draw under representative mixed workload.\n2. Apply controlled power caps and measure throughput loss per watt saved.\n3. Evaluate lower clock deterministic mode vs burst mode.\n4. Validate cooling headroom before adding nodes even if electrical budget appears feasible.\n\n## Observability\nCore power/thermal command set:\n\n```bash\nturbostat --interval 5\npowertop\ncpupower monitor\ncat /sys/class/powercap/intel-rapl/intel-rapl:0/energy_uj\nperf stat -e power/energy-pkg/,power/energy-ram/ -a sleep 10\nnvidia-smi -q -d POWER,TEMPERATURE,CLOCK,PERFORMANCE\nnvidia-smi dmon -s pucvt\nipmitool sdr type Temperature\nipmitool dcmi power reading\ndcgmi diag -r 3\n```\n\nUseful additions:\n\n```bash\ncpupower frequency-info\ncat /sys/devices/system/cpu/cpuidle/current_driver\ncat /sys/class/powercap/intel-rapl/intel-rapl:0/constraint_*/power_limit_uw\n```\n\nInterpretation notes:\n\n- power draw without clock and throttle reason is not actionable.\n- steady average temperature can hide short thermal excursions causing clock clipping.\n- always correlate node-level counters with rack/facility telemetry for root-cause.\n\n## References\n- Intel RAPL guidance and energy reporting: https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/advisory-guidance/running-average-power-limit-energy-reporting.html\n- `turbostat` man page (user requested link): https://man7.org/linux/man-pages/man8/turbostat.8.html\n- Alternate `turbostat` man page mirror: https://www.mankier.com/8/turbostat\n- Linux CPUFreq documentation: https://docs.kernel.org/admin-guide/pm/cpufreq.html\n- Linux CPU idle documentation: https://docs.kernel.org/admin-guide/pm/cpuidle.html\n- NVIDIA System Management Interface (`nvidia-smi`) documentation: https://developer.nvidia.com/nvidia-system-management-interface\n- IPMI v2.0 reference (Intel-hosted copy): https://www.intel.com/content/www/us/en/products/docs/servers/ipmi/ipmi-second-gen-interface-spec-v2-rev1-1.html\n- AMD HSMP (Linux kernel interface reference): https://docs.kernel.org/arch/x86/amd_hsmp.html\n- AMD EPYC server documentation portal (HSMP/platform guides): https://www.amd.com/en/support/documentation/epyc\n- ASHRAE technical resources and datacom guidance entry: https://www.ashrae.org/technical-resources and https://www.ashrae.org/technical-resources/bookstore/datacom-series\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Power and Thermal on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Power and Thermal is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Power and Thermal is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-tdp-vs-actual-power-draw",
+      "title": "1) TDP vs actual power draw",
+      "level": 3
+    },
+    {
+      "id": "2-cpu-p-states-performance-states",
+      "title": "2) CPU P-states (performance states)",
+      "level": 3
+    },
+    {
+      "id": "3-cpu-c-states-idle-states",
+      "title": "3) CPU C-states (idle states)",
+      "level": 3
+    },
+    {
+      "id": "4-rapl-running-average-power-limit",
+      "title": "4) RAPL (Running Average Power Limit)",
+      "level": 3
+    },
+    {
+      "id": "5-gpu-power-management",
+      "title": "5) GPU power management",
+      "level": 3
+    },
+    {
+      "id": "6-thermal-throttling",
+      "title": "6) Thermal throttling",
+      "level": 3
+    },
+    {
+      "id": "7-power-distribution-and-cooling-infrastructure",
+      "title": "7) Power distribution and cooling infrastructure",
+      "level": 3
+    },
+    {
+      "id": "8-observability-model",
+      "title": "8) Observability model",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-gpu-throughput-drops-after-hours-of-stable-run",
+      "title": "1) GPU throughput drops after hours of stable run",
+      "level": 3
+    },
+    {
+      "id": "2-p99-latency-jitter-appears-after-enabling-power-saving",
+      "title": "2) p99 latency jitter appears after enabling power saving",
+      "level": 3
+    },
+    {
+      "id": "3-rack-under-nameplate-budget-still-throttles",
+      "title": "3) Rack under nameplate budget still throttles",
+      "level": 3
+    },
+    {
+      "id": "4-throughput-variance-across-identical-nodes",
+      "title": "4) Throughput variance across identical nodes",
+      "level": 3
+    },
+    {
+      "id": "5-need-to-fit-high-density-gpu-nodes-into-constrained-rack-kw",
+      "title": "5) Need to fit high-density GPU nodes into constrained rack kW",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

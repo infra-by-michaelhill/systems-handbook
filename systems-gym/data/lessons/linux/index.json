@@ -1,0 +1,36 @@
+{
+  "id": "linux-index",
+  "topic": "linux",
+  "pageId": "linux/index",
+  "pagePath": "linux/index.md",
+  "title": "Linux Index",
+  "estimatedDuration": "5m",
+  "script": "Before you dive into any specific Linux subsystem, you need a map. Not because the map itself teaches you how memory reclaim works or how the scheduler picks the next task, but because without a map, you will waste time reading about the wrong subsystem entirely. And in an incident, reading the wrong page is the same as reading nothing.\n\nThe Linux kernel is not a flat collection of features. It is a stack of resource owners. Every symptom you will ever debug in production comes down to one question: which resource owner is making the system wait? Once you answer that, you know exactly where to go. So let me walk you through the six major resource owners and the symptoms that point to each one.\n\nFirst, execution. The CPU and the scheduler. If your symptom involves high CPU utilization, latency jitter on a pinned thread, adding threads without improving throughput, or context switches that seem too expensive, you are in scheduler territory. The scheduler page covers CFS, real-time classes, NUMA placement, and isolation. The processes and threads page covers the task model underneath it. A common mistake here is assuming high voluntary context switches means high CPU. It often means the opposite. Threads are sleeping on locks, and the real bottleneck is synchronization, not compute.\n\nSecond, memory. If your symptom is an OOM kill, a memory leak, high swap usage, or latency spikes that correlate with transparent huge page compaction, you need the memory management page. One pattern that confuses people regularly: a process shows enormous virtual size but tiny resident size. That is not a leak. Virtual memory is just address space reservation. RSS is what actually costs you physical pages. The memory management page explains exactly why that distinction matters and when it does not.\n\nThird, storage. The I/O subsystem and filesystem internals. High iowait, fsync latency, the classic \"no space left on device\" when df shows plenty of free space. That last one is almost always inode exhaustion, not block exhaustion, and the filesystem internals page walks through why. If you are choosing between buffered I/O, direct I/O, and mmap, the I/O subsystem page lays out the tradeoffs. The short version is that buffered I/O is almost always right until you have proof it is not, but that proof matters and the page shows you how to gather it.\n\nFourth, networking. TCP connection latency, NIC receive drops under high packet rates, epoll scaling problems. The network stack internals page traces the full kernel receive and transmit path. If you are evaluating kernel bypass with DPDK or XDP, that page covers when the standard stack genuinely cannot keep up and when the problem is actually tuning.\n\nFifth, isolation. Namespaces and cgroups. Container OOM kills, CPU throttling under cgroup quotas, resource accounting that disagrees between the host and the container. This is where the container abstraction meets the kernel reality. The namespaces and cgroups page covers all eight namespace types and the cgroup v2 controllers. The most common misunderstanding here is that a container is a lightweight virtual machine. It is not. It is a set of kernel resource constraints applied to ordinary processes. When those constraints interact with each other, especially memory limits and CPU quotas together, the behavior can surprise you.\n\nSixth, lifecycle and platform. Boot, systemd, and disk encryption. If a system will not boot, you need to know which stage failed, and the boot process page maps each stage. If a systemd unit is failing at startup, the foundations page covers unit dependencies and ordering. Disk encryption with dm-crypt and LUKS has its own page because the performance overhead and key management are distinct concerns.\n\nCutting across all six of those resource owners are three cross-cutting concerns. Synchronization covers locks, deadlocks, and false sharing. Permissions covers DAC, capabilities, and mandatory access control. And the observability pages, debugging, monitoring, and eBPF, give you the tools to actually observe what any subsystem is doing.\n\nSo here is how to use this section effectively. When you hit a symptom, ask yourself: is the system waiting on CPU, memory, storage, network, an isolation boundary, or a lifecycle problem? That question alone narrows you from eighteen pages to two or three. Then check the scenario index in the handbook page. It maps dozens of specific symptoms to exact starting points and supporting pages. Do not try to read every Linux page end to end. Start from the resource that is making your system wait, read that page deeply, and follow the cross-references only when they are relevant to your specific problem. That is how you turn a broad section into precise knowledge.",
+  "sections": [
+    {
+      "title": "The Map Before The Territory",
+      "text": "The Linux kernel is a stack of resource owners. Every production symptom comes down to which resource owner is making the system wait. Answering that question tells you exactly which page to read.",
+      "startPercent": 0
+    },
+    {
+      "title": "Execution, Memory, And Storage",
+      "text": "CPU and scheduler symptoms point to execution pages. OOM kills and swap pressure point to memory management. High iowait and inode exhaustion point to I/O and filesystem pages. Each resource owner has distinct symptoms that route you precisely.",
+      "startPercent": 15
+    },
+    {
+      "title": "Networking And Isolation",
+      "text": "TCP latency and NIC drops belong to network stack internals. Container resource surprises belong to namespaces and cgroups. The key misunderstanding is treating containers as lightweight VMs when they are really kernel constraints on ordinary processes.",
+      "startPercent": 45
+    },
+    {
+      "title": "Lifecycle And Cross-Cutting Concerns",
+      "text": "Boot failures, systemd units, and disk encryption form the platform layer. Synchronization, permissions, and observability tools cut across every resource owner.",
+      "startPercent": 65
+    },
+    {
+      "title": "How To Navigate Effectively",
+      "text": "Ask which resource is making the system wait. That narrows eighteen pages to two or three. Use the scenario index for specific symptoms. Read deeply in one area rather than broadly across all of them.",
+      "startPercent": 82
+    }
+  ]
+}

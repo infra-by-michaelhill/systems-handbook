@@ -1,0 +1,68 @@
+{
+  "id": "debugging/methodology",
+  "topic": "debugging",
+  "pageId": "debugging/methodology",
+  "pagePath": "debugging/methodology.md",
+  "title": "Example deployment/config timeline commands (adapt to your environment)",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Example deployment/config timeline commands (adapt to your environment)\n\n## Scenario\nAny production incident where impact is confirmed but root cause is unknown, especially when symptoms cross subsystem boundaries (application, runtime, kernel, network, storage, orchestration).\n\n## Fast Triage\n- First 5 minutes:\n  - Ask the three scope-setting questions explicitly:\n    - What changed?\n    - What is the blast radius?\n    - Is it getting worse right now?\n  - Confirm impact scope: user-facing vs internal-only.\n  - Freeze timeline anchor: incident start time, first alert, first user report.\n  - Capture immutable snapshots before changes (dashboards, key command outputs, logs).\n- First 15 minutes:\n  - Apply scope bisection: time, instance, traffic segment.\n  - Build top 3 hypotheses ranked by prior probability x diagnostic cost.\n  - Run cheapest discriminating checks first (USE + RED quick pass).\n  - Aim to disprove or materially strengthen at least one hypothesis every ~5 minutes.\n- First hour:\n  - Either converge to root cause class and mitigation, or escalate with explicit ruled-out hypotheses.\n  - Preserve evidence and exact timestamps for post-incident reconstruction.\n\n## Decision Tree\n1. Recent change introduced regression (highest prior in most incidents).\n   - Code deploy, config change, feature flag, infra rollout, dependency version, traffic policy.\n2. Latent defect triggered by new scale/shape.\n   - Same binary, different load, cardinality, tenant mix, time-of-day.\n3. Dependency degradation.\n   - Downstream service, database, cache, DNS, network path.\n4. Resource saturation or contention.\n   - CPU run queue, memory pressure, I/O queue, lock contention, connection pools.\n5. Platform/control-plane fault.\n   - Kubernetes scheduler/kubelet issues, control-plane lag, node health events.\n6. Measurement/telemetry failure.\n   - Broken scrape, clock skew, stale dashboards, partial pipeline outage.\n\nDecision order rule:\n\n- Prefer hypotheses with highest probability and lowest check cost.\n- If no hypothesis space reduction after 30 minutes, escalate.\n\n## High-Signal Commands\n1. Freeze the incident frame (no changes yet).\n\n```bash\ndate -u\n```\n\nIf timestamp differs from dashboard/alert timezone assumptions, note conversion immediately.\n\n2. Answer \"what changed\" first.\n\n```bash\n# Example deployment/config timeline commands (adapt to your environment)\nkubectl get events -A --sort-by=.lastTimestamp | tail -n 200\ngit log --since='2 hours ago' --oneline\n```\n\nIf a meaningful change aligns with onset, prioritize rollback/feature-flag hypothesis. If no change found, continue.\n\n3. Run RED pass for impacted service (rate, errors, duration).\n\n```promql\nsum(rate(http_requests_total{service=\"<svc>\"}[5m]))\nsum(rate(http_requests_total{service=\"<svc>\",code=~\"5..\"}[5m]))\nhistogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"<svc>\"}[5m])))\n```\n\nIf rate dropped with errors flat, suspect upstream traffic/routing. If errors and latency rise together, suspect saturation/dependency.\n\n4. Run USE pass on likely bottleneck hosts/nodes.\n\n```bash\nvmstat 1 5\niostat -xz 1 5\nss -s\nip -s link\n```\n\nInterpretation:\n- High run queue (`r`) + high CPU -> CPU saturation path.\n- High `wa` + disk `await` -> I/O bottleneck path.\n- RX/TX drops or retransmits -> network path.\n\n5. Scope bisection: time, instance, traffic.\n\n```bash\n# Instance split\nkubectl top pods -n <ns> | sort -k3 -nr | head\n# Traffic split (example by route)\n# use logs/traces with route label filters\n```\n\nIf one instance/zone/tenant is isolated, reduce blast radius and focus there.\n\n6. Hypothesis validation loop (must be explicit).\n- For each hypothesis, write:\n  - Expected evidence.\n  - Command/query used.\n  - Observed evidence.\n  - Decision: confirmed, rejected, or needs more data.\n\nIf evidence does not match expectation, reject and move on. Do not \"explain away\" mismatch.\n\n7. Collect snapshots before mitigation.\n\n```bash\n# Example bundle\ntar czf incident-$(date +%s).tgz \\\n  /tmp/key-outputs.txt /var/log/<service>.log\n```\n\nIf mitigation changes state, preserve pre-change evidence first.\n\n8. Escalate if stalled (30-minute rule).\n- If hypothesis space is not narrowing, escalate with structured handoff:\n  - Timeline\n  - Impact statement\n  - Top hypotheses\n  - Commands run and outputs\n  - What is ruled out\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| Recent bad deploy/config | Onset aligns with rollout; regression reproducible on new version | Roll back/disable flag | Progressive delivery and automated rollback guardrails |\n| Downstream dependency slowdown | Trace spans show downstream latency; local CPU normal | Fallback, timeout tuning, isolate dependency | Dependency SLOs and circuit breakers |\n| Resource saturation | USE metrics show sustained saturation/queueing | Scale, rate limit, shed load | Capacity planning and saturation alerts |\n| Control-plane lag/failure | Scheduling/reconciliation delays with healthy app code | Restore control plane, fail over | Control-plane SLOs and chaos drills |\n| Telemetry blind spot | Conflicting or missing metrics/logs/traces | Validate alternate signal path | Observability pipeline health alerts |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate immediately if any of the following holds:\n- Customer-impacting outage with unknown cause after 30 minutes.\n- Data loss or security risk suspected.\n- Multiple subsystems implicated (for example network + storage + app) with no narrowing.\n- Need for privileged actions outside current responder authority.\n\nEscalate to:\n- Service owner on-call.\n- Platform/SRE lead for cross-cutting infra issues.\n- Security/DBA/network specialist as indicated by evidence.\n\nBring:\n- UTC timeline.\n- Current impact estimate.\n- Hypothesis table with ruled-out branches.\n- Exact command outputs and dashboard screenshots.\n\n## Debrief\n- Which first signal detected incident, and was it timely?\n- Which hypothesis branch was actually correct?\n- What time was lost to false leads or cognitive bias?\n- Which command/query gave decisive evidence?\n- Was escalation too late or too early?\n- Which runbook step should be added or removed?\n- What guardrail or test would have prevented recurrence?\n- Were observability signals missing, delayed, or misleading?\n\n## References\n- [linux/debugging.md](../linux/debugging.md)\n- [observability/alerting.md](../observability/alerting.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- Brendan Gregg, \"Systems Performance\" (methodology sections).\n- Beyer et al., \"Site Reliability Engineering\" (Effective Troubleshooting).\n- David Agans, \"Debugging: The 9 Indispensable Rules\".",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

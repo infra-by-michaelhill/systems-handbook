@@ -1,0 +1,816 @@
+{
+  "topic": "security",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "security-foundations-q01",
+      "topic": "security",
+      "pageId": "security/foundations",
+      "pagePath": "security/foundations.md",
+      "pageTitle": "Security Foundations",
+      "question": "Why is 'our network is private' not a sufficient reason to skip mTLS between internal services?",
+      "answer": "Because a private network does not prevent lateral movement after one component is compromised. Without mTLS, any workload with network reachability can impersonate a peer and call internal services over plaintext. mTLS changes the trust model from 'reachable means trusted' to 'reachable and cryptographically authenticated means trusted.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "security",
+        "mtls",
+        "lateral-movement",
+        "zero-trust"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/foundations.md",
+        "networking/tls-and-certificates.md",
+        "security/network-security.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "private network does not imply uncompromised network",
+        "problem is lateral movement after breach",
+        "mTLS authenticates service identity, not just transport"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-foundations-q02",
+      "topic": "security",
+      "pageId": "security/foundations",
+      "pagePath": "security/foundations.md",
+      "pageTitle": "Security Foundations",
+      "question": "For a model-weight service, which STRIDE categories usually deserve the highest priority and why?",
+      "answer": "Information Disclosure and Tampering usually rank highest because model weights are the primary asset. Unauthorized reads are direct IP loss, and unauthorized writes can silently alter model behavior or plant malicious artifacts. Spoofing and Elevation of Privilege are also important because they are common paths to those two outcomes.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "stride",
+        "threat-modeling",
+        "model-weights",
+        "tampering"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/foundations.md",
+        "security/ml-security.md",
+        "security/supply-chain-security.md"
+      ],
+      "sourceSections": [
+        "STRIDE threat categories",
+        "Internal Mechanics",
+        "Data flow diagram (DFD) with trust boundaries"
+      ],
+      "answerChecklist": [
+        "information disclosure is direct asset loss",
+        "tampering changes model behavior or integrity",
+        "spoofing/elevation often enable the primary failures"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-foundations-q03",
+      "topic": "security",
+      "pageId": "security/foundations",
+      "pagePath": "security/foundations.md",
+      "pageTitle": "Security Foundations",
+      "question": "What does least privilege actually change during an incident, beyond simply being a policy slogan?",
+      "answer": "It shrinks blast radius. If a workload or user is compromised, the attacker only inherits the narrow permissions already granted. That reduces reachable data, control-plane actions, and persistence options, which makes containment easier and incident scope smaller.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "least-privilege",
+        "blast-radius",
+        "incident-response",
+        "authorization"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/foundations.md",
+        "security/identity-and-access.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "attacker inherits only granted permissions",
+        "smaller reachable resource set",
+        "containment and recovery are easier"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-foundations-q04",
+      "topic": "security",
+      "pageId": "security/foundations",
+      "pagePath": "security/foundations.md",
+      "pageTitle": "Security Foundations",
+      "question": "What makes audit logging a security primitive instead of just an observability feature?",
+      "answer": "Security controls are not trustworthy if you cannot reconstruct who accessed what, when, and from where. Audit logs provide the evidence trail for compromise assessment, access governance, and repudiation resistance. They must also be protected from the entities being audited, or an attacker can erase the evidence with the same privileges they abuse.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "audit-logging",
+        "repudiation",
+        "forensics",
+        "controls"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/foundations.md",
+        "observability/logging.md",
+        "security/ml-security.md"
+      ],
+      "sourceSections": [
+        "Audit logging as a security primitive",
+        "Observability",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "must answer who/what/when/where",
+        "supports forensics and governance",
+        "must be stored outside attacker-controlled boundary"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-foundations-q05",
+      "topic": "security",
+      "pageId": "security/foundations",
+      "pagePath": "security/foundations.md",
+      "pageTitle": "Security Foundations",
+      "question": "Why do secure defaults and automation usually beat policy documents for real infrastructure security?",
+      "answer": "Because engineers under delivery pressure will route around slow or manual controls. Automated enforcement and secure defaults make the safe path the easy path, while written policy without technical guardrails depends on perfect human behavior. In practice, admission control, scoped identities, and automatic secret delivery outperform reminders to 'be careful.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "secure-defaults",
+        "automation",
+        "policy",
+        "platform-engineering"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/foundations.md",
+        "security/secrets-management.md",
+        "security/supply-chain-security.md"
+      ],
+      "sourceSections": [
+        "Security vs velocity",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-identity-and-access-q01",
+      "topic": "security",
+      "pageId": "security/identity-and-access",
+      "pagePath": "security/identity-and-access.md",
+      "pageTitle": "Identity and Access Management",
+      "question": "Why is giving a service `AdministratorAccess` in AWS a materially different risk from simply overgranting one or two extra API permissions?",
+      "answer": "Because `AdministratorAccess` converts any workload compromise into effective account compromise. The attacker can create new identities, disable logging, exfiltrate unrelated data, and establish persistence. A narrowly overgranted policy is still bad, but its blast radius is bounded by the specific actions and resources it allows.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "iam",
+        "aws",
+        "least-privilege",
+        "blast-radius"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/identity-and-access.md",
+        "security/foundations.md",
+        "cloud-infrastructure/aws-core.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "The IAM evaluation model",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "administrator access implies account-wide authority",
+        "compromise enables persistence and log tampering",
+        "bounded policies create smaller blast radius"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-identity-and-access-q02",
+      "topic": "security",
+      "pageId": "security/identity-and-access",
+      "pagePath": "security/identity-and-access.md",
+      "pageTitle": "Identity and Access Management",
+      "question": "A Kubernetes pod needs to read from S3. Why is IRSA or workload identity the secure pattern, and what is wrong with mounting long-lived AWS keys as env vars?",
+      "answer": "IRSA exchanges the pod's workload identity for short-lived cloud credentials scoped to a specific role, so there is no durable key to steal or rotate manually. Static access keys in env vars or Kubernetes Secrets create long-lived credentials, broaden who can read them, and persist the compromise window until manual rotation happens.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "irsa",
+        "workload-identity",
+        "aws",
+        "kubernetes"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/identity-and-access.md",
+        "security/secrets-management.md",
+        "cloud-infrastructure/aws-core.md"
+      ],
+      "sourceSections": [
+        "Secure S3 access from Kubernetes pods",
+        "Credential lifecycle and rotation",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "short-lived credentials from workload identity",
+        "no static long-lived key distribution",
+        "better scoping and auditability"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-identity-and-access-q03",
+      "topic": "security",
+      "pageId": "security/identity-and-access",
+      "pagePath": "security/identity-and-access.md",
+      "pageTitle": "Identity and Access Management",
+      "question": "When is SPIFFE or SPIRE worth introducing instead of relying only on Kubernetes service accounts?",
+      "answer": "SPIFFE or SPIRE becomes worthwhile when identity has to span clusters or runtime environments, such as Kubernetes plus VMs, multi-cluster service-to-service auth, or hybrid and multi-cloud mTLS. A single-cluster setup using a service mesh or cloud workload identity usually does not need that extra layer.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "spiffe",
+        "spire",
+        "mtls",
+        "hybrid"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/identity-and-access.md",
+        "security/network-security.md",
+        "cloud-infrastructure/hybrid-and-bare-metal.md"
+      ],
+      "sourceSections": [
+        "SPIFFE/SPIRE workload identity",
+        "Control Flow / Architecture",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-secrets-management-q01",
+      "topic": "security",
+      "pageId": "security/secrets-management",
+      "pagePath": "security/secrets-management.md",
+      "pageTitle": "Secrets Management",
+      "question": "Why are dynamic credentials a fundamentally stronger control than static database passwords?",
+      "answer": "Because dynamic credentials shrink the exposure window and make rotation the default. If a short-lived credential leaks, it expires on its own and can often be revoked centrally. A static password must be distributed, stored somewhere, and manually rotated everywhere, so compromise tends to persist much longer.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "vault",
+        "dynamic-credentials",
+        "rotation",
+        "databases"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/secrets-management.md",
+        "security/foundations.md",
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Dynamic database credentials",
+        "Vault architecture"
+      ],
+      "answerChecklist": [
+        "shorter exposure window",
+        "central issuance and revocation",
+        "rotation becomes automatic instead of manual"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-secrets-management-q02",
+      "topic": "security",
+      "pageId": "security/secrets-management",
+      "pagePath": "security/secrets-management.md",
+      "pageTitle": "Secrets Management",
+      "question": "A production Vault cluster goes down during an incident. What determines whether applications immediately fail or keep running for a while?",
+      "answer": "The key factors are whether workloads already hold valid leases, whether they cache the issued secrets locally, and whether the application path needs fresh reads or writes to Vault right now. Existing short-lived credentials may keep services running until renewal or restart time, but new secret fetches, renewals, and control-plane changes will fail immediately.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "vault",
+        "blast-radius",
+        "leases",
+        "availability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/secrets-management.md",
+        "security/foundations.md",
+        "sre/production-readiness.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Vault Agent Injector"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-secrets-management-q03",
+      "topic": "security",
+      "pageId": "security/secrets-management",
+      "pagePath": "security/secrets-management.md",
+      "pageTitle": "Secrets Management",
+      "question": "Why is manual Shamir unseal a reliability smell for a production Vault deployment?",
+      "answer": "Because routine restarts and failovers become dependent on human key holders being present and coordinated. That creates an avoidable operational dependency in exactly the moments when fast recovery matters most. In production, auto-unseal is the normal path, while manual shares are better reserved for break-glass recovery.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "vault",
+        "unseal",
+        "auto-unseal",
+        "reliability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/secrets-management.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Vault unsealing and initialization",
+        "Mental Model",
+        "Vault architecture"
+      ],
+      "answerChecklist": [
+        "restart depends on people, not automation",
+        "slower recovery during incidents",
+        "auto-unseal should handle normal operations"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-network-security-q01",
+      "topic": "security",
+      "pageId": "security/network-security",
+      "pagePath": "security/network-security.md",
+      "pageTitle": "Network Security",
+      "question": "What does a default-deny NetworkPolicy change in a Kubernetes namespace that has no policies today?",
+      "answer": "It flips the namespace from implicit allow-all to explicit allow-only. Before policy, any pod can usually talk to any other pod. After a default-deny ingress and egress policy, nothing communicates unless you declare the path, ports, and peers that are allowed, which makes the network graph reviewable and much smaller.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "networkpolicy",
+        "kubernetes",
+        "default-deny",
+        "blast-radius"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/network-security.md",
+        "security/foundations.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Kubernetes NetworkPolicy: default-deny",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-network-security-q02",
+      "topic": "security",
+      "pageId": "security/network-security",
+      "pagePath": "security/network-security.md",
+      "pageTitle": "Network Security",
+      "question": "Why is PERMISSIVE service-mesh mTLS a migration state rather than an acceptable steady-state security posture?",
+      "answer": "Because PERMISSIVE still allows plaintext traffic. That means unauthenticated or partially migrated workloads can continue to connect, so network reachability still leaks trust. It is useful while rolling sidecars and validating compatibility, but the actual security boundary only arrives when mode becomes STRICT.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "istio",
+        "mtls",
+        "permissive",
+        "service-mesh"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/network-security.md",
+        "networking/tls-and-certificates.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "mTLS enforcement levels",
+        "Istio mTLS: PeerAuthentication and AuthorizationPolicy",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "plaintext still accepted",
+        "authentication guarantees remain incomplete",
+        "STRICT is the steady-state target"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-network-security-q03",
+      "topic": "security",
+      "pageId": "security/network-security",
+      "pagePath": "security/network-security.md",
+      "pageTitle": "Network Security",
+      "question": "How do you allow an internal data pipeline to reach S3 without reopening broad internet egress?",
+      "answer": "Route that access through a constrained path such as a VPC endpoint or tightly scoped egress rule to the specific storage destination, while leaving general outbound access denied. The principle is destination-specific allow, not restoring wide internet reachability just because one external dependency is required.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "egress",
+        "s3",
+        "vpc-endpoints",
+        "network-controls"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "security/network-security.md",
+        "cloud-infrastructure/aws-core.md",
+        "security/ml-security.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Kubernetes NetworkPolicy: default-deny"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-supply-chain-security-q01",
+      "topic": "security",
+      "pageId": "security/supply-chain-security",
+      "pagePath": "security/supply-chain-security.md",
+      "pageTitle": "Supply Chain Security",
+      "question": "Why is pinning a container image by digest materially safer than deploying `latest` or any mutable tag?",
+      "answer": "A digest is immutable and names one exact artifact, so everyone can verify they are running the same bytes. A mutable tag can be repointed silently, which breaks provenance, reproducibility, rollback certainty, and incident reconstruction. If you cannot name the exact artifact, you cannot reliably secure or audit it.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "supply-chain",
+        "digests",
+        "containers",
+        "provenance"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/supply-chain-security.md",
+        "release-engineering/artifact-management.md"
+      ],
+      "sourceSections": [
+        "Container image hygiene",
+        "Mental Model",
+        "Artifact verification pipeline"
+      ],
+      "answerChecklist": [
+        "digest is immutable",
+        "tag can move",
+        "provenance and rollback depend on exact artifact identity"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-supply-chain-security-q02",
+      "topic": "security",
+      "pageId": "security/supply-chain-security",
+      "pagePath": "security/supply-chain-security.md",
+      "pageTitle": "Supply Chain Security",
+      "question": "What did the XZ backdoor teach about dependency scanning and source review strategies?",
+      "answer": "It showed that direct dependency review and surface-level source inspection are not enough. The malicious behavior lived in build-time and transitive paths, so defense requires full dependency inventory, SBOM coverage for transitive components, and provenance checks that extend beyond just the top-level library list.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "xz",
+        "sbom",
+        "transitive-dependencies",
+        "build-systems"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/supply-chain-security.md",
+        "release-engineering/artifact-management.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "SolarWinds and XZ attack archetypes",
+        "SBOM generation with Syft",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-supply-chain-security-q03",
+      "topic": "security",
+      "pageId": "security/supply-chain-security",
+      "pagePath": "security/supply-chain-security.md",
+      "pageTitle": "Supply Chain Security",
+      "question": "What is the security value of enforcing image signatures and attestations at admission time instead of only generating them in CI?",
+      "answer": "CI generation creates evidence, but admission control turns that evidence into an actual runtime gate. Without admission enforcement, unsigned or unverified artifacts can still reach production through drift, manual pushes, or broken process. Admission makes 'only verified artifacts run' a property of the platform, not a hope about the pipeline.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "kyverno",
+        "cosign",
+        "admission-control",
+        "provenance"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "security/supply-chain-security.md",
+        "release-engineering/artifact-management.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Signing container images with cosign",
+        "Admission control enforcement with Kyverno",
+        "Artifact verification pipeline"
+      ],
+      "answerChecklist": [
+        "CI evidence alone is not enforcement",
+        "admission blocks unverified artifacts before scheduling",
+        "platform guarantees replace process assumptions"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-isolation-and-sandboxing-q01",
+      "topic": "security",
+      "pageId": "security/isolation-and-sandboxing",
+      "pagePath": "security/isolation-and-sandboxing.md",
+      "pageTitle": "Isolation and Sandboxing",
+      "question": "Why is 'the workload runs in a container' not enough to claim the workload is sandboxed?",
+      "answer": "Because a container is only one packaging boundary, not a complete isolation story. Real sandboxing depends on multiple layers such as namespaces, cgroups, seccomp, capabilities, LSM policy, filesystem controls, and device restrictions. Missing one important layer can radically change escape risk and blast radius.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "containers",
+        "sandboxing",
+        "isolation",
+        "boundaries"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/isolation-and-sandboxing.md",
+        "linux/namespaces-cgroups.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Container isolation pieces",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "container alone is not the full boundary",
+        "multiple enforcement layers compose the sandbox",
+        "residual risk depends on what layers are missing"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-isolation-and-sandboxing-q02",
+      "topic": "security",
+      "pageId": "security/isolation-and-sandboxing",
+      "pagePath": "security/isolation-and-sandboxing.md",
+      "pageTitle": "Isolation and Sandboxing",
+      "question": "What makes GPU and RDMA workloads harder to sandbox safely than ordinary stateless services?",
+      "answer": "They require access to privileged device drivers and DMA-capable hardware, which widens the trusted computing base and weakens simple container assumptions. Shared accelerators also introduce resource interference and memory-isolation concerns, so the platform often has to choose between density, performance, and tenant separation rather than getting all three for free.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "rdma",
+        "dma",
+        "sandboxing"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "security/isolation-and-sandboxing.md",
+        "orchestration/gpu-operator-and-device-plugins.md",
+        "networking/rdma-and-hpc-fabric.md"
+      ],
+      "sourceSections": [
+        "GPU and high-performance device complications",
+        "When container isolation is not enough",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-isolation-and-sandboxing-q03",
+      "topic": "security",
+      "pageId": "security/isolation-and-sandboxing",
+      "pagePath": "security/isolation-and-sandboxing.md",
+      "pageTitle": "Isolation and Sandboxing",
+      "question": "When should you prefer VM-grade or microVM isolation over ordinary container isolation?",
+      "answer": "When you are running untrusted multi-tenant code, when kernel attack-surface reduction matters more than density, or when device and filesystem sharing cannot be safely subdivided. The decision is not ideological; it is a tradeoff where a stronger boundary justifies overhead because the consequence of cross-tenant escape is too high.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "microvm",
+        "virtualization",
+        "multi-tenancy",
+        "risk"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "security/isolation-and-sandboxing.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "When container isolation is not enough",
+        "Practical design rule",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-ml-security-q01",
+      "topic": "security",
+      "pageId": "security/ml-security",
+      "pagePath": "security/ml-security.md",
+      "pageTitle": "AI System Security",
+      "question": "Why should model-weight access for debugging be time-bounded, read-only, and heavily logged instead of treated like normal engineer file access?",
+      "answer": "Because weights are high-value assets with direct exfiltration risk. Time bounds and read-only scope limit abuse opportunity, while data-event logging and size or frequency alerts make unusual access patterns visible. Treating weight files like ordinary artifacts ignores both their IP value and the difficulty of recovering after silent copying.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "model-weights",
+        "debug-access",
+        "audit-logging",
+        "least-privilege"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "security/ml-security.md",
+        "security/foundations.md",
+        "security/identity-and-access.md"
+      ],
+      "sourceSections": [
+        "Model weight protection",
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "weights are a top-value asset",
+        "time-bounded and read-only reduces abuse window",
+        "logging is needed for exfiltration detection and forensics"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "security-ml-security-q02",
+      "topic": "security",
+      "pageId": "security/ml-security",
+      "pagePath": "security/ml-security.md",
+      "pageTitle": "AI System Security",
+      "question": "What signals suggest a model-extraction attempt against an inference API rather than normal customer usage?",
+      "answer": "Look for systematic, high-volume, patterned querying: repeated prompts that probe boundary behavior, unusual token budgets, distributed identities with similar access patterns, and sustained request shapes that optimize coverage rather than solve user tasks. The important point is that extraction looks like measurement and reconstruction traffic, not organic product use.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "model-extraction",
+        "inference-api",
+        "abuse-detection",
+        "rate-limiting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "security/ml-security.md",
+        "ml-systems/inference-serving.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md"
+      ],
+      "sourceSections": [
+        "AI threat surface",
+        "Inference API security",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "security-ml-security-q03",
+      "topic": "security",
+      "pageId": "security/ml-security",
+      "pagePath": "security/ml-security.md",
+      "pageTitle": "AI System Security",
+      "question": "If GDPR requires deletion of personal data that was used in training, why is this harder than deleting a row from a database?",
+      "answer": "Because the data may have already been transformed into model parameters, checkpoints, caches, derived datasets, and evaluation artifacts. There is no simple pointer to remove. Compliance requires lineage about where the data flowed, plus a policy for retraining, fine-tuning rollback, or documented limits of unlearning for the affected model family.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "gdpr",
+        "training-data",
+        "data-lineage",
+        "model-lifecycle"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "security/ml-security.md",
+        "ml-systems/data-pipelines.md",
+        "data-systems/object-storage.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "AI threat surface"
+      ],
+      "answerChecklist": [
+        "data has propagated into many artifacts",
+        "weights do not map neatly back to one row",
+        "needs lineage and retraining or unlearning policy"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

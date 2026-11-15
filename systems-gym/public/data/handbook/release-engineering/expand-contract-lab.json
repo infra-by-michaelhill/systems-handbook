@@ -1,0 +1,67 @@
+{
+  "id": "release-engineering/labs/expand-contract-lab",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/labs/expand-contract-lab",
+  "pagePath": "release-engineering/labs/expand-contract-lab.md",
+  "title": "Lab: Expand-and-Contract Migration Planning",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "release-engineering/schema-and-data-migrations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Expand-and-Contract Migration Planning\n\n**Type**: Hands-on Lab\n**Section**: release-engineering/schema-and-data-migrations.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor\n\n## Objective\n\nTurn one schema change into an explicit expand, backfill, cutover, and contract plan.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/release-engineering/expand-contract\ncd ~/labs/release-engineering/expand-contract\ncat > change.txt <<'EOF'\nCurrent schema: orders(id, paid boolean)\nTarget schema: orders(id, payment_state text)\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Write the expand step\nDescribe how you would add `payment_state` without breaking old readers.\n\n### Exercise 2: Write the compatibility step\nDescribe how application code would read and write both forms safely.\n\n### Exercise 3: Write the contract step\nDescribe the exact signal that tells you it is safe to remove `paid`.\n\n## Validation\n- your plan should have separate expand and contract phases\n- rollback after the expand phase should still be safe\n\n## Teardown\n\n```bash\nrm -rf ~/labs/release-engineering/expand-contract\n```\n\n## Discussion\nThis is intentionally a planning lab. The core skill is sequencing, not SQL syntax.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-write-the-expand-step",
+      "title": "Exercise 1: Write the expand step",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-write-the-compatibility-step",
+      "title": "Exercise 2: Write the compatibility step",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-write-the-contract-step",
+      "title": "Exercise 3: Write the contract step",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

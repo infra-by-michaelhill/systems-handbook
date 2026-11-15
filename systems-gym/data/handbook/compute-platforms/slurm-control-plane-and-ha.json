@@ -1,0 +1,130 @@
+{
+  "id": "compute-platforms/slurm-control-plane-and-ha",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-control-plane-and-ha",
+  "pagePath": "compute-platforms/slurm-control-plane-and-ha.md",
+  "title": "Slurm Control Plane and High Availability",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/slurm.md"
+  ],
+  "keyQuestions": [
+    "What actually breaks when `slurmctld` fails, and what keeps running?",
+    "Why is `StateSaveLocation` one of the highest-risk HA details?",
+    "How do `slurmctld`, `slurmdbd`, Munge, and shared state interact during failover?",
+    "What failure signatures point to controller overload versus database overload?",
+    "Why can controller recovery preserve running jobs but still lose recent scheduling decisions?",
+    "What should operators verify before promoting or relocating a backup controller?",
+    "How do configless clients and login nodes change the blast radius of controller incidents?",
+    "Which control-plane signals should page humans before users notice queue paralysis?"
+  ],
+  "rawMarkdown": "# Slurm Control Plane and High Availability\n\n## Key Questions\n1. What actually breaks when `slurmctld` fails, and what keeps running?\n2. Why is `StateSaveLocation` one of the highest-risk HA details?\n3. How do `slurmctld`, `slurmdbd`, Munge, and shared state interact during failover?\n4. What failure signatures point to controller overload versus database overload?\n5. Why can controller recovery preserve running jobs but still lose recent scheduling decisions?\n6. What should operators verify before promoting or relocating a backup controller?\n7. How do configless clients and login nodes change the blast radius of controller incidents?\n8. Which control-plane signals should page humans before users notice queue paralysis?\n\n## Mental Model\nSlurm control-plane HA is mostly about protecting three things:\n\n- controller reachability\n- controller state\n- trust and configuration consistency\n\n`slurmctld` is the scheduling brain. `slurmd` on the nodes keeps running work alive. `slurmdbd` persists accounting and association data, but its outage is usually less immediately destructive than controller loss. HA is therefore not \"keep everything perfect.\" It is \"keep the controller authoritative enough that running jobs survive and new decisions can resume quickly.\"\n\n## Control Flow / Architecture\n### Main control-plane path\n1. Client command reaches `slurmctld`.\n2. `slurmctld` authenticates the request and reads current cluster state.\n3. Scheduler plugins compute placement and priority decisions.\n4. State is saved to `StateSaveLocation` and propagated to node daemons.\n5. `slurmd` and `slurmstepd` execute work on nodes.\n6. Accounting data is sent to `slurmdbd` and the backing database.\n\n### HA path\n1. Primary `slurmctld` becomes unavailable.\n2. Backup controller detects loss and assumes control.\n3. Backup reads shared controller state and resumes scheduling.\n4. Recovered primary returns, state is reconciled, and roles can switch back.\n\n## Internal Mechanics\n### `slurmctld` versus `slurmdbd`\n- `slurmctld` is on the hot path for submissions, scheduling, and most state changes.\n- `slurmdbd` is on the hot path for accounting persistence, associations, and fairshare freshness, but running jobs do not instantly die if it is absent.\n\nThis distinction matters during incidents. A controller outage blocks new allocations. A database outage usually degrades visibility, limits freshness, and some policy behavior first.\n\n### State preservation and `StateSaveLocation`\nSlurm controller HA is only as good as state durability and controller access to that state. The primary and backup need consistent access to saved state, and the saved state has to be fresh enough to reconstruct recent job and node changes.\n\nOperational implications:\n\n- slow or unreliable shared storage stretches failover time\n- stale or missing state can cause destructive reconciliation\n- two controllers believing they are primary is a severe split-brain risk\n\n### Backup controller behavior\nSchedMD’s current guidance is to configure multiple `SlurmctldHost` entries, with backup controllers on different nodes and shared access to controller state. The backup should take over with only a brief period of non-responsiveness if state and configuration are correct.\n\nThe dangerous case is not simple failover. It is backup takeover with bad or absent state. Then the cluster can come back \"alive\" but reconcile jobs incorrectly.\n\n### Config and trust dependencies\nControl-plane continuity depends on more than one daemon:\n\n- shared `slurm.conf` truth\n- Munge key consistency\n- DNS or configless discovery behavior\n- firewall and port reachability\n- matching plugin and version expectations\n\nMany failovers fail for surrounding reasons, not for controller election itself.\n\n### Control-plane overload\nLarge clusters can push `slurmctld` into a latency problem before it becomes a hard availability problem. Common causes:\n\n- extremely high submission rates\n- chatty clients or dashboards\n- expensive scheduling passes\n- lock contention from repeated queries\n- slow state saves\n\nUsers experience this as \"Slurm is up but everything is slow.\"\n\n## Operational Relevance\n- Controller HA quality directly determines queue continuity during maintenance and outages.\n- Shared state storage deserves the same rigor as any other critical control-plane dependency.\n- Backup controllers are only useful if failover is rehearsed and clients can actually reach the surviving control plane.\n- For AI and HPC fleets, a partial controller outage can waste large windows of expensive GPU time without killing a single running job.\n\n## Debugging / Failure Scenarios\n### Scenario: running jobs survive but no new jobs start\nCheck:\n\n- which `slurmctld` is active\n- whether the backup actually assumed control\n- client reachability to the active controller\n- scheduler loop health and controller logs\n\n### Scenario: failover happened but queue state looks wrong\nCheck:\n\n- `StateSaveLocation` freshness and shared access\n- whether both controllers saw the same configuration\n- whether the recovered backup had stale local assumptions\n\n### Scenario: submissions are slow, not failed\nCheck:\n\n- controller RPC latency\n- scheduler cycle duration\n- lock contention from external tools\n- state-save latency\n- `slurmdbd` responsiveness\n\n### Scenario: nodes start re-registering and jobs begin getting killed after takeover\nSuspect bad or incomplete controller state on the backup before blaming the nodes.\n\n## Observability\n- active controller identity and failover events\n- scheduler loop latency and queue-depth growth\n- controller RPC latency\n- state-save latency and errors\n- node heartbeat freshness\n- `slurmdbd` backlog or write failure rate\n- query rate from dashboards, exporters, and API clients\n\n## References\n- Slurm overview: https://slurm.schedmd.com/overview.html\n- Slurm quick start administrator guide and HA notes: https://slurm.schedmd.com/quickstart_admin.html\n- `slurmctld` daemon documentation: https://slurm.schedmd.com/slurmctld.html\n- `slurmdbd` daemon documentation: https://slurm.schedmd.com/slurmdbd.html\n- `slurm.conf` reference: https://slurm.schedmd.com/slurm.conf.html\n\n## Labs\n- [slurm-pending-job-lab.md](./labs/slurm-pending-job-lab.md)\n- [slurm-controller-failover-drill.md](./labs/slurm-controller-failover-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "main-control-plane-path",
+      "title": "Main control-plane path",
+      "level": 3
+    },
+    {
+      "id": "ha-path",
+      "title": "HA path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "slurmctld-versus-slurmdbd",
+      "title": "`slurmctld` versus `slurmdbd`",
+      "level": 3
+    },
+    {
+      "id": "state-preservation-and-statesavelocation",
+      "title": "State preservation and `StateSaveLocation`",
+      "level": 3
+    },
+    {
+      "id": "backup-controller-behavior",
+      "title": "Backup controller behavior",
+      "level": 3
+    },
+    {
+      "id": "config-and-trust-dependencies",
+      "title": "Config and trust dependencies",
+      "level": 3
+    },
+    {
+      "id": "control-plane-overload",
+      "title": "Control-plane overload",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-running-jobs-survive-but-no-new-jobs-start",
+      "title": "Scenario: running jobs survive but no new jobs start",
+      "level": 3
+    },
+    {
+      "id": "scenario-failover-happened-but-queue-state-looks-wrong",
+      "title": "Scenario: failover happened but queue state looks wrong",
+      "level": 3
+    },
+    {
+      "id": "scenario-submissions-are-slow-not-failed",
+      "title": "Scenario: submissions are slow, not failed",
+      "level": 3
+    },
+    {
+      "id": "scenario-nodes-start-re-registering-and-jobs-begin-getting-killed-after-takeover",
+      "title": "Scenario: nodes start re-registering and jobs begin getting killed after takeover",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "id": "compute-platforms/slurm-command-model-and-daily-usage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-command-model-and-daily-usage",
+  "pagePath": "compute-platforms/slurm-command-model-and-daily-usage.md",
+  "title": "Slurm Command Model and Daily Usage",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/slurm.md",
+    "compute-platforms/slurm-job-launch-and-runtime.md"
+  ],
+  "keyQuestions": [
+    "What is the operator-relevant difference between `sbatch`, `salloc`, and `srun`?",
+    "When should you read queue state with `squeue` versus historical state with `sacct`?",
+    "Why does `scontrol` often explain more than user-facing commands?",
+    "How do `sinfo`, `squeue`, `sacct`, and `sstat` map to different parts of Slurm state?",
+    "What does `scancel` actually do to jobs, steps, and signals?",
+    "Why can `srun` succeed inside an existing allocation while `sbatch` remains pending?",
+    "Which commands hit `slurmctld` versus `slurmdbd`, and why does that matter during incidents?",
+    "How should operators use the CLI to separate control-plane issues from policy issues from launch issues?"
+  ],
+  "rawMarkdown": "# Slurm Command Model and Daily Usage\n\n## Key Questions\n1. What is the operator-relevant difference between `sbatch`, `salloc`, and `srun`?\n2. When should you read queue state with `squeue` versus historical state with `sacct`?\n3. Why does `scontrol` often explain more than user-facing commands?\n4. How do `sinfo`, `squeue`, `sacct`, and `sstat` map to different parts of Slurm state?\n5. What does `scancel` actually do to jobs, steps, and signals?\n6. Why can `srun` succeed inside an existing allocation while `sbatch` remains pending?\n7. Which commands hit `slurmctld` versus `slurmdbd`, and why does that matter during incidents?\n8. How should operators use the CLI to separate control-plane issues from policy issues from launch issues?\n\n## Mental Model\nThe Slurm CLI is not one interface. It is several views into different state planes:\n\n- submission and allocation commands\n- live queue and cluster state commands\n- historical accounting commands\n- administrative mutation commands\n\nIf you use the wrong plane, the cluster looks contradictory. A job can be absent from one command not because it vanished, but because you asked the wrong subsystem.\n\n## Control Flow / Architecture\n### Command families\n1. Submission or allocation:\n   - `sbatch`\n   - `salloc`\n   - `srun`\n2. Live state inspection:\n   - `squeue`\n   - `sinfo`\n   - `scontrol`\n   - `sstat`\n3. Historical accounting:\n   - `sacct`\n   - `sshare`\n   - `sprio`\n4. Mutation and admin:\n   - `scancel`\n   - `scontrol update`\n   - `sacctmgr`\n\n### Main control-plane interactions\n- `sbatch`, `salloc`, `srun`, `squeue`, `sinfo`, and most `scontrol` queries rely primarily on `slurmctld`\n- `sacct`, `sshare`, and much of association or accounting state rely on `slurmdbd`\n- `sstat` and step-specific live views depend on active runtime state\n\n## Internal Mechanics\n### `sbatch`\n`sbatch` submits a batch job script to the controller. It asks for an allocation and records the batch script as the entry point for later execution.\n\nOperationally:\n\n- it creates queued intent, not immediate task launch\n- it is where account, partition, QOS, time, and resource shape are registered\n- failures here are admission or policy failures, not runtime failures\n\n### `salloc`\n`salloc` requests an interactive allocation. It is often used for debugging, ad hoc testing, or building a live shell inside allocated resources.\n\nOperationally:\n\n- it proves allocation policy independently of job script behavior\n- it is useful when you need to separate \"can I get resources?\" from \"can the application launch?\"\n\n### `srun`\n`srun` launches a job step. It can also request resources directly, but the important operator distinction is that `srun` often acts inside an already granted allocation.\n\nThat means:\n\n- `sbatch` pending does not imply `srun` inside another allocation would fail\n- `srun` problems are often launch-path or step-path problems, not scheduler problems\n- MPI and PMIx integration usually appears here, not at `sbatch` time\n\n### `squeue` versus `sacct`\n`squeue` is a live queue view. It is for:\n\n- pending jobs\n- running jobs\n- visible reason codes and near-term queue state\n\n`sacct` is an accounting view. It is for:\n\n- completed jobs\n- terminal states\n- elapsed time, exit codes, resource usage\n\nWhen operators mix them up, they reach the wrong conclusions. A recently completed job may disappear from `squeue` but remain authoritative in `sacct`.\n\n### `scontrol`\n`scontrol` is the operator microscope. It exposes rawer controller state for jobs, nodes, steps, partitions, and reservations. It is usually higher signal than user-facing summaries because it shows:\n\n- exact resource requests\n- node lists and state\n- constraints and reservations\n- detailed job and step fields\n\nThis is often the fastest path from \"Slurm looks weird\" to a mechanically correct explanation.\n\n### `sinfo`\n`sinfo` is the cluster and partition inventory view. Use it to answer:\n\n- which partitions exist\n- which nodes are idle, allocated, drained, or down\n- whether apparent free capacity is actually in the wrong pool\n\n### `sprio` and `sshare`\nThese are governance and ranking tools:\n\n- `sprio` explains priority composition\n- `sshare` explains fairshare debt or credit\n\nThey matter when users say \"the queue is unfair\" and the answer is actually policy plus history.\n\n### `sstat`, `scancel`, and `sacctmgr`\n- `sstat` is live step-level runtime inspection\n- `scancel` issues termination or signal requests to jobs or steps\n- `sacctmgr` manages accounts, users, associations, and QOS\n\nThese are different levels of power. `scancel` changes live runtime state. `sacctmgr` changes future policy reality.\n\n## Operational Relevance\n- Knowing which command hits which state plane shortens incident response.\n- `sbatch`/`salloc`/`srun` differences are foundational for separating scheduler failure from launch failure.\n- `squeue` plus `scontrol` is usually the fastest live debugging pair.\n- `sacct`, `sprio`, and `sshare` are where postmortem and governance truth live.\n\n## Debugging / Failure Scenarios\n### Scenario: user says \"my job disappeared\"\nCheck:\n\n- `squeue` for live status\n- `sacct` for terminal history\n- `scontrol show job` if the job is still controller-visible\n\n### Scenario: allocation succeeded but distributed launch failed\nCheck:\n\n- `srun` step behavior\n- `slurmd` and `slurmstepd` logs\n- PMI or PMIx integration\n- cgroup, prolog, and node-local launch path\n\n### Scenario: job is pending and the reason feels incomplete\nCheck:\n\n- `squeue`\n- `sprio`\n- `sshare`\n- `scontrol show job`\n\nThe reason code is often only the visible symptom of a deeper policy or fit issue.\n\n### Scenario: jobs complete but users claim wrong usage or billing\nCheck `sacct` and `slurmdbd` health before trusting live queue tools.\n\n## Observability\n- submission success and rejection rate\n- `slurmctld` query latency for live commands\n- `slurmdbd` latency for accounting commands\n- queue reason distribution from `squeue`\n- accounting completeness and lag for `sacct`\n- step runtime visibility from `sstat`\n\n## References\n- `sbatch` documentation: https://slurm.schedmd.com/sbatch.html\n- `salloc` documentation: https://slurm.schedmd.com/salloc.html\n- `srun` documentation: https://slurm.schedmd.com/srun.html\n- `squeue` documentation: https://slurm.schedmd.com/squeue.html\n- `sinfo` documentation: https://slurm.schedmd.com/sinfo.html\n- `scontrol` documentation: https://slurm.schedmd.com/scontrol.html\n- `sacct` documentation: https://slurm.schedmd.com/sacct.html\n- `sstat` documentation: https://slurm.schedmd.com/sstat.html\n- `scancel` documentation: https://slurm.schedmd.com/scancel.html\n- `sacctmgr` documentation: https://slurm.schedmd.com/sacctmgr.html\n\n## Labs\n- [slurm-pending-job-lab.md](./labs/slurm-pending-job-lab.md)\n- [slurm-controller-failover-drill.md](./labs/slurm-controller-failover-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "command-families",
+      "title": "Command families",
+      "level": 3
+    },
+    {
+      "id": "main-control-plane-interactions",
+      "title": "Main control-plane interactions",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "sbatch",
+      "title": "`sbatch`",
+      "level": 3
+    },
+    {
+      "id": "salloc",
+      "title": "`salloc`",
+      "level": 3
+    },
+    {
+      "id": "srun",
+      "title": "`srun`",
+      "level": 3
+    },
+    {
+      "id": "squeue-versus-sacct",
+      "title": "`squeue` versus `sacct`",
+      "level": 3
+    },
+    {
+      "id": "scontrol",
+      "title": "`scontrol`",
+      "level": 3
+    },
+    {
+      "id": "sinfo",
+      "title": "`sinfo`",
+      "level": 3
+    },
+    {
+      "id": "sprio-and-sshare",
+      "title": "`sprio` and `sshare`",
+      "level": 3
+    },
+    {
+      "id": "sstat-scancel-and-sacctmgr",
+      "title": "`sstat`, `scancel`, and `sacctmgr`",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-user-says-my-job-disappeared",
+      "title": "Scenario: user says \"my job disappeared\"",
+      "level": 3
+    },
+    {
+      "id": "scenario-allocation-succeeded-but-distributed-launch-failed",
+      "title": "Scenario: allocation succeeded but distributed launch failed",
+      "level": 3
+    },
+    {
+      "id": "scenario-job-is-pending-and-the-reason-feels-incomplete",
+      "title": "Scenario: job is pending and the reason feels incomplete",
+      "level": 3
+    },
+    {
+      "id": "scenario-jobs-complete-but-users-claim-wrong-usage-or-billing",
+      "title": "Scenario: jobs complete but users claim wrong usage or billing",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

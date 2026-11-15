@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/subprocess-supervisor-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/subprocess-supervisor-lab",
+  "pagePath": "software-engineering/labs/subprocess-supervisor-lab.md",
+  "title": "Lab: Subprocess Supervisor in Python",
+  "type": "lab",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/subprocesses-streams-and-supervision.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Subprocess Supervisor in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/subprocesses-streams-and-supervision.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nBuild a small Python supervisor that starts a subprocess, streams output, enforces a timeout, and returns structured result data.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Subprocesses, Streams, and Supervision](../subprocesses-streams-and-supervision.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/subprocess-supervisor\ncd ~/labs/software-engineering/subprocess-supervisor\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src\ntouch src/supervisor.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the supervisor\n\nCreate `src/supervisor.py`:\n\n```python\nfrom __future__ import annotations\n\nimport queue\nimport subprocess\nimport threading\nfrom dataclasses import dataclass, field\nfrom time import monotonic\n\n\n@dataclass\nclass RunResult:\n    returncode: int | None\n    timed_out: bool\n    lines: list[str] = field(default_factory=list)\n    elapsed_s: float = 0.0\n\n\ndef _reader(pipe, out_queue: \"queue.Queue[str]\") -> None:\n    try:\n        for line in pipe:\n            out_queue.put(line.rstrip(\"\\\\n\"))\n    finally:\n        pipe.close()\n\n\ndef run_command(cmd: list[str], timeout_s: float) -> RunResult:\n    start = monotonic()\n    process = subprocess.Popen(\n        cmd,\n        stdout=subprocess.PIPE,\n        stderr=subprocess.STDOUT,\n        text=True,\n    )\n    assert process.stdout is not None\n    out_queue: \"queue.Queue[str]\" = queue.Queue()\n    reader = threading.Thread(target=_reader, args=(process.stdout, out_queue), daemon=True)\n    reader.start()\n\n    timed_out = False\n    try:\n        process.wait(timeout=timeout_s)\n    except subprocess.TimeoutExpired:\n        timed_out = True\n        process.kill()\n        process.wait()\n\n    reader.join(timeout=1.0)\n    lines: list[str] = []\n    while not out_queue.empty():\n        lines.append(out_queue.get())\n    return RunResult(\n        returncode=process.returncode,\n        timed_out=timed_out,\n        lines=lines,\n        elapsed_s=monotonic() - start,\n    )\n\n\nif __name__ == \"__main__\":\n    result = run_command(\n        [\n            \"python3\",\n            \"-c\",\n            \"import time; print('start'); time.sleep(0.2); print('done')\",\n        ],\n        timeout_s=0.1,\n    )\n    print(result)\n```\n\n### Exercise 2: Run a success case and a timeout case\n\nSuccess case:\n\n```bash\npython3 - <<'PY'\nfrom src.supervisor import run_command\n\nresult = run_command([\"python3\", \"-c\", \"print('hello')\"], timeout_s=1.0)\nprint(result)\nPY\n```\n\nTimeout case:\n\n```bash\npython3 src/supervisor.py\n```\n\nExpected outcome:\n\n- the success case returns `timed_out=False` and includes `hello`\n- the timeout case returns `timed_out=True`\n\n### Exercise 3: Add structured interpretation\n\nExtend `run_command` to print or log:\n\n- the command\n- elapsed time\n- whether timeout occurred\n- number of output lines captured\n\n## Validation\n\n- success case captures subprocess output\n- timeout case kills the child and returns cleanly\n- result data includes exit status, timeout state, output, and elapsed time\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/subprocess-supervisor\n```\n\n## Discussion\n\nThis lab turns subprocess handling into an explicit control loop. The key lesson is that timeouts, stream handling, and structured result reporting are part of the contract, not optional polish.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-supervisor",
+      "title": "Exercise 1: Implement the supervisor",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-run-a-success-case-and-a-timeout-case",
+      "title": "Exercise 2: Run a success case and a timeout case",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-add-structured-interpretation",
+      "title": "Exercise 3: Add structured interpretation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

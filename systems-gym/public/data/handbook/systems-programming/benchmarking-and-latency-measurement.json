@@ -1,0 +1,117 @@
+{
+  "id": "systems-programming/benchmarking-and-latency-measurement",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/benchmarking-and-latency-measurement",
+  "pagePath": "systems-programming/benchmarking-and-latency-measurement.md",
+  "title": "Benchmarking and Latency Measurement",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering",
+    "site-reliability-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "systems-programming/foundations.md",
+    "systems-programming/performance-engineering.md"
+  ],
+  "keyQuestions": [
+    "What makes a latency benchmark representative instead of decorative?",
+    "Why do p50 wins often disappear while p99 regressions remain painful?",
+    "Which clock and timestamp source should be used for a given measurement?",
+    "How do warmup, cache state, NUMA placement, and frequency scaling distort results?",
+    "When should you benchmark throughput, latency, or both?",
+    "How do coordinated omission and closed-loop load generation hide real tail behavior?",
+    "What is the minimum evidence required before claiming a micro-optimization matters in production?",
+    "How do you compare results across hosts and runs without fooling yourself?"
+  ],
+  "rawMarkdown": "# Benchmarking and Latency Measurement\n\n## Key Questions\n1. What makes a latency benchmark representative instead of decorative?\n2. Why do p50 wins often disappear while p99 regressions remain painful?\n3. Which clock and timestamp source should be used for a given measurement?\n4. How do warmup, cache state, NUMA placement, and frequency scaling distort results?\n5. When should you benchmark throughput, latency, or both?\n6. How do coordinated omission and closed-loop load generation hide real tail behavior?\n7. What is the minimum evidence required before claiming a micro-optimization matters in production?\n8. How do you compare results across hosts and runs without fooling yourself?\n\n## Mental Model\nLatency measurement is an experiment, not a stopwatch. The measured result depends on workload shape, load generator model, clock source, queueing, warmup state, CPU placement, and noise from the rest of the system. A good benchmark isolates the question being asked and makes the hidden assumptions visible. A bad one measures the benchmark harness or an unrealistically clean environment.\n\n## Control Flow / Architecture\nUseful benchmarking loop:\n\n1. define the question\n2. choose representative workload and load model\n3. pick clock and measurement point\n4. control placement and warmup\n5. run enough iterations to expose tails\n6. compare against production-like behavior\n\nBenchmark shapes:\n- microbenchmark of one function or loop\n- service benchmark under open-loop load\n- end-to-end system benchmark with realistic dependencies\n\n## Internal Mechanics\n### Clocks and timestamp sources\nUse:\n- monotonic clocks for elapsed time\n- wall clocks only for human correlation\n- hardware or NIC timestamps only when the measurement boundary truly requires them\n\n### Coordinated omission\nClosed-loop benchmarks often wait for one request to finish before sending the next. That hides queueing and under-reports tail latency. Open-loop or arrival-rate-controlled generation better reflects overloaded systems.\n\n### Warmup and state\nResults change with:\n- cache warm state\n- branch predictor training\n- JIT warmup if relevant\n- connection or pool warmup\n- DVFS and CPU boost behavior\n\nAlways state whether measurements are cold-start, warm, or mixed.\n\n### Placement and noise control\nImportant controls:\n- CPU pinning\n- NUMA placement\n- isolated cores where needed\n- background load awareness\n\nWithout those, run-to-run variance can dominate the effect being measured.\n\n### Reporting\nUseful output includes:\n- p50, p95, p99, and max\n- throughput\n- variance or confidence interval\n- environment description\n- comparison against baseline under same conditions\n\n## Operational Relevance\n- Latency claims should survive production-like queueing and dependency behavior.\n- Tail-aware benchmarks are essential for low-latency work, networking changes, and critical service rollouts.\n- AI and HPC control paths also benefit from good measurement because startup, coordination, and checkpoint operations often have long tails that dominate user experience.\n- Good benchmark practice reduces false optimization work and misleading incident conclusions.\n\n## Debugging / Failure Scenarios\n### Scenario: benchmark improvement vanished in production\n- Likely benchmark mismatch:\n  - wrong load model\n  - missing contention\n  - cache or NUMA assumptions\n  - coordinated omission\n\n### Scenario: identical code shows different latency on two hosts\n- Check:\n  - clocksource\n  - CPU generation and frequency policy\n  - placement and NUMA\n  - background activity\n\n### Scenario: p50 improved, p99 worsened\n- Common when batching, queueing, or cache effects changed.\n- Benchmark should be treated as a regression unless the tail tradeoff is explicitly desired.\n\n## Observability\n- benchmark host metadata\n- clocksource and measurement method\n- run-to-run variance\n- percentile latency and throughput together\n- queue depth if load is generated\n- CPU frequency and utilization during run\n\nHigh-signal evidence:\n- exact measurement boundary\n- whether the run was open-loop or closed-loop\n- whether the tail is stable across repeats\n\n## References\n- [systems-programming/performance-engineering.md](performance-engineering.md)\n- [linux/timekeeping-and-clocks.md](../linux/timekeeping-and-clocks.md)\n- [networking/time-synchronization.md](../networking/time-synchronization.md)\n- [linux/interrupts-and-nic-tuning.md](../linux/interrupts-and-nic-tuning.md)\n- Benchmarking methodology references such as HDR Histogram and load-generation tooling docs\n\n## Labs\n- Design prompt: choose one benchmark you currently trust and write down the load model, clock source, placement controls, and reasons it could still be misleading.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "clocks-and-timestamp-sources",
+      "title": "Clocks and timestamp sources",
+      "level": 3
+    },
+    {
+      "id": "coordinated-omission",
+      "title": "Coordinated omission",
+      "level": 3
+    },
+    {
+      "id": "warmup-and-state",
+      "title": "Warmup and state",
+      "level": 3
+    },
+    {
+      "id": "placement-and-noise-control",
+      "title": "Placement and noise control",
+      "level": 3
+    },
+    {
+      "id": "reporting",
+      "title": "Reporting",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-benchmark-improvement-vanished-in-production",
+      "title": "Scenario: benchmark improvement vanished in production",
+      "level": 3
+    },
+    {
+      "id": "scenario-identical-code-shows-different-latency-on-two-hosts",
+      "title": "Scenario: identical code shows different latency on two hosts",
+      "level": 3
+    },
+    {
+      "id": "scenario-p50-improved-p99-worsened",
+      "title": "Scenario: p50 improved, p99 worsened",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

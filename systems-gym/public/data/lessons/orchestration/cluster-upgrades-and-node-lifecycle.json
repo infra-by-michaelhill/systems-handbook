@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-cluster-upgrades-and-node-lifecycle",
+  "topic": "orchestration",
+  "pageId": "orchestration/cluster-upgrades-and-node-lifecycle",
+  "pagePath": "orchestration/cluster-upgrades-and-node-lifecycle.md",
+  "title": "Cluster Upgrades and Node Lifecycle",
+  "estimatedDuration": "8m",
+  "script": "A Kubernetes upgrade is controlled capacity replacement. The goal is not just to bump version numbers. The real goal is to rotate control-plane and node state without losing admission capacity, storage correctness, network correctness, or workload trust.\n\nThat is why control-plane upgrades and node-image rotations are different operations. Control-plane changes affect the request path, reconciliation, and compatibility of webhooks or CRDs. Node rotations affect kubelet, runtime, kernel, drivers, CNI, CSI, and device plugins. Failures often appear at the skew boundary between those planes. Add-on drift is especially dangerous because the cluster can look mostly healthy while one layer quietly stops matching another.\n\nGood upgrades are wave-based and evidence-based. Validate skew first. Keep spare capacity. Drain with awareness of PDBs, startup times, caches, and checkpoint behavior. Prefer immutable replacement over in-place repair when possible, because it keeps rollback and drift management simpler. The deeper lesson is that node lifecycle is part of reliability engineering, not just fleet hygiene.",
+  "sections": [
+    {
+      "title": "Upgrade As Capacity Replacement",
+      "text": "A safe upgrade preserves the control path and the workload path while cluster components are being rotated underneath live traffic.",
+      "startPercent": 0
+    },
+    {
+      "title": "Control Plane And Node Plane Skew",
+      "text": "Many upgrade incidents come from mismatched versions and add-ons at the boundaries between API behavior, kubelets, runtimes, and node agents.",
+      "startPercent": 36
+    },
+    {
+      "title": "Wave-Based Operations",
+      "text": "Drain, replace, and verify in small waves with real readiness evidence, especially for GPU and storage-heavy workloads.",
+      "startPercent": 72
+    }
+  ]
+}

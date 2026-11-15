@@ -1,0 +1,122 @@
+{
+  "id": "software-engineering/queues-ring-buffers-and-batching",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/queues-ring-buffers-and-batching",
+  "pagePath": "software-engineering/queues-ring-buffers-and-batching.md",
+  "title": "Queues, Ring Buffers, and Batching",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md",
+    "software-engineering/heaps-stacks.md"
+  ],
+  "keyQuestions": [
+    "When should work be queued instead of processed inline?",
+    "What is the difference between a queue, a bounded queue, and a ring buffer?",
+    "How do batching thresholds trade latency against throughput?",
+    "What should happen when producers outrun consumers?",
+    "When is overwrite behavior acceptable?",
+    "How do priority queues change fairness?",
+    "Why do queue semantics need explicit observability?",
+    "What Python structures are good enough for these patterns?"
+  ],
+  "rawMarkdown": "# Queues, Ring Buffers, and Batching\n\n## Key Questions\n1. When should work be queued instead of processed inline?\n2. What is the difference between a queue, a bounded queue, and a ring buffer?\n3. How do batching thresholds trade latency against throughput?\n4. What should happen when producers outrun consumers?\n5. When is overwrite behavior acceptable?\n6. How do priority queues change fairness?\n7. Why do queue semantics need explicit observability?\n8. What Python structures are good enough for these patterns?\n\n## Mental Model\nQueues and buffers are control surfaces for rate mismatch.\n\nThey answer three questions:\n\n- how much work can wait?\n- in what order should it be handled?\n- what happens when the buffer is full?\n\nRing buffers are useful when fixed memory matters more than never dropping or overwriting data. Batching is useful when the cost per item is too high, but it always spends latency to buy throughput.\n\n## Control Flow / Architecture\n### Queue design workflow\n1. Decide whether order is FIFO, priority-based, or overwrite-on-wrap.\n2. Set an explicit capacity.\n3. Define the full-buffer policy.\n4. Decide flush conditions for batch processing.\n5. Expose occupancy and drop behavior.\n\n### Common structures\n- `deque`:\n  - FIFO queues and small buffers\n- `queue.Queue`:\n  - thread-safe bounded queues\n- `PriorityQueue` or `heapq`:\n  - prioritized work dispatch\n- explicit circular array:\n  - ring buffer with fixed memory and controlled overwrite semantics\n\n## Internal Mechanics\n### Bounded queues\nA bounded queue is backpressure made concrete.\n\nWhen full, you must choose:\n\n- block the producer\n- drop the new item\n- drop the oldest item\n- escalate or fail\n\n### Ring buffers\nRing buffers maintain:\n\n- a fixed storage region\n- read and write positions\n- wrap-around behavior\n\nThey are useful for:\n\n- telemetry collectors\n- event pipelines\n- rolling samples\n- bounded in-memory staging before flush\n\n### Batching\nBatching usually flushes on:\n\n- item count threshold\n- byte threshold\n- elapsed time threshold\n\nThe right design often uses both size and time so low-traffic streams do not starve.\n\n### Fairness and priority\nPriority queues improve urgency handling, but they can starve low-priority work. If priorities exist, aging or explicit fairness rules may be necessary.\n\n## Operational Relevance\n- Queue depth is often the earliest visible symptom of overload.\n- Batching is common in log shippers, metrics agents, and control-plane update loops.\n- Fixed-capacity buffers help keep agents alive under bursty input instead of letting memory grow unbounded.\n\n## Debugging / Failure Scenarios\n### Scenario: data is missing\nCheck:\n\n- drop policy\n- overwrite behavior\n- flush thresholds\n- whether the process crashed before the batch flushed\n\n### Scenario: latency spikes during traffic bursts\nCheck whether batching thresholds are too large or queue depth is allowed to build before work is drained.\n\n### Scenario: priority work finishes but background work starves\nCheck whether the priority policy has any fairness mechanism.\n\n## Observability\nUseful queue and batch signals:\n\n- queue depth\n- enqueue and dequeue rate\n- dropped or overwritten item count\n- batch size distribution\n- flush latency\n- oldest pending item age\n\n## References\n- Python documentation: `collections.deque`, `queue`, `heapq`\n- Systems performance literature on bounded queues and batching\n\n## Labs\n- [Stacks, Queues, and Heaps](./labs/stack-queue-heap-lab.md)\n- [Ring Buffer and Batcher](./labs/ring-buffer-batcher-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "queue-design-workflow",
+      "title": "Queue design workflow",
+      "level": 3
+    },
+    {
+      "id": "common-structures",
+      "title": "Common structures",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "bounded-queues",
+      "title": "Bounded queues",
+      "level": 3
+    },
+    {
+      "id": "ring-buffers",
+      "title": "Ring buffers",
+      "level": 3
+    },
+    {
+      "id": "batching",
+      "title": "Batching",
+      "level": 3
+    },
+    {
+      "id": "fairness-and-priority",
+      "title": "Fairness and priority",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-data-is-missing",
+      "title": "Scenario: data is missing",
+      "level": 3
+    },
+    {
+      "id": "scenario-latency-spikes-during-traffic-bursts",
+      "title": "Scenario: latency spikes during traffic bursts",
+      "level": 3
+    },
+    {
+      "id": "scenario-priority-work-finishes-but-background-work-starves",
+      "title": "Scenario: priority work finishes but background work starves",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

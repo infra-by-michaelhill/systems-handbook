@@ -1,0 +1,305 @@
+{
+  "topic": "release-engineering",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "release-engineering-scenario-01",
+      "topic": "release-engineering",
+      "title": "Pipeline Starts Failing Intermittently Without Code Changes",
+      "context": "A critical CI pipeline begins failing on and off with no corresponding source change. Some runs pass cleanly, some time out, and some fail a small subset of tests. Engineers are split between blaming flaky tests, runner instability, and a real regression that only appears under parallel CI load. You need to decide whether the release path is currently trustworthy enough to gate production changes.",
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/ci-pipelines.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ci",
+        "flaky-tests",
+        "runners",
+        "reproducibility"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-01-f1",
+          "question": "What do you check first when the same commit alternates between pass and fail in CI?",
+          "answer": "Start by classifying whether the inconsistency is test flakiness, runner instability, or an environmental dependency leak. Look at failure frequency on unchanged code, whether the same test names fail repeatedly, whether failures cluster on specific runners or time windows, and whether the error shape is assertion drift versus timeout or OOM. The key question is whether the pipeline is still acting like a reproducibility machine. If the answer is no, the release signal is degraded even if some individual runs are green.",
+          "hint": "A green rerun does not restore trust if the pipeline cannot produce stable answers from stable inputs.",
+          "answerChecklist": [
+            "compare failures across unchanged commits",
+            "separate flaky tests from flaky runners and external dependency drift",
+            "treat unstable CI as a release-path reliability problem"
+          ],
+          "expectedSignals": [
+            "same test failing intermittently on unchanged code",
+            "timeouts or OOMs concentrated on certain runners",
+            "cache or external dependency variance across runs"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-01-f2",
+          "question": "Why is 'just rerun it until it passes' a dangerous operational answer?",
+          "answer": "Because reruns hide the fact that the gate has stopped being trustworthy. Once teams normalize retrying CI, a green build no longer means the change is good; it only means the pipeline happened not to fail on that attempt. That masks real regressions, wastes time, and teaches engineers to discount the release signal. The fix is to isolate and repair the non-determinism, not to paper over it with retries.",
+          "answerChecklist": [
+            "reruns mask signal degradation rather than fixing it",
+            "release gates must be trusted, not merely passable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-engineering-scenario-02",
+      "topic": "release-engineering",
+      "title": "Pods Restart Into a Different Build Even Though the Manifest Never Changed",
+      "context": "A deployment manifest still references the same image tag it used at the last successful release, but after several pod restarts part of the fleet is now running different code. Some nodes kept the old image cached while new or restarted nodes pulled a newer build behind the same tag. Engineers are debating whether this is a Kubernetes rollout bug or a registry issue. You need to determine what actually failed.",
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/artifact-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "artifacts",
+        "registry",
+        "tags",
+        "mixed-version"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-02-f1",
+          "question": "What is the real diagnosis when the manifest is unchanged but restarted pods come up on different code?",
+          "answer": "Treat it as an artifact-immutability failure, not a scheduler or rollout bug. The core mistake is that the deployment referenced a mutable tag instead of an immutable digest. Kubernetes is behaving consistently: some nodes reused a cached image and others pulled the current content behind the tag. The fleet diverged because the release system allowed a mutable pointer to stand in for a production artifact identity.",
+          "answerChecklist": [
+            "identify mutable tag usage as the root cause",
+            "separate rollout mechanics from artifact identity failure",
+            "recognize mixed-version fleet as a predictable consequence of tag drift"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-02-f2",
+          "question": "Why is digest pinning a release-engineering safety control rather than just a registry preference?",
+          "answer": "Because rollback, auditability, and fleet convergence all depend on a stable artifact identity. A digest guarantees that every pull resolves to the same bytes, which means operators can reason about what is actually running and can return to a known-good build. Without digest pinning, restarts, new nodes, and promotions all become probabilistic. That breaks one of the core promises of release engineering: build once, promote many.",
+          "answerChecklist": [
+            "digests provide immutable fleet identity",
+            "rollback and auditability depend on exact artifact references",
+            "mutable tags make release state non-deterministic"
+          ],
+          "expectedSignals": [
+            "different image IDs across pods with same manifest image field",
+            "tag overwrite or repush in registry history",
+            "restarts or new-node pulls correlating with divergence"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-engineering-scenario-03",
+      "topic": "release-engineering",
+      "title": "GitOps Shows OutOfSync Right After a Production Hotfix",
+      "context": "During an incident, an engineer applies a direct production hotfix with `kubectl apply`. Service health improves immediately, but a few minutes later the GitOps controller marks the application `OutOfSync` and begins trying to reconcile the cluster back to what is in Git. The team needs to keep the service stable while also restoring a safe source of truth. You need to determine whether to let self-heal run, freeze reconciliation, or codify the emergency state first.",
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/gitops.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "gitops",
+        "drift",
+        "argo-cd",
+        "incident"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-03-f1",
+          "question": "What is the right operational frame when an incident hotfix improved service but now conflicts with GitOps reconciliation?",
+          "answer": "Treat it as a source-of-truth problem with live blast radius, not as a purely procedural violation. GitOps is doing what it is supposed to do: identifying that live state no longer matches reviewed desired state. The next decision is whether the emergency change is actually the new desired state. If it is, capture it in Git before allowing reconciliation to continue. If not, you need an explicit plan for how the cluster will return safely to the Git version. The dangerous move is to leave the cluster in drift while assuming Argo or Flux will somehow intuit the correct outcome.",
+          "answerChecklist": [
+            "recognize GitOps drift as expected behavior after manual hotfixes",
+            "decide whether the hotfix should become desired state in Git",
+            "avoid leaving production in unowned drift"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-03-f2",
+          "question": "Why can automatic self-heal become dangerous in this situation even though it is normally a safety feature?",
+          "answer": "Because self-heal only knows Git, not incident intent. If Git still contains the broken configuration, automatic reconciliation can revert the emergency repair and recreate the outage. Self-heal is safe when Git is trustworthy; it is unsafe when Git is stale relative to a live production fix. The operator has to manage that transition explicitly, usually by pausing sync or rapidly codifying the hotfix in Git.",
+          "answerChecklist": [
+            "self-heal trusts Git, not real-time incident context",
+            "stale Git can turn self-heal into an outage reintroduction path"
+          ],
+          "expectedSignals": [
+            "Argo or Flux marking resources OutOfSync",
+            "automated sync or self-heal enabled on the affected app",
+            "manual hotfix not yet represented in Git history"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-engineering-scenario-04",
+      "topic": "release-engineering",
+      "title": "Canary Automation Keeps Promoting a Bad Version",
+      "context": "A progressive delivery pipeline repeatedly promotes a canary that later causes user-facing regressions at full traffic. The rollout automation reports successful analysis every time, but post-incident review shows p99 latency and a new error mode were already visible during the canary window. The team suspects the automation is correct and the application just degrades only at scale. You need to determine whether the real problem is the code, the analysis policy, or both.",
+      "relatedPages": [
+        "release-engineering/deployment-strategies.md",
+        "release-engineering/progressive-delivery.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "canary",
+        "progressive-delivery",
+        "analysisrun",
+        "latency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-04-f1",
+          "question": "What do you inspect first when rollout automation says the canary was healthy but production impact says otherwise?",
+          "answer": "Inspect the analysis policy before assuming the code only fails at full scale. Check whether the rollout measured the right metrics, the right label selectors, and the right comparison logic. Common failures are p50 instead of p99, absolute thresholds instead of baseline-relative thresholds, windows too short to see the regression, or queries that accidentally measure stable traffic instead of canary traffic. A canary system can only be as good as the policy that decides pass versus fail.",
+          "hint": "A bad analysis template can make a healthy-looking rollout report meaningless.",
+          "answerChecklist": [
+            "audit metric choice and label selectors before trusting the automation",
+            "check for p99, error-class, and baseline-relative policy gaps",
+            "treat the analysis template as part of the release system, not an afterthought"
+          ],
+          "expectedSignals": [
+            "AnalysisTemplate querying the wrong percentile or wrong workload labels",
+            "short bake windows relative to failure emergence",
+            "Inconclusive or too-permissive thresholds being treated as success"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-04-f2",
+          "question": "Why is 'the code broke only at 100%' an incomplete answer here?",
+          "answer": "Because the purpose of progressive delivery is to detect meaningful user-impacting regressions before full promotion. If the system had early signals and still promoted, the analysis policy failed its job even if the code also has a real bug. Good release engineering assumes code will sometimes be wrong and designs canary analysis to catch that while the blast radius is still small. Blaming scale alone ignores the control that was supposed to prevent full exposure.",
+          "answerChecklist": [
+            "progressive delivery exists to catch bad code before full traffic",
+            "automation policy failure can coexist with a real code defect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-engineering-scenario-05",
+      "topic": "release-engineering",
+      "title": "Rollback Recommendation Is Urgent but the Blast Radius Is Still Limited",
+      "context": "A rollout is partway through and metrics on the new version are clearly worse, but not catastrophic yet. Leadership wants to know whether to hold the rollout for more evidence, continue because the error budget is not exhausted, or roll back immediately. The service has a tested rollback path, but the team also wants to preserve enough evidence to understand the defect. You need to recommend the next action.",
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/deployment-strategies.md",
+        "sre/change-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "rollback",
+        "blast-radius",
+        "canary",
+        "decision-quality"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-05-f1",
+          "question": "What is the right decision frame when the rollback path is fast and the new version is already showing worse behavior?",
+          "answer": "Bias toward bounding blast radius once the signal is strong enough to act. Release engineering is not about extracting every possible bit of evidence from a bad rollout while users absorb the cost. If rollback is fast and the regression is credible, the default move is to stop or reverse the change, then investigate with the preserved artifacts, logs, and metrics. Continued exposure is justified only if the additional learning is worth the extra user risk, which is uncommon once the regression is already visible.",
+          "answerChecklist": [
+            "bound blast radius once the signal is operationally credible",
+            "use fast rollback as a safety mechanism, not a reason to delay action",
+            "preserve evidence without continuing harmful exposure"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-05-f2",
+          "question": "Why is 'the error budget is not exhausted yet' a weak argument for continuing a visibly bad rollout?",
+          "answer": "Because error budgets are governance tools, not permission slips for avoidable release damage. A rollout that is already measurably worse is consuming reliability margin for no product benefit if the decision could instead be made now. The error budget tells you how much unreliability the system can tolerate over time; it does not remove the obligation to stop an unnecessarily risky release once there is useful evidence.",
+          "answerChecklist": [
+            "error budgets do not justify avoidable rollout harm",
+            "release decisions should still minimize unnecessary blast radius"
+          ],
+          "expectedSignals": [
+            "canary versus stable error and latency divergence",
+            "rollback speed and prior rollback test evidence",
+            "whether the rollout is still producing unique learning"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-engineering-scenario-06",
+      "topic": "release-engineering",
+      "title": "Schema Change Looks Fine Until the Fleet Becomes Mixed-Version",
+      "context": "A deployment adds a schema constraint and new write path in the same rollout. The first few pods look healthy, but halfway through the deployment old pods are still serving some traffic and new inserts start failing. Rollback is requested, but engineers are unsure whether the old code can safely resume once the database has seen partial new writes. You need to determine whether the problem is only in the application rollout or in the migration sequencing itself.",
+      "relatedPages": [
+        "release-engineering/deployment-strategies.md",
+        "release-engineering/schema-and-data-migrations.md",
+        "data-systems/postgresql.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "schema-migration",
+        "expand-contract",
+        "rollback",
+        "mixed-version"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "release-engineering-scenario-06-f1",
+          "question": "What do you check first when a schema-related failure appears only after part of the fleet has rolled forward?",
+          "answer": "Check whether the migration violated mixed-version compatibility. The immediate question is whether old writers and readers can coexist with the expanded schema and whether the new constraint was introduced before the whole fleet was ready. Production rollouts normally create a mixed-version window. If the migration assumes atomic cutover, the sequencing is already unsafe. Recovery depends on identifying whether the schema must be relaxed first before any code rollback can succeed.",
+          "hint": "A rollback is not safe if old binaries cannot read or write the data shape produced by the partial migration.",
+          "answerChecklist": [
+            "analyze mixed-version compatibility before rolling code back",
+            "identify whether expand-contract sequencing was skipped",
+            "treat schema state and code state as separate rollback domains"
+          ],
+          "expectedSignals": [
+            "errors concentrated on old writers or readers during mixed rollout window",
+            "new NOT NULL or incompatible constraint introduced too early",
+            "partial backfill or dual-write state not yet converged"
+          ]
+        },
+        {
+          "id": "release-engineering-scenario-06-f2",
+          "question": "Why is this a migration-sequencing failure rather than just a bad application deploy?",
+          "answer": "Because the deploy only became dangerous when the schema stopped tolerating normal mixed-version operation. Release engineering assumes that code and data change at different speeds. A safe migration expands first, allows old and new versions to coexist, then contracts later after the fleet converges. If the rollout introduced an incompatible constraint during the mixed window, the release system created a rollback-asymmetric state. That is a migration design failure, not just an unlucky code bug.",
+          "answerChecklist": [
+            "safe migrations must survive mixed-version fleets",
+            "expand-contract exists specifically to preserve rollout and rollback safety",
+            "schema incompatibility can turn ordinary deploy issues into prolonged incidents"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-gpu-operator-and-device-plugins",
+  "topic": "orchestration",
+  "pageId": "orchestration/gpu-operator-and-device-plugins",
+  "pagePath": "orchestration/gpu-operator-and-device-plugins.md",
+  "title": "GPU Operator and Device Plugins",
+  "estimatedDuration": "8m",
+  "script": "Kubernetes does not understand GPUs directly. It understands opaque integer resources advertised by node-local components. Device plugins tell kubelet which GPU resources exist and allocate concrete devices to containers. The NVIDIA GPU Operator manages the supporting node software stack that makes those resources usable at all.\n\nThat distinction matters. A device plugin can be healthy enough to leave running workloads alone while still blocking new scheduling if registration or allocation breaks. The scheduler sees integer capacities, but it does not understand memory isolation, NVLink locality, or fractional sharing semantics on its own. MIG, time-slicing, and full-device exposure each create different isolation and scheduling behavior.\n\nGood operators think in layers. First the node must have working drivers and runtime integration. Then the device plugin must advertise resources. Then scheduling policy must pick a good node. Then the runtime must expose the correct devices and libraries into the container. GPU incidents usually live at those seams, not in the abstract idea of a missing accelerator.",
+  "sections": [
+    {
+      "title": "Opaque Resources And Real Devices",
+      "text": "Kubernetes schedules integer GPU resources, while node-local plugins and runtimes translate that abstraction into concrete hardware access.",
+      "startPercent": 0
+    },
+    {
+      "title": "Operator Versus Plugin",
+      "text": "The GPU Operator manages the software stack, while the device plugin advertises and allocates resources to kubelet and workloads.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug The Layer Boundary",
+      "text": "Separate driver, plugin, scheduler, topology, and runtime exposure failures so GPU scheduling incidents stop looking mysterious.",
+      "startPercent": 72
+    }
+  ]
+}

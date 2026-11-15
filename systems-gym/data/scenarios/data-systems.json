@@ -1,0 +1,352 @@
+{
+  "topic": "data-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "data-systems-scenario-01",
+      "topic": "data-systems",
+      "title": "API Latency Spikes During a PostgreSQL Hot Path",
+      "context": "A production API that normally serves fast point reads suddenly develops long-tail latency and occasional timeouts. CPU is not obviously saturated, but application instances show growing connection counts and request queues. Some engineers blame the database engine broadly, while others suspect a single bad query. You need to determine whether the real problem is connections, contention, planner drift, or storage bloat before the team starts scaling random pieces of the stack.",
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/postgresql.md",
+        "data-systems/operational-patterns.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "postgresql",
+        "latency",
+        "connections",
+        "contention"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-01-f1",
+          "question": "What is the first useful split when the application says \"the database is slow\"?",
+          "answer": "Separate connection and concurrency pressure from true engine execution cost. Check whether latency is being created by too many client connections, lock or transaction contention, a changed query plan, or storage-maintenance debt such as bloat and vacuum lag. The point is to avoid treating PostgreSQL as a black box when the boundary behavior may be the actual bottleneck.\n\nIn practice, the first question is often whether the database is spending time doing work or spending time arbitrating too many clients and stale access patterns.",
+          "hint": "Do not jump straight from p99 latency to \"add more database\".",
+          "answerChecklist": [
+            "separate connection pressure from query execution cost",
+            "check contention, plan drift, and maintenance debt before blaming the engine generically"
+          ],
+          "expectedSignals": [
+            "active connection count and pool behavior",
+            "lock waits or transaction contention",
+            "query plan and table or index bloat indicators"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-01-f2",
+          "question": "Why can PostgreSQL hurt before CPU saturation becomes obvious?",
+          "answer": "Because PostgreSQL pays real cost in process-per-connection overhead, lock coordination, buffer churn, and storage-maintenance debt long before the machine looks compute-bound. Too many clients, stale statistics, or bloated tables and indexes can create queueing and poor plans while average CPU still looks acceptable. That is why connection storms and access-pattern mistakes often show up as latency first, not raw host exhaustion.\n\nThe operator lesson is that low average CPU does not clear the database path. It often means the system is blocked on the wrong thing.",
+          "answerChecklist": [
+            "low average CPU does not eliminate database bottlenecks",
+            "include process, contention, and bloat effects in the explanation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-02",
+      "topic": "data-systems",
+      "title": "Kafka Consumer Lag Grows While Producers Stay Flat",
+      "context": "A Kafka-backed pipeline starts showing steadily growing consumer lag even though producer throughput has not meaningfully changed. Brokers look up, partitions remain online, and no major deploy happened in the consumer service. Different engineers are blaming the brokers, consumer code, and partition count. You need to determine whether the lag is coming from slow processing, rebalances, skew, or broker-side trouble.",
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/kafka.md",
+        "data-systems/batch-and-stream-processing.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kafka",
+        "consumer-lag",
+        "partitions",
+        "rebalances"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-02-f1",
+          "question": "What is the first high-value split when lag grows but producer rate is flat?",
+          "answer": "Separate progress loss caused by consumers from progress loss caused by the log path itself. Check whether consumers are alive but slow, repeatedly rebalancing, or bottlenecked on a subset of hot partitions before assuming broker failure. If producers are stable, the core question is usually why offset advancement slowed rather than why more data arrived.\n\nThe debugging frame should be about partition ownership and consumer progress, not only total topic rate.",
+          "answerChecklist": [
+            "separate consumer progress issues from broker ingest issues",
+            "focus on partition ownership, processing speed, and rebalance behavior"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-02-f2",
+          "question": "Why can adding more consumers fail to help even when lag is growing?",
+          "answer": "Because Kafka parallelism is bounded by partitioning and partition balance, not by the number of consumer processes alone. If lag is concentrated in one hot partition, or the consumer group is already at the useful partition-count limit, adding consumers just increases coordination overhead without increasing real throughput. Rebalance pauses can even make the system look worse.\n\nThe operator lesson is that lag is often a partition-shape problem, not only a fleet-size problem.",
+          "answerChecklist": [
+            "parallelism is limited by partition count and partition balance",
+            "hot partitions and rebalance overhead can defeat naive scaling"
+          ],
+          "expectedSignals": [
+            "lag by partition rather than only by topic",
+            "consumer-group rebalance events",
+            "per-record processing time versus broker health"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-03",
+      "topic": "data-systems",
+      "title": "Redis Looks Light on CPU but Tail Latency Collapses",
+      "context": "A shared Redis tier begins causing user-visible latency spikes across several services. Host CPU is not maxed on average, but client timeouts increase and a recent failover was noisy. One team wants to scale out immediately; another suspects a single bad command pattern or persistence event. You need to determine whether the problem is command-path blocking, memory pressure, or replication and failover side effects.",
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/redis.md",
+        "data-systems/operational-patterns.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "redis",
+        "latency",
+        "eviction",
+        "failover"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-03-f1",
+          "question": "Why does low average CPU not clear Redis as the source of the incident?",
+          "answer": "Because Redis serializes command execution on the main command path, so a small number of expensive commands, oversized values, or persistence and failover events can dominate latency even while average host CPU looks moderate. Tail latency often reflects queueing behind a few pathological operations, not a clean host saturation curve.\n\nThe first operator move is to inspect command mix, object sizes, and recent persistence or replication events rather than using average CPU as the deciding signal.",
+          "answerChecklist": [
+            "Redis can stall clients without obvious average CPU saturation",
+            "inspect command-path behavior and persistence or replication events first"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-03-f2",
+          "question": "Which failure classes stay plausible after a noisy failover in a large-memory Redis deployment?",
+          "answer": "Full resynchronization pressure, memory headroom collapse during replica sync, eviction under the wrong working-set assumptions, and client-visible pauses caused by expensive command patterns all remain plausible. A failover can be the trigger that exposes an already fragile memory and command-path design rather than the sole root cause.\n\nThe right diagnosis is often that the system was already near a boundary and the failover pushed it over.",
+          "answerChecklist": [
+            "include full-sync and memory-headroom effects after failover",
+            "treat failover as a trigger that may expose deeper command or memory problems"
+          ],
+          "expectedSignals": [
+            "slow command patterns",
+            "eviction or memory-pressure behavior",
+            "replica sync or failover timing correlation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-04",
+      "topic": "data-systems",
+      "title": "Control Plane Seems Healthy but Components Disagree on Ownership",
+      "context": "A system built on a coordination store starts exhibiting duplicate workers and inconsistent ownership. The coordination cluster itself still reports healthy quorum and no obvious data loss. Some services believe one leader is current, while others act on an older ownership view. You need to determine whether this is a store outage, a watch and lease misuse problem, or missing fencing in the control path.",
+      "relatedPages": [
+        "data-systems/coordination-and-metadata.md",
+        "data-systems/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "coordination",
+        "metadata",
+        "leases",
+        "fencing"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-04-f1",
+          "question": "What is the correct diagnosis frame when the metadata store looks healthy but ownership is inconsistent?",
+          "answer": "Treat it as a metadata semantics problem rather than assuming the store is down. Healthy quorum does not guarantee that clients are using watches, leases, and reconciliation correctly. Check revision or term agreement, lease-renewal behavior, watch reconnect paths, and whether ownership transfers are fenced. The cluster can be operationally up while clients still act on stale truth.\n\nThe operator move is to compare client-observed versions and lease state, not only store process health.",
+          "answerChecklist": [
+            "distinguish store availability from correct client ownership semantics",
+            "inspect revisions, leases, watch behavior, and fencing"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-04-f2",
+          "question": "Why do duplicate workers usually point to missing fencing or lease misuse rather than a generic metadata-store bug?",
+          "answer": "Because duplicate work means more than one actor still believes it is allowed to act, which usually happens when stale owners are not rejected downstream or when lease semantics are treated as stronger than they really are. Without fencing tokens, terms, or version checks, old owners can continue to write after a replacement takes over. The store may still be behaving correctly; the control path is what is unsafe.\n\nThat is why duplicate ownership is often an application of coordination primitives problem, not only a consensus-system failure.",
+          "answerChecklist": [
+            "duplicate ownership usually signals missing fencing or bad lease assumptions",
+            "do not equate healthy quorum with safe downstream ownership semantics"
+          ],
+          "expectedSignals": [
+            "client-observed revision or term mismatch",
+            "lease renewal or expiry timing",
+            "absence of stale-writer rejection downstream"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-05",
+      "topic": "data-systems",
+      "title": "Spark Job Slows Down While Cluster Utilization Looks Busy",
+      "context": "A Spark-based data pipeline that used to finish comfortably now runs long enough to threaten downstream SLAs. Executors stay busy, but most tasks finish while one tail of work drags on. Storage metrics are noisy but not obviously broken, and some engineers want to simply raise parallelism. You need to determine whether the true limit is shuffle, skew, spill, or sink pressure.",
+      "relatedPages": [
+        "data-systems/batch-and-stream-processing.md",
+        "data-systems/spark-and-cluster-execution.md",
+        "data-systems/data-lakes-and-table-formats.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "spark",
+        "shuffle",
+        "skew",
+        "spill"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-05-f1",
+          "question": "What do you inspect first when a Spark job stays busy overall but develops a long tail?",
+          "answer": "Start with the task distribution inside the slow stage. Compare max task time to median, inspect skewed partitions, shuffle read and write volume, and spill behavior before changing cluster size or partition count blindly. A busy cluster can still be inefficient if one partition or one shuffle boundary dominates end-to-end time.\n\nThe first question is not whether Spark is using the cluster. It is whether the work is balanced and whether data movement is now more expensive than compute.",
+          "hint": "Busy executors do not tell you whether the job is balanced.",
+          "answerChecklist": [
+            "inspect max versus median task behavior inside the slow stage",
+            "check skew, shuffle, and spill before scaling blindly"
+          ],
+          "expectedSignals": [
+            "stage and task duration distribution",
+            "shuffle bytes and spill bytes",
+            "one hot partition or sink-local tail behavior"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-05-f2",
+          "question": "Why can adding more partitions make the job slower instead of faster?",
+          "answer": "Because more partitions increase scheduler overhead, file-count overhead, and downstream pressure, and they do not fix poor key distribution or heavy shuffle by themselves. If the root issue is skew or a sink bottleneck, more partitions just fragment the work further while preserving the same hot path. In lakehouse systems, they can also create more small files and planning overhead.\n\nThe operator lesson is that parallelism only helps when it improves balance without creating a larger metadata and shuffle bill.",
+          "answerChecklist": [
+            "more partitions increase overhead and may worsen small-file and shuffle costs",
+            "parallelism does not fix skew or sink bottlenecks by itself"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-06",
+      "topic": "data-systems",
+      "title": "Urgent Backfill Threatens Shared Infrastructure",
+      "context": "A team launches an urgent historical backfill after discovering a pipeline bug. The scheduler starts many runs quickly, object storage request rates jump, downstream sinks get noisier, and operators worry the replay will damage current production traffic. The DAG UI looks healthy enough that the pipeline owners argue the backfill should continue. You need to determine whether the control plane and data plane are still aligned and whether the replay semantics are actually safe.",
+      "relatedPages": [
+        "data-systems/batch-and-stream-processing.md",
+        "data-systems/workflow-orchestration-and-backfills.md",
+        "data-systems/operational-patterns.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "backfill",
+        "workflow",
+        "replay",
+        "idempotence"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-06-f1",
+          "question": "What is the right first frame when a backfill looks green in the scheduler but starts stressing shared systems?",
+          "answer": "Treat it as a replay-capacity and replay-correctness event, not just a scheduler success event. The orchestrator only proves that tasks were created and returned status; it does not guarantee safe concurrency, idempotent sink behavior, or healthy interaction with shared storage and downstream services. The first question is whether the historical replay semantics and concurrency level are safe for the broader estate.\n\nA green DAG does not mean the backfill is operationally acceptable.",
+          "answerChecklist": [
+            "separate scheduler success from replay safety",
+            "treat backfill as a capacity and correctness event"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-06-f2",
+          "question": "Which hidden failure classes are most dangerous during urgent backfills?",
+          "answer": "The highest-risk classes are non-idempotent sink writes, excessive backfill concurrency, object-store and metadata pressure, and drift between scheduler history and actual published outputs. A replay can look operationally normal from the control plane while silently producing duplicates, partial outputs, or downstream overload. That is why backfill governance matters as much as engine performance.\n\nOperators should demand evidence that the replay boundary, output semantics, and concurrency caps are all safe before allowing a wide historical run to continue.",
+          "answerChecklist": [
+            "focus on idempotence, concurrency, and control-plane versus data-plane drift",
+            "require proof of safe replay semantics before continuing"
+          ],
+          "expectedSignals": [
+            "backfill concurrency and queued run growth",
+            "duplicate-write or replay-detection counters",
+            "object-store and sink pressure during the replay window"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-systems-scenario-07",
+      "topic": "data-systems",
+      "title": "Checkpoint Publisher Succeeds but Readers Still See Missing Artifacts",
+      "context": "A training platform writes new checkpoint shards and then publishes a manifest into object storage for downstream evaluation and resume flows. The writer reports successful uploads, but readers in another pipeline intermittently fail with missing-object errors seconds later. One group still blames 'eventual consistency,' while another suspects incomplete multipart commits, stale manifest publication, or application-side caching. You need to determine whether the fault is in object-store semantics, publish ordering, or the metadata contract around the artifacts.",
+      "relatedPages": [
+        "data-systems/object-storage.md",
+        "ml-systems/checkpointing-at-scale.md",
+        "service-architecture/sharding-discovery-and-config.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "object-storage",
+        "checkpoints",
+        "multipart",
+        "manifests"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "data-systems-scenario-07-f1",
+          "question": "What is the first useful split when readers miss artifacts immediately after successful writes?",
+          "answer": "Separate storage visibility from publish-order bugs. For modern S3, a completed write should be visible immediately, so the first question is whether the writer actually completed a multipart upload and only then published the manifest, or whether readers are consulting a stale manifest, wrong bucket or prefix, or cached metadata layer. Treating this as generic object-store inconsistency hides the more likely contract bug between blob publication and metadata publication.",
+          "hint": "The storage API and the publication contract are different layers.",
+          "answerChecklist": [
+            "check whether multipart uploads were fully completed before publish",
+            "separate object visibility from manifest or metadata staleness",
+            "avoid defaulting to outdated eventual-consistency assumptions"
+          ],
+          "expectedSignals": [
+            "manifest references objects whose multipart upload never completed",
+            "reader hits stale metadata or wrong versioned manifest",
+            "successful PUT metrics but missing CompleteMultipartUpload events"
+          ]
+        },
+        {
+          "id": "data-systems-scenario-07-f2",
+          "question": "Why is a transactional metadata pointer often the right architectural boundary for checkpoint publication?",
+          "answer": "Because object storage is good at immutable blobs, not multi-object commit semantics. A transactional metadata pointer lets the system publish one authoritative manifest only after all blobs are durable and verified, so readers never have to infer completeness from partially uploaded prefixes. That reduces operational ambiguity and makes rollback, versioning, and cleanup much safer than asking clients to reason about raw object arrival order.",
+          "answerChecklist": [
+            "object storage does not provide multi-object transactional publish by itself",
+            "a manifest or metadata pointer creates a safer completeness boundary"
+          ]
+        }
+      ]
+    }
+  ]
+}

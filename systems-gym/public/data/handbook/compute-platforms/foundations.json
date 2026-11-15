@@ -1,0 +1,145 @@
+{
+  "id": "compute-platforms/foundations",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/foundations",
+  "pagePath": "compute-platforms/foundations.md",
+  "title": "foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "A user asks why a job requesting `--gpus=8` is pending while `sinfo` shows 20 free GPUs. How do you determine whether this is fragmentation, policy, or topology constraint?",
+    "When should a platform allocate by core, by socket, or by whole node for CPU-heavy workloads?",
+    "Why does GPU memory pressure often dominate scheduling outcomes even when GPU count appears sufficient?",
+    "What changes in scheduler behavior are required when moving from embarrassingly parallel workloads to tightly coupled NCCL jobs?",
+    "How do you decide whether an interactive partition should be isolated from long-running batch training jobs?",
+    "What happens operationally when the scheduler control plane is unavailable but compute nodes are healthy?",
+    "How do you set a realistic cluster utilization target without driving queue latency to unusable levels?",
+    "Which signals prove that low utilization is caused by over-provisioning vs scheduler fragmentation?",
+    "When does a federated scheduling model beat a single global scheduler in multi-cluster environments?",
+    "How should job mix (large multi-node vs small single-GPU) influence partition and policy design?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A user asks why a job requesting `--gpus=8` is pending while `sinfo` shows 20 free GPUs. How do you determine whether this is fragmentation, policy, or topology constraint?\n2. When should a platform allocate by core, by socket, or by whole node for CPU-heavy workloads?\n3. Why does GPU memory pressure often dominate scheduling outcomes even when GPU count appears sufficient?\n4. What changes in scheduler behavior are required when moving from embarrassingly parallel workloads to tightly coupled NCCL jobs?\n5. How do you decide whether an interactive partition should be isolated from long-running batch training jobs?\n6. What happens operationally when the scheduler control plane is unavailable but compute nodes are healthy?\n7. How do you set a realistic cluster utilization target without driving queue latency to unusable levels?\n8. Which signals prove that low utilization is caused by over-provisioning vs scheduler fragmentation?\n9. When does a federated scheduling model beat a single global scheduler in multi-cluster environments?\n10. How should job mix (large multi-node vs small single-GPU) influence partition and policy design?\n\n## Mental Model\nA compute cluster is a constrained optimization system with failure domains.\n\n- Objective: maximize delivered useful compute (for example, GPU-hours that complete successfully).\n- Constraints: resource shape (CPU, memory, GPU, network, storage), policy (fairness, quotas, priority), and topology (NUMA, rack, fabric).\n- Decision loop: every scheduling decision trades off utilization, fairness, and latency.\n\nThink in three layers:\n\n1. Resource inventory: what exists right now (free, allocated, drained, unhealthy).\n2. Placement policy: what *should* run next according to rules.\n3. Execution reality: what actually happens on nodes under failures and contention.\n\nCluster design fails when operators optimize one layer and ignore the others. Example: high nominal utilization with poor job throughput usually means placement policy or topology mismatch, not lack of hardware.\n\n## Control Flow / Architecture\n### End-to-end flow\n1. User submits job with resource vector: `CPU`, `memory`, `GPU`, `walltime`, `constraints`, `partition`.\n2. Scheduler validates policy (quota/QOS/account), computes priority, and checks fit.\n3. Allocation decision is made at a chosen granularity (slot, bin-pack, or gang allocation).\n4. Resources are reserved; launch agents on target nodes start workload processes.\n5. Runtime health, heartbeats, and accounting update cluster state until completion.\n\n### Scheduler taxonomy\n- Monolithic scheduler:\n  - Single scheduler owns cluster state and placement decisions.\n  - Strength: global optimization and predictable policy enforcement.\n  - Weakness: central bottleneck and control-plane failure domain.\n  - Typical examples: Borg lineage, Slurm controller model.\n- Two-level scheduler:\n  - Cluster RM offers coarse resource offers; framework schedulers place tasks.\n  - Strength: framework autonomy.\n  - Weakness: weaker global packing and fairness guarantees.\n  - Typical example: Mesos-style offer model.\n- Shared-state scheduler:\n  - Multiple schedulers race on shared state with optimistic concurrency.\n  - Strength: higher scheduler throughput.\n  - Weakness: conflicts/rollbacks and harder reasoning under contention.\n  - Typical example: Omega model.\n- Federated scheduler:\n  - Independent clusters with a routing/meta layer for job placement.\n  - Strength: fault containment and geo/tenant segmentation.\n  - Weakness: weaker global optimality and cross-cluster data locality complexity.\n\n### Control plane vs data plane\n- Control plane:\n  - Scheduler/controller, submission API, policy engine, node state tracking.\n  - Failure impact: running jobs usually continue; new placements and health transitions stall.\n- Data plane:\n  - Job processes, MPI/NCCL collectives, storage I/O, network traffic.\n  - Failure impact: job-level failures, collective hangs, performance collapse.\n\nFor operations, always ask first: is this a placement/control issue or an execution/data issue?\n\n## Internal Mechanics\n### Cluster resource model\nA node contributes a multidimensional resource vector:\n\n- Compute: CPU cores, sockets, threads.\n- Memory: DRAM (capacity and bandwidth), sometimes HBM on accelerators.\n- Accelerators: GPUs as first-class schedulable devices.\n- Fabric: NIC bandwidth, latency class, topology tier.\n- Storage path: local NVMe, shared filesystem throughput, metadata path.\n\nScheduling is multidimensional bin packing, not single-resource queueing.\n\n### Resource granularity\n- Core allocation:\n  - Good for fine-grained CPU workloads.\n  - Risk: cache and NUMA interference when mixed with other jobs.\n- Socket allocation:\n  - Better locality for memory bandwidth-sensitive jobs.\n  - Lower packing efficiency than per-core.\n- Node allocation:\n  - Simplifies isolation and topology guarantees.\n  - Highest fragmentation risk when jobs are small.\n- GPU as first-class resource:\n  - Must model device identity and locality, not just count.\n  - Example: 4 GPUs across 4 nodes is not equivalent to 4 GPUs on one node for many training jobs.\n- Memory as hard constraint:\n  - Under-requesting memory causes runtime OOM and wasted queue time.\n  - Over-requesting memory increases pending time and reduces packing.\n\n### Job model\n- Batch jobs:\n  - Reserved resources for bounded duration.\n  - Dominant model in HPC and large training runs.\n- Service jobs:\n  - Long-running and usually managed in service orchestrators.\n  - Different SLO and autoscaling assumptions from batch scheduling.\n- Interactive sessions:\n  - Debug/notebook/experimentation with low startup-latency expectation.\n  - Usually require dedicated policies and bounded walltime.\n\n### Allocation unit patterns\n- Slot-based:\n  - Fixed quanta; simple admission control.\n  - Inefficient for heterogeneous workloads.\n- Bin-packing:\n  - Variable resource requests; better average utilization.\n  - More sensitive to fragmentation and inaccurate requests.\n- Gang allocation:\n  - All-or-nothing, common for tightly coupled MPI/NCCL.\n  - Improves correctness/performance, increases queue variability.\n\n### Workload classes and scheduling implications\n- Tightly coupled parallel:\n  - Requires synchronized startup and low-latency fabric.\n  - One failed rank or node commonly aborts the job.\n- Embarrassingly parallel:\n  - Independent tasks; ideal for backfill/opportunistic placement.\n- Serial:\n  - Minimal placement complexity; often useful for spare capacity filling.\n- Memory intensive:\n  - NUMA and DRAM locality dominate runtime.\n- I/O intensive:\n  - Shared storage and metadata servers become bottlenecks.\n- Long-running training:\n  - High interruption cost; checkpoint cadence is part of scheduling economics.\n\n### Node taxonomy\n- Compute nodes: GPU or CPU execution targets.\n- CPU nodes: preprocessing, ETL, orchestration helpers, parameter services.\n- Login/head nodes: submit, debug, package environments; not for production compute.\n- Storage nodes: filesystem metadata/object targets.\n- Network nodes/fabric: switch and transport layer outside scheduler ownership.\n\n### Capacity math\nUse simple first-order math before complex simulations.\n\n- Utilization:\n  - `utilization = allocated_gpu_time / total_gpu_time`\n  - Practical steady-state target for busy research clusters: ~80-90%.\n- Queue pressure:\n  - `queue_pressure = requested_gpu_hours / available_gpu_hours` per time window.\n- Failure-adjusted delivery:\n  - `delivered_gpu_hours = allocated_gpu_hours - lost_gpu_hours_from_failures`.\n- Fragmentation signal:\n  - High free aggregate GPUs with persistent large-job pending queue implies shape mismatch.\n\n100% utilization is usually a warning sign: it often means no headroom for urgent jobs, delayed maintenance, and prolonged queue tails.\n\n## Operational Relevance\n- Policy configuration translates directly into researcher throughput and cost efficiency.\n- Wrong resource granularity drives either interference (too fine) or fragmentation (too coarse).\n- Mixed job classes without partition strategy cause priority conflicts and unpredictable queue times.\n- Control/data plane separation determines incident response:\n  - Control-plane outage playbook focuses on submission/placement continuity.\n  - Data-plane degradation playbook focuses on node/fabric/storage diagnosis.\n- Capacity planning must be job-mix aware:\n  - More small jobs can increase apparent utilization while starving large experiments.\n  - More large gang-scheduled jobs increases queue variance and backfill importance.\n\n## Debugging / Failure Scenarios\n### Scenario: jobs pending with \"free\" resources\n- Symptom: free GPUs reported, large jobs still pending.\n- Likely causes:\n  - Fragmentation across nodes.\n  - Partition/QOS limits.\n  - Topology constraint (same rack/switch requirement).\n- Checks:\n  - Compare request shape to node-level free shape.\n  - Inspect partition/QOS/reservation constraints.\n  - Validate topology plugin constraints.\n\n### Scenario: control plane outage\n- Symptom: existing jobs continue, new submissions fail.\n- Interpretation: scheduler controller path failure, not node failure.\n- Actions:\n  - Fail over controller if HA configured.\n  - Freeze disruptive admin changes.\n  - Verify accounting backlog reconciliation once controller returns.\n\n### Scenario: low utilization with long queues\n- Symptom: utilization drops and pending jobs rise.\n- Likely causes:\n  - Misconfigured priority or fair-share weights.\n  - Over-requested walltimes disabling effective backfill.\n  - Large share of drained nodes from health checks.\n- Actions:\n  - Audit pending reason distribution.\n  - Validate walltime request quality.\n  - Rebalance partitions and preemption policy.\n\n### Scenario: repeated large-job failures late in runtime\n- Symptom: long runs fail near completion, low delivered GPU-hours.\n- Likely causes:\n  - Weak checkpoint policy.\n  - Flapping nodes or marginal fabric links.\n  - Storage bursts saturating checkpoint path.\n- Actions:\n  - Tighten checkpoint interval to acceptable lost-work budget.\n  - Quarantine unstable nodes.\n  - Validate checkpoint bandwidth envelope.\n\n## Observability\nTrack both absolute capacity and shape efficiency.\n\n- Capacity and queue:\n  - Running vs pending jobs by class.\n  - Median and p95 wait time by request size.\n  - Requested vs allocated GPU-hours.\n- Shape and fragmentation:\n  - Free GPUs per node histogram.\n  - Pending jobs by required node count / GPU-per-node shape.\n  - \"Would-fit-if-defragmented\" estimate.\n- Reliability-adjusted productivity:\n  - Job success rate by workload class.\n  - GPU-hours lost to node/network/storage failures.\n  - Restart count and checkpoint restore frequency.\n- Control plane health:\n  - Scheduler RPC latency/error rate.\n  - Node heartbeat freshness.\n  - Controller failover status and recovery time.\n\nA healthy cluster is not just high utilization. It has predictable queueing behavior, low wasted compute from failures, and stable delivery for priority workloads.\n\n## References\n- Verma, Pedrosa, Korupolu, et al. \"Large-scale cluster management at Google with Borg\" (EuroSys 2015).\n- Schwarzkopf, Konwinski, Abd-El-Malek, Wilkes. \"Omega: flexible, scalable schedulers for large compute clusters\" (EuroSys 2013).\n- Hindman, Konwinski, Zaharia, et al. \"Mesos: A Platform for Fine-Grained Resource Sharing in the Data Center\" (NSDI 2011).\n- Slurm Workload Manager Documentation, SchedMD: https://slurm.schedmd.com/\n- Jonas, Schleier-Smith, Sreekanti, et al. \"Cloud Programming Simplified: A Berkeley View on Serverless Computing\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Foundations on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Foundations is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Foundations is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "end-to-end-flow",
+      "title": "End-to-end flow",
+      "level": 3
+    },
+    {
+      "id": "scheduler-taxonomy",
+      "title": "Scheduler taxonomy",
+      "level": 3
+    },
+    {
+      "id": "control-plane-vs-data-plane",
+      "title": "Control plane vs data plane",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "cluster-resource-model",
+      "title": "Cluster resource model",
+      "level": 3
+    },
+    {
+      "id": "resource-granularity",
+      "title": "Resource granularity",
+      "level": 3
+    },
+    {
+      "id": "job-model",
+      "title": "Job model",
+      "level": 3
+    },
+    {
+      "id": "allocation-unit-patterns",
+      "title": "Allocation unit patterns",
+      "level": 3
+    },
+    {
+      "id": "workload-classes-and-scheduling-implications",
+      "title": "Workload classes and scheduling implications",
+      "level": 3
+    },
+    {
+      "id": "node-taxonomy",
+      "title": "Node taxonomy",
+      "level": 3
+    },
+    {
+      "id": "capacity-math",
+      "title": "Capacity math",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-jobs-pending-with-free-resources",
+      "title": "Scenario: jobs pending with \"free\" resources",
+      "level": 3
+    },
+    {
+      "id": "scenario-control-plane-outage",
+      "title": "Scenario: control plane outage",
+      "level": 3
+    },
+    {
+      "id": "scenario-low-utilization-with-long-queues",
+      "title": "Scenario: low utilization with long queues",
+      "level": 3
+    },
+    {
+      "id": "scenario-repeated-large-job-failures-late-in-runtime",
+      "title": "Scenario: repeated large-job failures late in runtime",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "observability-distributed-tracing",
+  "topic": "observability",
+  "pageId": "observability/distributed-tracing",
+  "pagePath": "observability/distributed-tracing.md",
+  "title": "Distributed Tracing",
+  "estimatedDuration": "6m",
+  "script": "A trace is a causal graph of request work across boundaries. It answers where time went and which dependency chain produced the user-visible outcome. That makes tracing the fastest tool for turning generic latency into a dependency-specific explanation.\n\nThe hard part is not span creation. It is context propagation and sampling policy. If trace context is dropped across an RPC or message boundary, the graph breaks. If head sampling is too coarse, the rare failures you care about disappear. Tail sampling improves that, but it adds collector complexity and buffering cost.\n\nTracing is strongest when spans carry enough useful metadata to explain decisions without becoming an indexing disaster. Attributes, events, and links each serve different purposes. Over-instrumentation in hot paths adds cost with little extra clarity.\n\nOperationally, tracing should be thought of as causal observability. If the propagation contract is broken, the system is effectively blind no matter how pretty the UI looks.",
+  "sections": [
+    {
+      "title": "Tracing Gives You Causal Paths",
+      "text": "Unlike metrics, traces can show which cross-service chain actually produced a slow or failed user request.",
+      "startPercent": 0
+    },
+    {
+      "title": "Propagation Is Binary",
+      "text": "A tracing system is only useful when context crosses every important boundary; partial propagation turns the graph into fiction.",
+      "startPercent": 36
+    },
+    {
+      "title": "Sampling Policy Shapes Incident Visibility",
+      "text": "The traces you keep determine the failures you can diagnose, which is why head and tail sampling choices are operationally significant.",
+      "startPercent": 72
+    }
+  ]
+}

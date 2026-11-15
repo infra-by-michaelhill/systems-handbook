@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/linked-list-pointer-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/linked-list-pointer-lab",
+  "pagePath": "software-engineering/labs/linked-list-pointer-lab.md",
+  "title": "Lab: Linked Lists and Pointer Patterns in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/linked-lists-and-pointer-patterns.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Linked Lists and Pointer Patterns in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/linked-lists-and-pointer-patterns.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nImplement the core pointer exercises that make linked-list reasoning mechanical: in-place reversal, middle-node detection, and cycle detection.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Linked Lists and Pointer Patterns](../linked-lists-and-pointer-patterns.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/linked-list-pointer\ncd ~/labs/software-engineering/linked-list-pointer\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/linked_lists.py tests/test_linked_lists.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the node model and helpers\n\nCreate `src/linked_lists.py`:\n\n```python\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Node:\n    value: int\n    next: \"Node | None\" = None\n\n\ndef from_list(values: list[int]) -> Node | None:\n    head = None\n    for value in reversed(values):\n        head = Node(value=value, next=head)\n    return head\n\n\ndef to_list(head: Node | None, limit: int = 100) -> list[int]:\n    out: list[int] = []\n    current = head\n    steps = 0\n    while current is not None and steps < limit:\n        out.append(current.value)\n        current = current.next\n        steps += 1\n    return out\n```\n\n### Exercise 2: Implement the pointer routines\n\nExtend `src/linked_lists.py`:\n\n```python\ndef reverse(head: Node | None) -> Node | None:\n    prev = None\n    current = head\n    while current is not None:\n        next_node = current.next\n        current.next = prev\n        prev = current\n        current = next_node\n    return prev\n\n\ndef middle_node(head: Node | None) -> Node | None:\n    slow = head\n    fast = head\n    while fast is not None and fast.next is not None:\n        slow = slow.next\n        fast = fast.next.next\n    return slow\n\n\ndef has_cycle(head: Node | None) -> bool:\n    slow = head\n    fast = head\n    while fast is not None and fast.next is not None:\n        slow = slow.next\n        fast = fast.next.next\n        if slow is fast:\n            return True\n    return False\n```\n\n### Exercise 3: Add tests\n\nCreate `tests/test_linked_lists.py`:\n\n```python\nfrom src.linked_lists import Node, from_list, has_cycle, middle_node, reverse, to_list\n\n\ndef test_reverse() -> None:\n    head = from_list([1, 2, 3, 4])\n    assert to_list(reverse(head)) == [4, 3, 2, 1]\n\n\ndef test_middle_node_odd_length() -> None:\n    head = from_list([10, 20, 30, 40, 50])\n    middle = middle_node(head)\n    assert middle is not None\n    assert middle.value == 30\n\n\ndef test_has_cycle_false() -> None:\n    assert has_cycle(from_list([1, 2, 3])) is False\n\n\ndef test_has_cycle_true() -> None:\n    first = Node(1)\n    second = Node(2)\n    third = Node(3)\n    first.next = second\n    second.next = third\n    third.next = second\n    assert has_cycle(first) is True\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\nExpected output:\n\n```text\n4 passed\n```\n\n## Validation\n\n- list reversal preserves all nodes and order is reversed exactly once\n- middle-node logic handles odd and even lengths predictably\n- cycle detection terminates and returns the expected boolean\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/linked-list-pointer\n```\n\n## Discussion\n\nThis lab is less about linked lists in Python itself and more about precise pointer-state reasoning. The same discipline shows up later in buffer management, queue internals, and in-place data-structure transforms.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-node-model-and-helpers",
+      "title": "Exercise 1: Implement the node model and helpers",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-implement-the-pointer-routines",
+      "title": "Exercise 2: Implement the pointer routines",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-add-tests",
+      "title": "Exercise 3: Add tests",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

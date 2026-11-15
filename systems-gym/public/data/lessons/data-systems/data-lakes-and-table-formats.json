@@ -1,0 +1,31 @@
+{
+  "id": "data-systems-data-lakes-and-table-formats",
+  "topic": "data-systems",
+  "pageId": "data-systems/data-lakes-and-table-formats",
+  "pagePath": "data-systems/data-lakes-and-table-formats.md",
+  "title": "Data Lakes and Table Formats",
+  "estimatedDuration": "9m",
+  "script": "A data lake becomes a real table system only when metadata is strong enough to tell readers what the table means right now. That is the core mental model. A lakehouse table is not just files in object storage. It is immutable data files plus a metadata plane that defines snapshots, schema, partition interpretation, and commit order.\n\nParquet matters because it makes scans efficient. Column layout, row groups, and file metadata help engines avoid reading unnecessary bytes. But Parquet by itself does not answer the hard table questions. It does not tell readers which files are in the current snapshot, how concurrent writers coordinate, how schema evolves safely, or how partition strategy changes over time. That is what formats like Iceberg and Delta Lake add.\n\nThis is why operational pain often shows up in metadata long before it shows up in storage bills. Small files do not just waste space. They create too many planning decisions, too many catalog or manifest lookups, and too many object-store requests. Manifest growth, transaction-log growth, and snapshot accumulation become control-plane problems. Users experience rising query latency even when total bytes scanned barely changes, because the engine is now spending too much time deciding what to read.\n\nCompaction is the clearest example of a maintenance task that is really production work. Rewriting many tiny files into fewer large files improves planning efficiency and scan shape. But compaction is also a rewrite event with cost, concurrency, and visibility implications. It consumes cluster and storage bandwidth, may contend with writers, and can change which snapshots readers see. So compaction is not housekeeping. It is an explicit tradeoff between short-term rewrite cost and longer-term read efficiency.\n\nPartition evolution matters for the same reason. A partition layout that worked at one scale or query pattern can become the wrong choice later. Good table formats let you change partition strategy without rewriting every historical file immediately. That is powerful, but it also means operators must understand that old and new data may be organized differently for a long time. Historic query performance and pruning quality may lag behind the ideal layout.\n\nStreaming writers make the contract even more demanding. If batch and streaming jobs share a table, checkpoint behavior, commit behavior, cleanup policy, and reader expectations all have to align. A table can look correct at the file layer and still violate operational expectations if snapshot cleanup breaks active readers or if maintenance changes appear as duplicate data to downstream systems.\n\nThe staff-level lesson is to treat metadata as a control plane and maintenance as part of the table contract. Watch file counts, snapshot growth, manifest size, and planning latency as seriously as you watch raw bytes. When a lakehouse system gets slow, the first question is often not about storage throughput. It is about whether the metadata plane is still small and legible enough to support the workload.",
+  "sections": [
+    {
+      "title": "A Lakehouse Table Is Two Systems",
+      "text": "Lakehouse systems combine immutable columnar files with metadata that defines snapshots, schema, and visible table state.",
+      "startPercent": 0
+    },
+    {
+      "title": "Metadata Fails Before Capacity Does",
+      "text": "Small files, manifest growth, and transaction-log expansion usually become operational bottlenecks before raw storage capacity does.",
+      "startPercent": 29
+    },
+    {
+      "title": "Compaction And Evolution Are Table Operations",
+      "text": "Compaction, snapshot cleanup, and partition evolution change performance and correctness behavior, so they must be treated as production work.",
+      "startPercent": 58
+    },
+    {
+      "title": "Shared Tables Need Shared Semantics",
+      "text": "Batch and streaming writers only coexist safely when commit, cleanup, and reader expectations are aligned across the whole table lifecycle.",
+      "startPercent": 84
+    }
+  ]
+}

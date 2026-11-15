@@ -1,0 +1,140 @@
+{
+  "id": "systems-programming/threading-models",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/threading-models",
+  "pagePath": "systems-programming/threading-models.md",
+  "title": "Linux thread view",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "systems-programming/foundations.md"
+  ],
+  "keyQuestions": [
+    "A Go service has 50k goroutines and rising memory. How do you confirm a goroutine leak and isolate the creation path?",
+    "A tokio service stops making progress while CPU is low. Is the executor blocked by sync I/O or a non-yielding task?",
+    "Why does calling blocking code in async context starve unrelated tasks, and when should `spawn_blocking` be mandatory?",
+    "A pthread pool sized to CPU count underperforms for I/O-heavy work. How do you size by blocking factor?",
+    "When does work-stealing hurt NUMA-sensitive workloads compared to thread-per-core designs?",
+    "What does `runtime.LockOSThread()` change in Go, and when is it required for cgo/thread-affine APIs?",
+    "Why is POSIX thread cancellation dangerous in systems code with shared state?",
+    "How do you choose between concurrency model (async/goroutines) and parallel model (threads) for mixed workloads?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A Go service has 50k goroutines and rising memory. How do you confirm a goroutine leak and isolate the creation path?\n2. A tokio service stops making progress while CPU is low. Is the executor blocked by sync I/O or a non-yielding task?\n3. Why does calling blocking code in async context starve unrelated tasks, and when should `spawn_blocking` be mandatory?\n4. A pthread pool sized to CPU count underperforms for I/O-heavy work. How do you size by blocking factor?\n5. When does work-stealing hurt NUMA-sensitive workloads compared to thread-per-core designs?\n6. What does `runtime.LockOSThread()` change in Go, and when is it required for cgo/thread-affine APIs?\n7. Why is POSIX thread cancellation dangerous in systems code with shared state?\n8. How do you choose between concurrency model (async/goroutines) and parallel model (threads) for mixed workloads?\n\n## Mental Model\nThreading model determines scheduling overhead, memory footprint, locality, and failure mode.\n\n- OS threads: preemptive, kernel-scheduled, stronger integration with CPU affinity and native blocking APIs.\n- Goroutines/tasks: user-space scheduled, lower per-task overhead, require cooperative/runtime-aware behavior.\n\nConcurrency (many in-flight tasks) and parallelism (simultaneous CPU execution) are distinct.\n\n- Async/goroutines excel for high I/O concurrency.\n- CPU-bound throughput needs enough real OS threads/cores and careful locality.\n\nUseful scale anchors:\n- Linux OS thread stacks are often configured around `8 MiB` by default unless reduced explicitly\n- goroutines start much smaller, commonly around `2 KiB`, and grow on demand\n- OS thread creation is usually tens of microseconds or more, while goroutine/task creation is far cheaper\n\nThat cost difference is why `10k+` concurrent connections is realistic in async/goroutine systems but usually a poor fit for thread-per-connection designs.\n\n## Control Flow / Architecture\n### POSIX threads model\n- 1:1 mapping between user thread and kernel thread.\n- `pthread_create` allocates thread resources and kernel scheduling entity.\n- Synchronization and scheduling delegated largely to kernel primitives.\n\n### Go GMP model\n- G: goroutine.\n- M: OS thread.\n- P: logical processor token controlling runnable G execution.\n\nScheduling flow:\n\n- Goroutines enqueue on local run queue per P.\n- Work stealing balances load across Ps.\n- Syscalls may detach/rebind Ms and impact scheduling dynamics.\n\n### Rust async/tokio model\n- `Future` is polled state machine.\n- Executor drives futures on worker threads.\n- Tasks progress when they return `Poll::Pending` and later wakers reschedule them.\n\nBlocking ops inside executor threads block all tasks sharing that worker unless offloaded.\n\n## Internal Mechanics\n### POSIX threading details\nOperationally relevant knobs:\n\n- Stack size and guard pages.\n- Scheduling policy/priority.\n- CPU affinity pinning.\n- Thread-local storage (`__thread`, pthread keys).\n\nThread cancellation hazards:\n\n- Asynchronous cancellation can interrupt at unsafe points.\n- Resource invariants and locks may be left inconsistent.\n\n### Thread pool patterns\n- Fixed pool:\n  - Predictable resource usage.\n  - Can queue excessively under spikes.\n- Elastic/growing pool:\n  - Handles bursts.\n  - Risk of thread explosion and context-switch overhead.\n- Work-stealing pool:\n  - Balances uneven task loads.\n  - Can degrade locality and NUMA affinity.\n\nSizing heuristic:\n\n- CPU-bound: roughly core count (with SMT-aware tuning).\n- I/O-bound: core count multiplied by expected wait/compute ratio.\n\nFailure signal:\n- if pool threads are all blocked on slow downstream work while queue depth rises, you do not have a CPU problem; you have thread-pool exhaustion\n\n### Go runtime scheduler specifics\nImportant mechanics:\n\n- Small initial goroutine stack, grows on demand.\n- Local run queue capacity and periodic global queue checks.\n- Syscall handling and netpoll integration.\n\nLeak pattern:\n\n- Goroutines blocked on channels/timers/never-cancelled contexts accumulate.\n\nUseful runtime endpoints:\n\n```bash\ncurl http://host:port/debug/pprof/goroutine?debug=2\ncurl http://host:port/debug/pprof/heap\n```\n\n`runtime.LockOSThread()` pins current goroutine to its OS thread, needed for thread-affine APIs (GUI loops, some C libs, per-thread state).\n\n### Goroutine vs OS thread overhead\nTypical trend:\n\n- Goroutine creation and stack footprint are much lower than thread creation/stack reservation.\n- But unbounded goroutine creation can still exhaust memory/scheduler capacity.\n\n### Rust async and tokio details\n- Futures are lazy; nothing runs until polled by executor.\n- Cooperative scheduling means long CPU loops without `.await` can starve peers.\n- `tokio::spawn_blocking` moves blocking CPU/syscall work to dedicated blocking pool.\n\nTokio runtime characteristics:\n\n- Multi-thread worker runtime often near thread-per-core baseline.\n- Work stealing for fairness.\n- Optional specialized integrations (`tokio-uring`) for modern async I/O paths.\n\n### Thread-per-core vs work-stealing\nThread-per-core (Seastar class):\n\n- Strong locality, minimal cross-core synchronization.\n- Manual sharding/load balancing complexity.\n\nWork-stealing (Go/tokio):\n\n- Easier general load balancing.\n- Possible cache/NUMA penalties from task migration.\n\nDecision boundary:\n- thread-per-connection is acceptable only at modest connection counts and when blocking integration simplicity matters more than memory efficiency\n- event loops / async runtimes are the default choice for very high I/O concurrency\n- goroutines are a strong middle ground when you want cheap concurrency with synchronous-looking code\n- thread-per-core or sharded runtimes win when locality and NUMA behavior matter more than generic fairness\n\n## Operational Relevance\n- Wrong threading model selection causes persistent latency and capacity inefficiency.\n- Async runtimes fail catastrophically when blocking calls leak into executor threads.\n- Go services often fail due to leaked goroutines and missing context cancellation.\n- NUMA-sensitive systems may require affinity control beyond default work-stealing behavior.\n\nPractical checks:\n\n```bash\n# Linux thread view\nps -L -p <pid>\n\n# Go goroutine and scheduler metrics\ngo tool pprof http://host:port/debug/pprof/profile\ngo tool pprof http://host:port/debug/pprof/goroutine\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Go goroutine leak\n1. Capture goroutine dump and classify wait states.\n2. Identify stack traces with unbounded fan-out paths.\n3. Enforce context cancellation and bounded worker patterns.\n4. Add leak regression tests for common flows.\n\n### Scenario: tokio service stalls\nLikely causes:\n\n- Blocking call in async task.\n- Hot loop without yield/await points.\n- Backpressure failure in channel/task graph.\n\nActions:\n\n- Use tokio-console/tracing to inspect task states.\n- Move blocking work to `spawn_blocking`.\n- Add cooperative yield points in long loops.\n\n### Scenario: pthread pool underutilizes hardware\nLikely causes:\n\n- Pool sized for CPU-bound assumptions despite I/O waits.\n- Queue lock contention.\n- Priority inversion among mixed task classes.\n\nFirst checks:\n- actual thread count versus configured pool size\n- fraction of worker time spent blocked on I/O versus on-CPU\n- queue depth and task age\n\n### Scenario: NUMA regression after moving to work-stealing runtime\nActions:\n\n- Measure cross-node memory access and migrations.\n- Pin worker threads where feasible.\n- Introduce sharded queues or thread-per-core partitioning for hot state.\n\n## Observability\n- Scheduler/runtime:\n  - Run queue lengths, steal counts, context-switch rates.\n  - Task/goroutine state distribution.\n- Latency:\n  - Queue wait vs service time breakdown.\n  - Executor stall/blocked-thread durations.\n- Resource:\n  - Thread count, goroutine/task count trends.\n  - Memory footprint per concurrency unit.\n- Contention:\n  - Lock wait profiles.\n  - Channel/queue saturation and backpressure metrics.\n\n## References\n- Kerrisk, \"The Linux Programming Interface\" (threading chapters).\n- Go runtime scheduler docs and source design notes.\n- tokio documentation and runtime internals blog posts.\n- Blandy, Orendorff, Tindall. \"Programming Rust\" (async/concurrency chapters).\n- Seastar documentation.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux thread view on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux thread view is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux thread view is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "posix-threads-model",
+      "title": "POSIX threads model",
+      "level": 3
+    },
+    {
+      "id": "go-gmp-model",
+      "title": "Go GMP model",
+      "level": 3
+    },
+    {
+      "id": "rust-asynctokio-model",
+      "title": "Rust async/tokio model",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "posix-threading-details",
+      "title": "POSIX threading details",
+      "level": 3
+    },
+    {
+      "id": "thread-pool-patterns",
+      "title": "Thread pool patterns",
+      "level": 3
+    },
+    {
+      "id": "go-runtime-scheduler-specifics",
+      "title": "Go runtime scheduler specifics",
+      "level": 3
+    },
+    {
+      "id": "goroutine-vs-os-thread-overhead",
+      "title": "Goroutine vs OS thread overhead",
+      "level": 3
+    },
+    {
+      "id": "rust-async-and-tokio-details",
+      "title": "Rust async and tokio details",
+      "level": 3
+    },
+    {
+      "id": "thread-per-core-vs-work-stealing",
+      "title": "Thread-per-core vs work-stealing",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-go-goroutine-leak",
+      "title": "Scenario: Go goroutine leak",
+      "level": 3
+    },
+    {
+      "id": "scenario-tokio-service-stalls",
+      "title": "Scenario: tokio service stalls",
+      "level": 3
+    },
+    {
+      "id": "scenario-pthread-pool-underutilizes-hardware",
+      "title": "Scenario: pthread pool underutilizes hardware",
+      "level": 3
+    },
+    {
+      "id": "scenario-numa-regression-after-moving-to-work-stealing-runtime",
+      "title": "Scenario: NUMA regression after moving to work-stealing runtime",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

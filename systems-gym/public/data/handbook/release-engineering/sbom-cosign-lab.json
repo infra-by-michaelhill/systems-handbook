@@ -1,0 +1,107 @@
+{
+  "id": "release-engineering/labs/sbom-cosign-lab",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/labs/sbom-cosign-lab",
+  "pagePath": "release-engineering/labs/sbom-cosign-lab.md",
+  "title": "Lab: SBOM Generation and Container Image Signing with Cosign",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "release-engineering/artifact-management.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: SBOM Generation and Container Image Signing with Cosign\n\n**Type**: Hands-on Lab\n**Section**: release-engineering/artifact-management.md\n**Difficulty**: Intermediate\n**Time**: 45–60 min\n**Requirements**: Docker, cosign CLI, syft CLI, grype CLI, OCI registry (local with Docker or remote)\n\n## Objective\n\nGenerate a Software Bill of Materials (SBOM) for a container image, sign the image with cosign using keyless signing (Sigstore), attach the SBOM as an attestation, and verify the signature and provenance. This gives you the operational mechanics behind SLSA Level 2 supply chain integrity and prepares you to implement it in a real CI pipeline.\n\n## Prerequisites\n\n### Tools\n\n```bash\n# Install cosign\ncurl -LO https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64\nchmod +x cosign-linux-amd64\nsudo mv cosign-linux-amd64 /usr/local/bin/cosign\ncosign version\n\n# Install syft (SBOM generator)\ncurl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin\nsyft version\n\n# Install grype (vulnerability scanner that consumes SBOMs)\ncurl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin\ngrype version\n\n# Install crane (OCI image tool)\nCRANE_VERSION=$(curl -s https://api.github.com/repos/google/go-containerregistry/releases/latest | grep tag_name | cut -d '\"' -f4)\ncurl -LO https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz\ntar xvzf go-containerregistry_Linux_x86_64.tar.gz crane\nsudo mv crane /usr/local/bin/\ncrane version\n```\n\n### Local registry\n\n```bash\n# Start a local OCI registry\ndocker run -d -p 5000:5000 --name registry registry:2\nexport REGISTRY=localhost:5000\n```\n\n### Prior Reading\n\n- [Artifact Management](../artifact-management.md) — OCI image structure, SLSA provenance, tag vs digest\n\n## Setup\n\n```bash\nmkdir -p ~/labs/sbom-cosign && cd ~/labs/sbom-cosign\n```\n\n## Exercises\n\n### Exercise 1: Build and push a target image\n\n```bash\ncat > Dockerfile << 'EOF'\nFROM python:3.11-slim\n\nWORKDIR /app\n\nRUN pip install --no-cache-dir \\\n    flask==3.0.3 \\\n    requests==2.31.0 \\\n    cryptography==42.0.5\n\nCOPY . .\n\nCMD [\"python\", \"-m\", \"flask\", \"run\", \"--host=0.0.0.0\"]\nEOF\n\n# Create a minimal app file\ncat > app.py << 'EOF'\nfrom flask import Flask\napp = Flask(__name__)\n\n@app.route(\"/\")\ndef hello():\n    return \"hello\"\nEOF\n\n# Build and push\ndocker build -t $REGISTRY/myapp:v1.0.0 .\ndocker push $REGISTRY/myapp:v1.0.0\n\n# Get the digest — this is what we'll use for signing and verification\nIMAGE_DIGEST=$(crane digest $REGISTRY/myapp:v1.0.0)\necho \"Image digest: $IMAGE_DIGEST\"\nexport IMAGE_REF=\"$REGISTRY/myapp@$IMAGE_DIGEST\"\necho \"Full reference: $IMAGE_REF\"\n```\n\nExpected output:\n```\nImage digest: sha256:a1b2c3d4e5f6...\nFull reference: localhost:5000/myapp@sha256:a1b2c3d4e5f6...\n```\n\nNote: the digest identifies the exact bytes of this image. The tag `v1.0.0` is a mutable pointer; the digest is the immutable identity.\n\n### Exercise 2: Generate an SBOM\n\nAn SBOM is a complete inventory of components in the image — OS packages, language packages, and their versions.\n\n```bash\n# Generate SBOM in SPDX format (standard, interoperable)\nsyft $REGISTRY/myapp:v1.0.0 -o spdx-json > sbom-spdx.json\n\n# Inspect the SBOM\npython3 - << 'PYEOF'\nimport json\n\nwith open(\"sbom-spdx.json\") as f:\n    sbom = json.load(f)\n\npackages = sbom.get(\"packages\", [])\nprint(f\"Total packages: {len(packages)}\")\nprint()\nprint(\"Python packages:\")\nfor pkg in packages:\n    if pkg.get(\"sourceInfo\", \"\").startswith(\"python\"):\n        print(f\"  {pkg['name']} {pkg['versionInfo']}\")\nprint()\nprint(\"OS packages (first 10):\")\nos_pkgs = [p for p in packages if \"dpkg\" in p.get(\"sourceInfo\", \"\")]\nfor pkg in os_pkgs[:10]:\n    print(f\"  {pkg['name']} {pkg['versionInfo']}\")\nPYEOF\n```\n\nExpected output:\n```\nTotal packages: 87\n\nPython packages:\n  flask 3.0.3\n  requests 2.31.0\n  cryptography 42.0.5\n  ... (dependencies)\n\nOS packages (first 10):\n  libc6 2.36-9+deb12u4\n  libssl3 3.0.11-1~deb12u2\n  ...\n```\n\n```bash\n# Also generate in CycloneDX format (commonly required by enterprise tooling)\nsyft $REGISTRY/myapp:v1.0.0 -o cyclonedx-json > sbom-cyclonedx.json\necho \"SBOM size (SPDX): $(wc -c < sbom-spdx.json) bytes\"\necho \"SBOM size (CycloneDX): $(wc -c < sbom-cyclonedx.json) bytes\"\n```\n\n### Exercise 3: Scan the SBOM for vulnerabilities\n\n```bash\n# Scan using the SBOM as input (faster than re-analyzing the image)\ngrype sbom:./sbom-spdx.json --output table 2>/dev/null | head -40\n```\n\nExpected output (will vary based on current CVE database):\n```\nNAME            INSTALLED   FIXED-IN   TYPE    VULNERABILITY    SEVERITY\ncryptography    42.0.5                 python  CVE-2024-XXXX   Medium\n...\n```\n\n```bash\n# Count by severity\ngrype sbom:./sbom-spdx.json --output json 2>/dev/null | python3 - << 'PYEOF'\nimport json, sys\n\ndata = json.load(sys.stdin)\nmatches = data.get(\"matches\", [])\nby_severity = {}\nfor m in matches:\n    sev = m[\"vulnerability\"][\"severity\"]\n    by_severity[sev] = by_severity.get(sev, 0) + 1\n\nprint(\"Vulnerability summary:\")\nfor sev in [\"Critical\", \"High\", \"Medium\", \"Low\", \"Negligible\"]:\n    count = by_severity.get(sev, 0)\n    bar = \"█\" * min(count, 20)\n    print(f\"  {sev:12s}: {count:3d}  {bar}\")\nPYEOF\n```\n\nThis is the vulnerability scan gate in a CI/CD pipeline: if Critical CVE count > 0 and the CVE has a fix available, block the artifact promotion.\n\n### Exercise 4: Sign the image with cosign\n\nFor this lab, use cosign in \"key-pair\" mode (simpler setup than keyless, which requires a live OIDC identity from GitHub Actions or similar):\n\n```bash\n# Generate a signing key pair\ncosign generate-key-pair\n# Creates cosign.key (private) and cosign.pub (public)\n# Enter and confirm a passphrase when prompted (or leave empty for this lab)\n\n# Sign the image by digest\nCOSIGN_PASSWORD=\"\" cosign sign --key cosign.key \\\n  --allow-insecure-registry \\\n  $IMAGE_REF\n\n# What cosign just did:\n# 1. Created a signature for the image digest using the private key\n# 2. Stored the signature as an OCI artifact in the same registry\n#    at <image>:sha256-<digest>.sig\n```\n\nVerify the signature:\n```bash\ncosign verify --key cosign.pub \\\n  --allow-insecure-registry \\\n  $IMAGE_REF\n\n# Expected output:\n# Verification for localhost:5000/myapp@sha256:... --\n# The following checks were performed on each of these signatures:\n#   - The cosign claims were validated\n#   - The signatures were verified against the specified public key\n#\n# [{\"critical\":{\"identity\":{\"docker-reference\":\"localhost:5000/myapp\"},...}]\n```\n\nSee the signature stored as an OCI artifact:\n```bash\n# The signature is stored at a tag derived from the image digest\nSIG_TAG=$(echo $IMAGE_DIGEST | sed 's/sha256:/sha256-/').sig\ncrane ls $REGISTRY/myapp 2>/dev/null | grep sha256 | head -5\necho \"Signature tag: $SIG_TAG\"\ncrane manifest $REGISTRY/myapp:$SIG_TAG 2>/dev/null | python3 -m json.tool | head -20\n```\n\n### Exercise 5: Attach the SBOM as an attestation\n\nAn attestation is a signed statement about the image — in this case, \"this SBOM describes the contents of this image, and the signature proves it came from our build system.\"\n\n```bash\n# Attach the SBOM as a cosign attestation\nCOSIGN_PASSWORD=\"\" cosign attest --key cosign.key \\\n  --allow-insecure-registry \\\n  --predicate sbom-spdx.json \\\n  --type spdx \\\n  $IMAGE_REF\n\n# Verify and retrieve the attestation\ncosign verify-attestation --key cosign.pub \\\n  --allow-insecure-registry \\\n  --type spdx \\\n  $IMAGE_REF | python3 - << 'PYEOF'\nimport sys, json, base64\n\nfor line in sys.stdin:\n    line = line.strip()\n    if not line:\n        continue\n    try:\n        envelope = json.loads(line)\n        payload = json.loads(base64.b64decode(envelope[\"payload\"]))\n        predicate = payload.get(\"predicate\", {})\n        packages = predicate.get(\"packages\", [])\n        print(f\"Attestation type: {payload.get('predicateType')}\")\n        print(f\"Subject: {payload.get('subject', [{}])[0].get('name')}\")\n        print(f\"SBOM package count: {len(packages)}\")\n    except Exception as e:\n        print(f\"Parse error: {e}\", file=sys.stderr)\nPYEOF\n```\n\n### Exercise 6: Simulate a policy check at admission time\n\nIn production, a Kubernetes admission webhook (using Kyverno or OPA Gatekeeper) verifies the cosign signature before allowing a pod to start. Simulate this check:\n\n```bash\ncat > verify-policy.sh << 'SHELLEOF'\n#!/bin/bash\n# Simulates what a Kyverno ClusterPolicy would do at pod admission\nIMAGE=$1\n\nif [ -z \"$IMAGE\" ]; then\n    echo \"Usage: $0 <image-reference>\"\n    exit 1\nfi\n\necho \"=== Admission policy check for: $IMAGE ===\"\necho \"\"\n\necho \"[1/3] Verifying image signature...\"\nif COSIGN_PASSWORD=\"\" cosign verify --key cosign.pub \\\n    --allow-insecure-registry \"$IMAGE\" &>/dev/null; then\n    echo \"  PASS: Valid signature from trusted key\"\nelse\n    echo \"  FAIL: No valid signature — pod admission DENIED\"\n    exit 1\nfi\n\necho \"\"\necho \"[2/3] Verifying SBOM attestation...\"\nif COSIGN_PASSWORD=\"\" cosign verify-attestation --key cosign.pub \\\n    --allow-insecure-registry --type spdx \"$IMAGE\" &>/dev/null; then\n    echo \"  PASS: SBOM attestation present and signed\"\nelse\n    echo \"  WARN: No SBOM attestation found\"\nfi\n\necho \"\"\necho \"[3/3] Checking image reference is a digest (not a tag)...\"\nif echo \"$IMAGE\" | grep -q \"@sha256:\"; then\n    echo \"  PASS: Image reference uses digest\"\nelse\n    echo \"  FAIL: Image reference uses a tag — production policy requires digest\"\n    exit 1\nfi\n\necho \"\"\necho \"=== ADMISSION GRANTED ===\"\nSHELLEOF\n\nchmod +x verify-policy.sh\n\n# Test with the signed image (by digest) — should pass\n./verify-policy.sh $IMAGE_REF\n\necho \"\"\necho \"=== Testing with an unsigned image ===\"\n\n# Build a new image that was NOT signed\ndocker build -t $REGISTRY/unsigned-app:v1.0.0 .\ndocker push $REGISTRY/unsigned-app:v1.0.0\n\n# Get its digest\nUNSIGNED_DIGEST=$(crane digest $REGISTRY/unsigned-app:v1.0.0)\n./verify-policy.sh \"$REGISTRY/unsigned-app@$UNSIGNED_DIGEST\" 2>&1 || true\n```\n\nExpected output:\n```\n=== Admission policy check for: localhost:5000/myapp@sha256:... ===\n\n[1/3] Verifying image signature...\n  PASS: Valid signature from trusted key\n\n[2/3] Verifying SBOM attestation...\n  PASS: SBOM attestation present and signed\n\n[3/3] Checking image reference is a digest (not a tag)...\n  PASS: Image reference uses digest\n\n=== ADMISSION GRANTED ===\n\n=== Testing with an unsigned image ===\n=== Admission policy check for: localhost:5000/unsigned-app@sha256:... ===\n\n[1/3] Verifying image signature...\n  FAIL: No valid signature — pod admission DENIED\n```\n\n### Exercise 7: Understand the OCI layout of signatures and attestations\n\n```bash\n# List all tags in the registry for myapp — signatures and attestations\n# are stored as OCI artifacts alongside the image\ncrane ls $REGISTRY/myapp 2>/dev/null\n\necho \"\"\necho \"Format: sha256-<digest_hex>.sig  = signature\"\necho \"Format: sha256-<digest_hex>.att  = attestation\"\necho \"\"\n\n# Show the manifest for the signature artifact\nSIG_TAG=$(echo $IMAGE_DIGEST | sed 's/sha256:/sha256-/').sig\necho \"=== Signature manifest ===\"\ncrane manifest $REGISTRY/myapp:$SIG_TAG 2>/dev/null | python3 -m json.tool\n```\n\nExpected structure:\n```json\n{\n  \"schemaVersion\": 2,\n  \"mediaType\": \"application/vnd.oci.image.manifest.v1+json\",\n  \"config\": {\n    \"mediaType\": \"application/vnd.oci.image.config.v1+json\",\n    \"digest\": \"sha256:...\"\n  },\n  \"layers\": [\n    {\n      \"mediaType\": \"application/vnd.dev.cosign.simplesigning.v1+json\",\n      \"digest\": \"sha256:...\",\n      \"annotations\": {\n        \"dev.cosignproject.cosign/signature\": \"<base64-encoded-signature>\"\n      }\n    }\n  ]\n}\n```\n\nThe signature is stored co-located with the image in the same registry. There is no separate signature server — the registry is the single source of truth for both the image and its provenance.\n\n## Validation\n\n```bash\npython3 - << 'EOF'\nimport subprocess, sys, os\n\nIMAGE_REF = os.environ.get(\"IMAGE_REF\", \"\")\nif not IMAGE_REF:\n    print(\"FAIL: IMAGE_REF not set — run the setup steps first\")\n    sys.exit(1)\n\nprint(f\"Validating: {IMAGE_REF}\")\nprint()\n\n# Check 1: signature verification\nresult = subprocess.run(\n    [\"cosign\", \"verify\", \"--key\", \"cosign.pub\",\n     \"--allow-insecure-registry\", IMAGE_REF],\n    capture_output=True, text=True\n)\nif result.returncode == 0:\n    print(\"PASS: Image signature valid\")\nelse:\n    print(f\"FAIL: Signature verification failed: {result.stderr[:200]}\")\n\n# Check 2: SBOM attestation verification\nresult = subprocess.run(\n    [\"cosign\", \"verify-attestation\", \"--key\", \"cosign.pub\",\n     \"--allow-insecure-registry\", \"--type\", \"spdx\", IMAGE_REF],\n    capture_output=True, text=True\n)\nif result.returncode == 0:\n    print(\"PASS: SBOM attestation present and valid\")\nelse:\n    print(f\"FAIL: SBOM attestation verification failed: {result.stderr[:200]}\")\n\n# Check 3: SBOM file exists and has packages\nimport json\ntry:\n    with open(\"sbom-spdx.json\") as f:\n        sbom = json.load(f)\n    pkg_count = len(sbom.get(\"packages\", []))\n    if pkg_count > 10:\n        print(f\"PASS: SBOM contains {pkg_count} packages\")\n    else:\n        print(f\"WARN: SBOM only has {pkg_count} packages (expected more)\")\nexcept Exception as e:\n    print(f\"FAIL: Could not read sbom-spdx.json: {e}\")\n\n# Check 4: image reference uses digest\nif \"@sha256:\" in IMAGE_REF:\n    print(\"PASS: Image reference uses digest (not tag)\")\nelse:\n    print(\"FAIL: IMAGE_REF does not contain a digest\")\nEOF\n```\n\nPass criteria:\n- Image signature valid (cosign verify returns 0)\n- SBOM attestation present and valid\n- SBOM contains > 10 packages\n- IMAGE_REF uses `@sha256:` digest format\n\n## Teardown\n\n```bash\nCOSIGN_PASSWORD=\"\" cosign clean \\\n  --allow-insecure-registry \\\n  $REGISTRY/myapp:v1.0.0 2>/dev/null || true\n\ndocker stop registry && docker rm registry\ncd ~\nrm -rf ~/labs/sbom-cosign\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **The SBOM is a complete dependency inventory.** syft enumerated every OS package and Python dependency in the image. In production, this inventory is the input to vulnerability scanning, license compliance checking, and incident response (when CVE-XXXX drops, you can query \"which of our images contain this package?\" against the SBOM store rather than re-scanning every image).\n\n2. **Signatures are stored as OCI artifacts co-located with the image.** There is no separate signature server. The registry stores signatures under a deterministic tag (`sha256-<digest>.sig`). This means signature verification only requires registry access — and deleting the image can be designed to cascade to deleting its signatures.\n\n3. **The attestation links the SBOM to the image digest.** The attestation is signed, so a consumer can verify: (a) this SBOM describes this specific image digest, and (b) the signing key that produced the attestation is trusted. Without the attestation, an SBOM is just a document — there's no proof it corresponds to the image you're running.\n\n4. **Keyless signing (not demonstrated here) is the production pattern.** In a real CI pipeline (GitHub Actions), cosign uses the workflow's OIDC identity to sign via Sigstore's Fulcio CA, and the signature is recorded in the Rekor transparency log. This eliminates the need to manage signing keys — the signing identity is the CI system itself. The verification command becomes: `cosign verify --certificate-identity-regexp=\".*\" --certificate-oidc-issuer=https://token.actions.githubusercontent.com <image>`.\n\n**Production checklist**:\n- [ ] CI builds: `syft image -o spdx-json > sbom.json`\n- [ ] CI builds: `grype sbom:sbom.json --fail-on critical` (blocks on critical CVEs with fixes)\n- [ ] CI builds: `cosign attest --type spdx --predicate sbom.json <image-digest>` (sign the SBOM)\n- [ ] CI builds: `cosign sign <image-digest>` (sign the image)\n- [ ] Admission webhook: Kyverno `ClusterPolicy` that `cosign verify`s every pod image on admission\n- [ ] Registry: `prune: true` policy retains signatures and attestations when images are pruned",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "tools",
+      "title": "Tools",
+      "level": 3
+    },
+    {
+      "id": "local-registry",
+      "title": "Local registry",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-build-and-push-a-target-image",
+      "title": "Exercise 1: Build and push a target image",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-generate-an-sbom",
+      "title": "Exercise 2: Generate an SBOM",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-scan-the-sbom-for-vulnerabilities",
+      "title": "Exercise 3: Scan the SBOM for vulnerabilities",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-sign-the-image-with-cosign",
+      "title": "Exercise 4: Sign the image with cosign",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-attach-the-sbom-as-an-attestation",
+      "title": "Exercise 5: Attach the SBOM as an attestation",
+      "level": 3
+    },
+    {
+      "id": "exercise-6-simulate-a-policy-check-at-admission-time",
+      "title": "Exercise 6: Simulate a policy check at admission time",
+      "level": 3
+    },
+    {
+      "id": "exercise-7-understand-the-oci-layout-of-signatures-and-attestations",
+      "title": "Exercise 7: Understand the OCI layout of signatures and attestations",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

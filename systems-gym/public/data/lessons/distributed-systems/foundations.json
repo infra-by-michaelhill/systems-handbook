@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-foundations",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/foundations",
+  "pagePath": "distributed-systems/foundations.md",
+  "title": "Distributed Systems Foundations",
+  "estimatedDuration": "9m",
+  "script": "A production distributed system is a replicated state machine living on unreliable links, with uncertain clocks and no perfect failure detector. That single sentence explains why simple local intuitions stop working once a service crosses node boundaries.\n\nThe first important idea is ambiguity. Slow and down are not cleanly distinguishable in real networks. Heartbeats, timeouts, and health checks are policies under uncertainty, not ground truth. That is why false failovers and gray failures exist. It is also why FLP matters operationally: safety can be preserved, but liveness under arbitrary delay depends on practical assumptions about eventual timing stability.\n\nThe second idea is ordering. There is no magic global clock that tells you what happened first. Wall-clock timestamps can disagree. Causality has to be constructed through protocol metadata such as log positions, terms, vector clocks, hybrid clocks, or quorum commit rules. If you do not know what provides order, you do not know which write is authoritative.\n\nThe third idea is partition behavior. CAP is not a product menu. Real networks partition, so the actual choice is what the system does then. Some systems refuse writes without quorum to preserve linearizable behavior. Others stay writable and accept temporary divergence. PACELC reminds you that even when there is no partition, you are still trading consistency against latency.\n\nMost distributed-systems engineering is therefore policy design: failure detection policy, ordering policy, quorum policy, and repair policy. Everything users experience is the composition of those decisions.",
+  "sections": [
+    {
+      "title": "Ambiguity Is Normal",
+      "text": "Distributed systems operate without perfect failure detection, so slow and failed nodes must be treated as uncertain states rather than clean categories.",
+      "startPercent": 0
+    },
+    {
+      "title": "Ordering Must Be Built",
+      "text": "Authoritative history comes from protocol metadata and quorum rules, not from wall-clock timestamps alone.",
+      "startPercent": 34
+    },
+    {
+      "title": "Partition Policy Defines Behavior",
+      "text": "What a system does under partition or delay is the real consistency and availability contract users will feel in production.",
+      "startPercent": 69
+    }
+  ]
+}

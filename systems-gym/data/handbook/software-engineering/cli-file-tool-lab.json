@@ -1,0 +1,77 @@
+{
+  "id": "software-engineering/labs/cli-file-tool-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/cli-file-tool-lab",
+  "pagePath": "software-engineering/labs/cli-file-tool-lab.md",
+  "title": "Lab: CLI and File Processing Tool in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/cli-scripting.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: CLI and File Processing Tool in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/cli-scripting.md\n**Difficulty**: Intermediate\n**Time**: 60-90 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nBuild a Python CLI that reads newline-delimited JSON from stdin or a file, filters records, writes results to stdout or a file, and safely invokes one subprocess as part of validation.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [CLI Scripting](../cli-scripting.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/cli-file-tool\ncd ~/labs/software-engineering/cli-file-tool\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p tool tests\ntouch tool/app.py tests/test_app.py sample.ndjson\n```\n\nCreate `sample.ndjson`:\n\n```json\n{\"service\":\"api\",\"level\":\"info\",\"message\":\"started\"}\n{\"service\":\"api\",\"level\":\"error\",\"message\":\"failed\"}\n{\"service\":\"worker\",\"level\":\"warn\",\"message\":\"slow\"}\n```\n\n## Exercises\n\n### Exercise 1: Implement the CLI\n\nCreate `tool/app.py`:\n\n```python\nimport argparse\nimport json\nimport subprocess\nimport sys\nfrom pathlib import Path\n\n\ndef build_parser() -> argparse.ArgumentParser:\n    parser = argparse.ArgumentParser(prog=\"record-filter\")\n    parser.add_argument(\"--input\", default=\"-\")\n    parser.add_argument(\"--output\", default=\"-\")\n    parser.add_argument(\"--level\", required=True)\n    return parser\n\n\ndef iter_lines(input_arg: str):\n    if input_arg == \"-\":\n        for line in sys.stdin:\n            yield line\n        return\n\n    path = Path(input_arg)\n    with path.open(\"r\", encoding=\"utf-8\") as handle:\n        for line in handle:\n            yield line\n\n\ndef main() -> int:\n    args = build_parser().parse_args()\n    output_lines: list[str] = []\n\n    for raw_line in iter_lines(args.input):\n        try:\n            record = json.loads(raw_line)\n        except json.JSONDecodeError as exc:\n            print(f\"invalid json: {exc}\", file=sys.stderr)\n            return 2\n        if record.get(\"level\") == args.level:\n            output_lines.append(json.dumps(record))\n\n    completed = subprocess.run(\n        [\"python3\", \"-c\", \"print('ok')\"],\n        capture_output=True,\n        text=True,\n        check=False,\n    )\n    if completed.returncode != 0:\n        print(\"subprocess validation failed\", file=sys.stderr)\n        return 3\n\n    if args.output == \"-\":\n        for line in output_lines:\n            print(line)\n    else:\n        Path(args.output).write_text(\"\\n\".join(output_lines) + \"\\n\", encoding=\"utf-8\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n```\n\n### Exercise 2: Test the CLI\n\nCreate `tests/test_app.py`:\n\n```python\nimport subprocess\n\n\ndef test_cli_filters_records() -> None:\n    result = subprocess.run(\n        [\"python3\", \"tool/app.py\", \"--input\", \"sample.ndjson\", \"--level\", \"error\"],\n        capture_output=True,\n        text=True,\n        check=False,\n    )\n    assert result.returncode == 0\n    assert '\"level\": \"error\"' in result.stdout\n\n\ndef test_cli_rejects_bad_json(tmp_path) -> None:\n    bad = tmp_path / \"bad.ndjson\"\n    bad.write_text(\"{not-json}\\n\", encoding=\"utf-8\")\n    result = subprocess.run(\n        [\"python3\", \"tool/app.py\", \"--input\", str(bad), \"--level\", \"error\"],\n        capture_output=True,\n        text=True,\n        check=False,\n    )\n    assert result.returncode != 0\n    assert \"invalid json\" in result.stderr.lower()\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\npython3 tool/app.py --input sample.ndjson --level warn\n```\n\nExpected output:\n\n```text\n{\"service\": \"worker\", \"level\": \"warn\", \"message\": \"slow\"}\n```\n\n## Validation\n\n- stdin and file modes both work\n- invalid JSON returns nonzero with actionable stderr output\n- subprocess invocation uses an argument list, not `shell=True`\n- output can be redirected safely\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/cli-file-tool\n```\n\n## Discussion\n\nThis lab covers the practical engineering boundary of Python systems work: argument parsing, streaming files, JSON handling, subprocess safety, and testable CLI behavior.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-cli",
+      "title": "Exercise 1: Implement the CLI",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-test-the-cli",
+      "title": "Exercise 2: Test the CLI",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,309 @@
+{
+  "topic": "service-architecture",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "service-architecture-scenario-01",
+      "topic": "service-architecture",
+      "title": "Healthy-Looking Service Has Rising p99 Because the Budget Is Burning Down Off CPU",
+      "context": "A service has low local CPU and memory usage, but p99 latency and deadline-exceeded errors are rising quickly. The team initially suspects a networking issue because the process does not look saturated. Traces show more downstream time than self-time, but the failure still appears at the front door. You need to determine whether the real issue is local overload, downstream blocking, or a broken request budget model.",
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "service-architecture/timeouts-retries-idempotency.md",
+        "observability/distributed-tracing.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "latency",
+        "deadlines",
+        "critical-path",
+        "downstream"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-01-f1",
+          "question": "What is the right first diagnosis frame when a service is 'healthy' on host metrics but users still hit deadline failures?",
+          "answer": "Treat it as a request-budget and queueing problem before treating it as proof the service is fine. A process can look lightly loaded while requests still spend most of their budget waiting on downstream calls, thread pools, connection pools, or internal queues. The right first split is where time is actually being consumed along the critical path: before execution, during local execution, or in downstream waits. Low CPU only tells you the bottleneck is somewhere other than pure compute.",
+          "hint": "Low CPU is not evidence that useful work is progressing on time.",
+          "answerChecklist": [
+            "decompose the critical path instead of relying on process-level utilization alone",
+            "check queue wait, connection wait, and downstream latency against local self-time",
+            "treat deadline misses as budget-accounting failures, not only host-saturation failures"
+          ],
+          "expectedSignals": [
+            "high child-span time relative to local self-time",
+            "queue or pool wait before handler execution",
+            "deadline-exceeded counts rising before local CPU saturation"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-01-f2",
+          "question": "Why does this often get misdiagnosed as 'random network latency'?",
+          "answer": "Because the visible symptom is end-to-end slowness while the service itself appears calm. When teams do not model deadline budgets and critical paths explicitly, they treat any downstream waiting as generic network noise. In reality, the architecture may already be telling you that the service is blocked on a hard dependency or consuming its time budget in an unbounded queue. The network is sometimes involved, but the architectural failure is that the service does not make the blocked budget visible enough to reason about quickly.",
+          "answerChecklist": [
+            "lack of explicit critical-path and budget modeling encourages vague 'network' explanations",
+            "downstream waits and internal queues often dominate p99 without local host saturation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-architecture-scenario-02",
+      "topic": "service-architecture",
+      "title": "Timeouts Stay Small but the Fleet Still Melts During a Brownout",
+      "context": "A downstream dependency browns out briefly. Timeouts are configured, but shortly afterward the dependency is pinned, request attempts explode, and upstream services start failing too. Different teams claim their own retry settings are conservative, yet total work in the system clearly multiplied. You need to determine whether the real problem is the dependency outage or retry amplification across the call graph.",
+      "relatedPages": [
+        "service-architecture/timeouts-retries-idempotency.md",
+        "service-architecture/foundations.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "retries",
+        "timeouts",
+        "retry-storm",
+        "overload"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-02-f1",
+          "question": "What do you inspect first when a short brownout turns into much larger downstream load than the original user request rate?",
+          "answer": "Measure attempt rate versus original request rate at each layer. The key question is not whether retries exist in one place. It is whether multiple layers are independently spending from what should have been one shared budget. A dependency brownout is the trigger, but fleet-wide meltdown usually means the architecture amplified it through nested retries, long budgets, or retries on overloaded paths that were never going to recover fast enough.",
+          "hint": "You need the multiplication factor, not just the timeout setting.",
+          "answerChecklist": [
+            "compare original ingress QPS to downstream attempt QPS",
+            "check whether retries are happening at multiple layers",
+            "treat retry amplification as a first-class failure mechanism"
+          ],
+          "expectedSignals": [
+            "downstream attempts far exceeding original request volume",
+            "timeouts and retries concentrated on the same dependency",
+            "retry behavior split across clients, meshes, and libraries"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-02-f2",
+          "question": "Why are 'small timeouts' not enough to prevent this class of outage?",
+          "answer": "Because timeouts only stop individual attempts; they do not control how many attempts the system is willing to create. If each layer retries within its own small timeout window, the fleet can still generate huge amounts of redundant work. The important control system is timeout plus retry budget plus idempotent replay rules. Small per-hop timeouts without shared budgeting still let the architecture waste capacity very efficiently.",
+          "answerChecklist": [
+            "timeouts bound one attempt, not total retry amplification",
+            "safe retry behavior requires shared budget and replay discipline, not only low timeout numbers"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-architecture-scenario-03",
+      "topic": "service-architecture",
+      "title": "Queue Depth Looks Stable but Users Wait Longer and Longer",
+      "context": "A service shifted work onto an asynchronous queue to smooth bursts. Queue depth is no longer growing rapidly, so some engineers think the system is stable, but user-visible completion latency keeps worsening and retries are increasing. Workers appear busy but not obviously broken. You need to determine whether the queue is healthy buffering or simply preserving failure debt.",
+      "relatedPages": [
+        "service-architecture/caching-queues-and-backpressure.md",
+        "service-architecture/foundations.md",
+        "data-systems/kafka.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "queue",
+        "backpressure",
+        "latency",
+        "async"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-03-f1",
+          "question": "What is the first useful split when queue depth is flat but completion latency keeps getting worse?",
+          "answer": "Check queue age and usefulness, not just queue volume. Stable depth can still hide a system that is processing old, retried, or low-value work while user-visible freshness collapses. The core question is whether backlog is within the maximum useful age for that work. If not, the queue is no longer smoothing bursts; it is storing an outage for later. You need oldest-message age, retry count, and consumer success rate before calling the queue healthy.",
+          "hint": "Depth tells you how much work exists. Age tells you whether the work is still worth doing.",
+          "answerChecklist": [
+            "use queue age, not only depth, to judge health",
+            "check whether workers are doing useful or stale work",
+            "treat flat depth as insufficient evidence of stability"
+          ],
+          "expectedSignals": [
+            "oldest-message age rising even while depth appears flat",
+            "high retry count or low completion value per dequeued item",
+            "consumer throughput spent on stale or duplicate work"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-03-f2",
+          "question": "Why do teams often over-trust queues during overload?",
+          "answer": "Because queues make the front-door symptom look calmer by moving visible waiting somewhere else. That can create the illusion that the system is coping when it is only delaying pain. Queues are useful only when backlog remains bounded and still useful to process. Without explicit queue-age limits, consumer pacing, and rejection policy, the architecture has traded synchronous failure for slower, harder-to-diagnose asynchronous failure.",
+          "answerChecklist": [
+            "queues can hide overload rather than solve it",
+            "bounded age and rejection policy are required for queues to remain useful"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-architecture-scenario-04",
+      "topic": "service-architecture",
+      "title": "Cache Layer Protects the Origin Until One Expiry Window Takes It Down",
+      "context": "A read-heavy service usually performs well because of a cache. Then a burst of misses around the same object class causes the origin to spike, latency rises, and the cache no longer seems protective at all. Some engineers argue the cache simply had low hit rate. Others think the real issue is stampede behavior and missing single-flight or jitter controls. You need to determine what actually failed.",
+      "relatedPages": [
+        "service-architecture/caching-queues-and-backpressure.md",
+        "service-architecture/foundations.md",
+        "data-systems/redis.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "cache",
+        "stampede",
+        "origin",
+        "ttl"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-04-f1",
+          "question": "What is the right diagnosis frame when a cache stops protecting the origin all at once around expiry boundaries?",
+          "answer": "Treat it as a control-loop failure, not just a bad hit-rate day. The important question is whether many callers were allowed to discover the same miss at the same time and fan into the authority path together. Jitterless TTLs, no request coalescing, and no stale-while-revalidate behavior make cache expiration a synchronized attack the system performs on itself. In that case, the cache did not merely miss; it coordinated a burst against the origin.",
+          "answerChecklist": [
+            "identify synchronized miss behavior rather than only average hit-rate decline",
+            "check TTL alignment, single-flight, and stale-serving behavior",
+            "frame the incident as authority-path protection failure"
+          ],
+          "expectedSignals": [
+            "misses clustered on the same expiry window",
+            "origin QPS spike tightly correlated with cache expiry",
+            "many identical origin fetches for the same keys"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-04-f2",
+          "question": "Why is 'the cache had misses' too weak a root cause?",
+          "answer": "Because every cache has misses, and healthy systems are designed to survive them. The root cause is the miss amplification behavior: how many concurrent origin calls one miss turns into, how stale data is handled, and whether expiry is de-synchronized. A cache is only protective if its miss path is architected, not merely if its hit rate looks good in steady state.",
+          "answerChecklist": [
+            "normal misses are expected; synchronized miss amplification is the failure",
+            "cache safety depends on miss-path design, not just hit-rate averages"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-architecture-scenario-05",
+      "topic": "service-architecture",
+      "title": "One Noisy Tenant Consumes the Shared Service Even Though Global QPS Is Within Limits",
+      "context": "A shared service remains under its global request-rate target, yet latency and rejections for other tenants worsen whenever one high-volume tenant ramps up. Operators already have a global rate limit and thought that would be enough. Product wants to know why the service still feels unfair and unstable. You need to determine whether the real issue is arrival rate, concurrency, or missing fairness boundaries.",
+      "relatedPages": [
+        "service-architecture/rate-limiting-and-overload.md",
+        "service-architecture/foundations.md",
+        "service-architecture/caching-queues-and-backpressure.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "rate-limiting",
+        "fairness",
+        "tenants",
+        "concurrency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-05-f1",
+          "question": "What is the first useful split when global rate limits are respected but one tenant still degrades everybody else?",
+          "answer": "Check whether the service is missing per-tenant or per-priority fairness and whether the real bottleneck is in-flight work rather than raw arrival rate. Global QPS limits can still let one tenant occupy connection pools, worker slots, caches, or shard-local bottlenecks first. The architectural question is who gets to consume finite concurrency and queue budget. If the answer is 'whoever arrives first,' then the system is not fair even if total QPS stays within budget.",
+          "hint": "Shared limits do not create shared fairness by themselves.",
+          "answerChecklist": [
+            "separate arrival-rate control from fairness and concurrency control",
+            "inspect whether one tenant dominates in-flight work or pool occupancy",
+            "treat noisy-neighbor behavior as an architectural isolation gap"
+          ],
+          "expectedSignals": [
+            "one tenant dominating in-flight requests or queue share",
+            "global limit respected while per-tenant latency diverges",
+            "pool or shard saturation correlated with a single caller population"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-05-f2",
+          "question": "Why does concurrency limiting often matter more than request-rate limiting for this pattern?",
+          "answer": "Because user harm usually comes from how much work is occupying the bottleneck at once, not just how quickly requests arrive. A tenant with slow or expensive requests can consume all shared worker capacity even at moderate QPS. Concurrency limits and fairness boundaries protect the service's scarce execution slots. Rate limits alone mainly shape arrival, not occupation.",
+          "answerChecklist": [
+            "concurrency controls protect scarce execution capacity directly",
+            "slow expensive tenants can monopolize the service at ordinary QPS"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-architecture-scenario-06",
+      "topic": "service-architecture",
+      "title": "Partial Config Rollout Makes Only Some Clients Fail After an Otherwise Safe Change",
+      "context": "A service rollout itself appears healthy, but only some clients begin timing out or routing to the wrong backend. The failures are clustered by zone and instance age rather than by code version. Teams are split between blaming the discovery layer, the config system, and the clients' own caching behavior. You need to determine whether the real issue is stale mapping state, ownership movement, or bad convergence assumptions.",
+      "relatedPages": [
+        "service-architecture/sharding-discovery-and-config.md",
+        "service-architecture/foundations.md",
+        "service-architecture/rpc-and-api-design.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "discovery",
+        "config",
+        "convergence",
+        "routing"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "service-architecture-scenario-06-f1",
+          "question": "What do you check first when only some clients fail after a config or discovery change while the service code itself looks healthy?",
+          "answer": "Check intended version versus applied version across clients and zones, then compare endpoint or shard-map views. The pattern points to control-plane convergence, not a uniform data-plane defect. You need to know whether clients are holding stale discovery entries, whether config rollout is partial, or whether traffic was moved before ownership or readiness converged. The first split is not 'which service version is running' but 'which map of the world each caller is using.'",
+          "hint": "Same binary plus different control data can still produce very different behavior.",
+          "answerChecklist": [
+            "compare intended and applied config or discovery version across the fleet",
+            "inspect endpoint or shard-map differences by zone or instance age",
+            "treat stale control-plane state as a primary suspect"
+          ],
+          "expectedSignals": [
+            "different config versions on failing versus healthy clients",
+            "endpoint-set or shard-map divergence by zone",
+            "client cache TTL or watch lag aligning with incident timing"
+          ]
+        },
+        {
+          "id": "service-architecture-scenario-06-f2",
+          "question": "Why do these incidents often look like random application latency instead of an obvious control-plane outage?",
+          "answer": "Because the control plane usually fails by giving only part of the fleet the wrong assumptions, not by going fully dark. Some callers route correctly, others use stale maps, and the application then pays the latency or timeout cost in the data plane. That makes the symptom look like selective application fragility. In reality, routing, ownership, and config are hidden control systems, and partial convergence is enough to create highly confusing request behavior.",
+          "answerChecklist": [
+            "partial control-plane convergence creates selective data-plane failures",
+            "application latency can be downstream of stale maps rather than bad code"
+          ]
+        }
+      ]
+    }
+  ]
+}

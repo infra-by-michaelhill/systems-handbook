@@ -1,0 +1,26 @@
+{
+  "id": "linux-ebpf-and-perf",
+  "topic": "linux",
+  "pageId": "linux/ebpf-and-perf",
+  "pagePath": "linux/ebpf-and-perf.md",
+  "title": "Ebpf and Perf",
+  "estimatedDuration": "8m",
+  "script": "eBPF and perf solve different parts of the Linux observability problem. `perf` is the fastest path to broad evidence about CPU usage, IPC, cache misses, and hot code paths. eBPF lets you attach targeted logic to kernel and user events so you can measure exactly the queue, latency, or drop reason you care about.\n\nThe practical workflow is broad before narrow. Start with `perf stat` or `perf record` to classify whether the issue is compute, memory, branch, or scheduler shaped. Once the hot domain is known, attach eBPF at the right hook: syscall, scheduler, block layer, TCP path, or userspace probe. That keeps the investigation efficient and reduces the chance of building the wrong probe for the wrong problem.\n\nThe verifier matters because it defines what safe in-kernel programs may do. If the verifier rejects your probe, that often means the design is too loose with pointer handling, loops, or map access. That is a design feedback mechanism, not just an annoyance.\n\nOperationally, the main value is speed of branch reduction. `perf` tells you where cycles went. eBPF tells you what event-level behavior is causing that. Together they turn vague latency and drop incidents into measurable kernel and runtime paths.",
+  "sections": [
+    {
+      "title": "Broad Then Narrow",
+      "text": "Use `perf` first to classify the resource shape, then use eBPF to validate a targeted latency, queueing, or kernel-path hypothesis.",
+      "startPercent": 0
+    },
+    {
+      "title": "Different Tools Different Jobs",
+      "text": "Perf is strongest for sampled CPU and hardware evidence, while eBPF is strongest for structured event-specific observability.",
+      "startPercent": 36
+    },
+    {
+      "title": "Targeted Visibility Wins",
+      "text": "The combination is most valuable when it reduces the search space quickly without restarting services or guessing blindly.",
+      "startPercent": 72
+    }
+  ]
+}

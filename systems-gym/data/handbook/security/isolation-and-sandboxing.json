@@ -1,0 +1,117 @@
+{
+  "id": "security/isolation-and-sandboxing",
+  "topic": "security",
+  "pageId": "security/isolation-and-sandboxing",
+  "pagePath": "security/isolation-and-sandboxing.md",
+  "title": "Isolation and Sandboxing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "security/foundations.md",
+    "linux/namespaces-cgroups.md"
+  ],
+  "keyQuestions": [
+    "What kinds of isolation are required for multi-tenant services, build systems, and shared compute clusters?",
+    "Why is “containerized” not the same as “sandboxed”?",
+    "How do namespaces, cgroups, seccomp, capabilities, and LSMs compose into a real boundary?",
+    "Which workloads justify VM-grade isolation instead of container-grade isolation?",
+    "How do GPU and RDMA access complicate otherwise clean sandbox models?",
+    "What operational failures appear when sandbox policy is too weak versus too strict?",
+    "How do you reason about escape risk, blast radius, and performance overhead together?",
+    "Which signals show a workload is violating its isolation contract before it becomes a security incident?"
+  ],
+  "rawMarkdown": "# Isolation and Sandboxing\n\n## Key Questions\n1. What kinds of isolation are required for multi-tenant services, build systems, and shared compute clusters?\n2. Why is “containerized” not the same as “sandboxed”?\n3. How do namespaces, cgroups, seccomp, capabilities, and LSMs compose into a real boundary?\n4. Which workloads justify VM-grade isolation instead of container-grade isolation?\n5. How do GPU and RDMA access complicate otherwise clean sandbox models?\n6. What operational failures appear when sandbox policy is too weak versus too strict?\n7. How do you reason about escape risk, blast radius, and performance overhead together?\n8. Which signals show a workload is violating its isolation contract before it becomes a security incident?\n\n## Mental Model\nIsolation is the set of boundaries that constrain what a workload can see, touch, exhaust, or escape. Sandboxing is how you implement those boundaries in practice. Good isolation design is not one mechanism. It is layered control over identity, filesystem, network, syscalls, devices, memory, CPU, and inter-process reachability. The right question is not “is it isolated?” but “isolated from what, by which mechanisms, and with what residual risk?”\n\n## Control Flow / Architecture\nIsolation layers commonly stack like this:\n\n1. identity boundary\n2. filesystem and mount boundary\n3. process and IPC boundary\n4. network boundary\n5. syscall and capability boundary\n6. resource-control boundary\n7. device-access boundary\n8. optional hypervisor boundary\n\nCommon deployment patterns:\n- container plus seccomp and cgroups\n- microVM or VM for stronger tenant boundary\n- batch job sandbox with scheduler-enforced quotas\n- build sandbox with read-only inputs and network restrictions\n\n## Internal Mechanics\n### Container isolation pieces\n- namespaces:\n  - PID\n  - mount\n  - network\n  - IPC\n  - user\n- cgroups:\n  - CPU, memory, I/O, pids\n- seccomp:\n  - syscall filtering\n- capabilities:\n  - privilege subset control\n- LSMs:\n  - SELinux, AppArmor, Landlock-style constraints\n\nAny one missing layer changes the boundary meaningfully.\n\n### When container isolation is not enough\nPrefer VM or microVM isolation when:\n- untrusted code runs from multiple tenants\n- kernel-attack surface reduction matters more than raw density\n- device access cannot be safely subdivided\n- build or inference workloads process sensitive inputs with strong separation requirements\n\n### GPU and high-performance device complications\nAccelerators weaken naive sandbox assumptions:\n- device plugins or `/dev` access expose large privileged drivers\n- DMA-capable devices broaden attack surface\n- shared GPUs complicate memory and side-channel isolation\n- RDMA devices can bypass ordinary network assumptions if not fenced carefully\n\n### Policy failure modes\n- Too weak:\n  - breakout or lateral movement path exists\n  - one tenant can starve shared resources\n  - sensitive host metadata or devices exposed\n- Too strict:\n  - workload crashes on blocked syscalls\n  - runtime cannot initialize device access\n  - observability and debugging become impossible\n\n### Practical design rule\nChoose the smallest mechanism set that enforces the actual trust boundary, then document the residual risk explicitly. Overstating sandbox strength is worse than admitting a weaker but understood boundary.\n\n## Operational Relevance\n- Shared AI and HPC platforms need isolation that balances density, performance, and trust.\n- Build and CI systems often need stronger sandboxing than ordinary services because they execute untrusted or semi-trusted code.\n- GPU and RDMA access paths require special review because they bring privileged device drivers into the workload boundary.\n- Isolation policy changes should be rolled out like code: staged, observable, and reversible.\n\n## Debugging / Failure Scenarios\n### Scenario: job fails only after hardening rollout\n- Check:\n  - seccomp denies\n  - capability changes\n  - mount or device visibility differences\n\n### Scenario: one tenant degrades others without obvious CPU saturation\n- Likely resource or device isolation failure.\n- Inspect:\n  - cgroup limits and throttling\n  - shared I/O queues\n  - GPU or RDMA device sharing mode\n\n### Scenario: container has no network but process is otherwise healthy\n- Distinguish:\n  - namespace wiring\n  - policy deny\n  - service-account or identity failure\n\n## Observability\n- seccomp or LSM deny events\n- cgroup throttle and OOM counters\n- capability and privilege use audit\n- device access events\n- namespace or network sandbox setup failures\n- per-tenant resource skew inside shared nodes\n\nHigh-signal evidence:\n- effective seccomp profile\n- capability set\n- mounted devices\n- cgroup membership and limits\n\n## References\n- [security/foundations.md](foundations.md)\n- [linux/namespaces-cgroups.md](../linux/namespaces-cgroups.md)\n- [linux/permissions.md](../linux/permissions.md)\n- [orchestration/kubernetes-security.md](../orchestration/kubernetes-security.md)\n- [hardware/pcie-and-interconnects.md](../hardware/pcie-and-interconnects.md)\n\n## Labs\n- Design prompt: choose one shared workload type in your environment and write down its exact isolation boundary, enforcement mechanisms, and the strongest remaining escape or blast-radius risk.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "container-isolation-pieces",
+      "title": "Container isolation pieces",
+      "level": 3
+    },
+    {
+      "id": "when-container-isolation-is-not-enough",
+      "title": "When container isolation is not enough",
+      "level": 3
+    },
+    {
+      "id": "gpu-and-high-performance-device-complications",
+      "title": "GPU and high-performance device complications",
+      "level": 3
+    },
+    {
+      "id": "policy-failure-modes",
+      "title": "Policy failure modes",
+      "level": 3
+    },
+    {
+      "id": "practical-design-rule",
+      "title": "Practical design rule",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-job-fails-only-after-hardening-rollout",
+      "title": "Scenario: job fails only after hardening rollout",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-tenant-degrades-others-without-obvious-cpu-saturation",
+      "title": "Scenario: one tenant degrades others without obvious CPU saturation",
+      "level": 3
+    },
+    {
+      "id": "scenario-container-has-no-network-but-process-is-otherwise-healthy",
+      "title": "Scenario: container has no network but process is otherwise healthy",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

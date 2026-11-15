@@ -1,0 +1,121 @@
+{
+  "id": "software-engineering/concurrency-and-parallelism",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/concurrency-and-parallelism",
+  "pagePath": "software-engineering/concurrency-and-parallelism.md",
+  "title": "Concurrency and Parallelism",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "How do you choose between threads, processes, `asyncio`, and worker pools in Python?",
+    "When does the GIL actually matter?",
+    "What failure modes appear when producers outrun consumers?",
+    "Why do cancellation and timeout boundaries deserve explicit design?",
+    "When should CPU-bound work move to processes?",
+    "Why is \"just add threads\" often the wrong fix?",
+    "How do you keep concurrency code observable enough to debug?",
+    "Which patterns are robust enough for infra and control-plane tooling?"
+  ],
+  "rawMarkdown": "# Concurrency and Parallelism\n\n## Key Questions\n1. How do you choose between threads, processes, `asyncio`, and worker pools in Python?\n2. When does the GIL actually matter?\n3. What failure modes appear when producers outrun consumers?\n4. Why do cancellation and timeout boundaries deserve explicit design?\n5. When should CPU-bound work move to processes?\n6. Why is \"just add threads\" often the wrong fix?\n7. How do you keep concurrency code observable enough to debug?\n8. Which patterns are robust enough for infra and control-plane tooling?\n\n## Mental Model\nConcurrency is about overlapping waiting work. Parallelism is about doing compute work at the same time.\n\nIn Python:\n\n- threads are usually for I/O-bound overlap\n- processes are for real CPU parallelism\n- `asyncio` is for large numbers of explicitly cooperative I/O tasks\n- queues and worker pools are the control surface for backpressure\n\nThe mistake is not choosing the \"wrong library.\" The mistake is choosing a model without a clear story for ownership, cancellation, timeouts, and bounded work.\n\n## Control Flow / Architecture\n### Decision workflow\n1. Identify whether the work is CPU-bound, I/O-bound, or mixed.\n2. Decide how many outstanding tasks are safe.\n3. Pick the concurrency model that matches the failure and cancellation story.\n4. Add explicit queue or semaphore bounds.\n5. Expose task progress and failure counts.\n\n### Model selection\n- `threading`:\n  - simple I/O overlap and background supervisors\n- `multiprocessing`:\n  - CPU-bound fan-out or process isolation\n- `asyncio`:\n  - large I/O concurrency with explicit await points\n- `concurrent.futures`:\n  - convenient thread or process pools with a familiar API\n\n## Internal Mechanics\n### The GIL\nThe GIL matters when multiple Python threads want to run CPU-bound Python bytecode at the same time.\n\nIt matters less when:\n\n- threads mostly wait on network or disk I/O\n- native code releases the GIL\n- the design uses processes for CPU work\n\n### Worker pools and bounds\nUnbounded concurrency is usually a bug.\n\nUseful control surfaces:\n\n- bounded queues\n- semaphores\n- max worker counts\n- per-task deadlines\n\nThe pool is not only a throughput tool. It is a blast-radius tool.\n\n### Cancellation and timeouts\nEvery concurrent system needs a timeout and cancellation story:\n\n- what is the unit of work?\n- who owns cancellation?\n- what happens to partial results?\n- where is retry policy enforced?\n\nIf those questions are unanswered, the code will leak tasks or hang under partial failure.\n\n### Futures and task tracking\nFutures are useful because they make completion, error, and timeout states explicit. They become dangerous when created faster than they are observed.\n\n## Operational Relevance\n- Concurrency decisions affect memory pressure, queue growth, partial-failure behavior, and node saturation.\n- Bounded work queues and deadlines are core reliability controls, not just implementation details.\n- Good concurrency structure makes agent and control-plane behavior predictable under load.\n\n## Debugging / Failure Scenarios\n### Scenario: the program hangs under load\nCheck:\n\n- unbounded queues\n- missing task cancellation\n- deadlock on queue `join` or lock acquisition\n- futures submitted faster than they are drained\n\n### Scenario: throughput increased but latency exploded\nCheck whether concurrency increased outstanding work without increasing actual service rate.\n\n### Scenario: CPU use is high but threads did not help\nCheck whether the workload is CPU-bound and still trapped behind the GIL.\n\n## Observability\nUseful signals for concurrent Python tools:\n\n- queue depth\n- in-flight task count\n- task timeout count\n- worker utilization\n- completion latency distribution\n- cancellation count\n\n## References\n- Python documentation: `threading`, `multiprocessing`, `asyncio`, `concurrent.futures`\n- Beazley and Jones, \"Python Cookbook\"\n\n## Labs\n- [Async Worker Pool](./labs/async-worker-pool-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "decision-workflow",
+      "title": "Decision workflow",
+      "level": 3
+    },
+    {
+      "id": "model-selection",
+      "title": "Model selection",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "the-gil",
+      "title": "The GIL",
+      "level": 3
+    },
+    {
+      "id": "worker-pools-and-bounds",
+      "title": "Worker pools and bounds",
+      "level": 3
+    },
+    {
+      "id": "cancellation-and-timeouts",
+      "title": "Cancellation and timeouts",
+      "level": 3
+    },
+    {
+      "id": "futures-and-task-tracking",
+      "title": "Futures and task tracking",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-the-program-hangs-under-load",
+      "title": "Scenario: the program hangs under load",
+      "level": 3
+    },
+    {
+      "id": "scenario-throughput-increased-but-latency-exploded",
+      "title": "Scenario: throughput increased but latency exploded",
+      "level": 3
+    },
+    {
+      "id": "scenario-cpu-use-is-high-but-threads-did-not-help",
+      "title": "Scenario: CPU use is high but threads did not help",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

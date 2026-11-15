@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-scheduling",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-scheduling",
+  "pagePath": "orchestration/kubernetes-scheduling.md",
+  "title": "Kubernetes Scheduling",
+  "estimatedDuration": "7m",
+  "script": "The scheduler is a constrained decision engine over changing cluster state. It does not ask only whether a node has enough CPU and memory. It asks which nodes are feasible under filters such as resources, taints, affinity, topology spread, and extended resources, then ranks the feasible set according to scoring policy.\n\nThat means a Pending Pod is not automatically a capacity problem. It may be blocked by a hard affinity rule, an untolerated taint, a broken topology selector, or a queueing effect after repeated failed attempts. Kubernetes also separates correctness from quality. A Pod can be schedulable but still land on the wrong node for fragmentation, fairness, or performance.\n\nStrong operators debug scheduling in order. First prove which filters eliminated nodes. Then inspect queue state and backoff behavior. Then evaluate score policy and whether it matches workload intent. That matters even more for batch jobs and GPU workloads, where good placement is often more important than any placement.",
+  "sections": [
+    {
+      "title": "Feasible Versus Best",
+      "text": "Scheduling has a hard feasibility phase and a softer ranking phase, and most production surprises come from mixing those two ideas together.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Pods Stay Pending",
+      "text": "Pending pods are often blocked by policy, topology, taints, or backoff behavior rather than by raw shortage alone.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug In Order",
+      "text": "Check filters first, queue behavior second, and scoring policy third so you do not misdiagnose policy bugs as simple capacity pressure.",
+      "startPercent": 71
+    }
+  ]
+}

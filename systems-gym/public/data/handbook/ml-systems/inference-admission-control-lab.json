@@ -1,0 +1,66 @@
+{
+  "id": "ml-systems/labs/inference-admission-control-lab",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/labs/inference-admission-control-lab",
+  "pagePath": "ml-systems/labs/inference-admission-control-lab.md",
+  "title": "Lab: Inference Admission Control",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "ml-systems/inference-autoscaling-and-admission-control.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Inference Admission Control\n\n**Type**: Hands-on Lab\n**Section**: ml-systems/inference-autoscaling-and-admission-control.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Python 3.10+\n\n## Objective\n\nImplement a small token-budget admission controller and observe how queue caps and rejection behavior protect tail latency under bursty request mixes.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/ml-systems/inference-admission\ncd ~/labs/ml-systems/inference-admission\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/admission.py tests/test_admission.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the controller\n\nCreate `src/admission.py`:\n\n```python\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Request:\n    prompt_tokens: int\n    max_new_tokens: int\n    tenant: str\n\n\nclass AdmissionController:\n    def __init__(self, max_active_tokens: int, max_queue_tokens: int) -> None:\n        self.max_active_tokens = max_active_tokens\n        self.max_queue_tokens = max_queue_tokens\n        self.active_tokens = 0\n        self.queued_tokens = 0\n\n    def try_admit(self, request: Request) -> str:\n        needed = request.prompt_tokens + request.max_new_tokens\n        if self.active_tokens + needed <= self.max_active_tokens:\n            self.active_tokens += needed\n            return \"admit\"\n        if self.queued_tokens + needed <= self.max_queue_tokens:\n            self.queued_tokens += needed\n            return \"queue\"\n        return \"reject\"\n\n    def complete(self, request: Request) -> None:\n        released = request.prompt_tokens + request.max_new_tokens\n        self.active_tokens = max(0, self.active_tokens - released)\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_admission.py`:\n\n```python\nfrom src.admission import AdmissionController, Request\n\n\ndef test_admit_then_queue_then_reject() -> None:\n    ctl = AdmissionController(max_active_tokens=1000, max_queue_tokens=500)\n    a = Request(prompt_tokens=400, max_new_tokens=200, tenant=\"a\")\n    b = Request(prompt_tokens=300, max_new_tokens=200, tenant=\"b\")\n    c = Request(prompt_tokens=400, max_new_tokens=200, tenant=\"c\")\n    assert ctl.try_admit(a) == \"admit\"\n    assert ctl.try_admit(b) == \"queue\"\n    assert ctl.try_admit(c) == \"reject\"\n\n\ndef test_complete_releases_budget() -> None:\n    ctl = AdmissionController(max_active_tokens=1000, max_queue_tokens=500)\n    req = Request(prompt_tokens=300, max_new_tokens=200, tenant=\"a\")\n    assert ctl.try_admit(req) == \"admit\"\n    ctl.complete(req)\n    assert ctl.active_tokens == 0\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\nExpected output:\n\n```text\n2 passed\n```\n\n### Exercise 3: Burst simulation\n\nRun:\n\n```bash\npython3 - <<'PY'\nfrom src.admission import AdmissionController, Request\n\nctl = AdmissionController(max_active_tokens=4000, max_queue_tokens=2000)\nrequests = [\n    Request(300, 300, \"chat\"),\n    Request(300, 300, \"chat\"),\n    Request(2000, 1000, \"long-doc\"),\n    Request(300, 300, \"chat\"),\n    Request(300, 300, \"chat\"),\n]\n\nfor req in requests:\n    print(req.tenant, req.prompt_tokens + req.max_new_tokens, ctl.try_admit(req), ctl.active_tokens, ctl.queued_tokens)\nPY\n```\n\nExplain why letting the long request queue or admit changes the latency shape for the smaller chat requests.\n\n## Validation\n\n- you can show how token-budget admission differs from naive request-count admission\n- queued and rejected work become explicit instead of hidden latency\n- the controller protects active capacity from one oversized request mix\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/ml-systems/inference-admission\n```\n\n## Discussion\n\nThis lab is intentionally simple. The point is to make token-budget admission feel concrete before the control plane adds tenant policy, priorities, and autoscaling.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-controller",
+      "title": "Exercise 1: Implement the controller",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-burst-simulation",
+      "title": "Exercise 3: Burst simulation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

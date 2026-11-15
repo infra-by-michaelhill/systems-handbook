@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-performance-engineering",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/performance-engineering",
+  "pagePath": "systems-programming/performance-engineering.md",
+  "title": "Performance Engineering",
+  "estimatedDuration": "8m",
+  "script": "Performance engineering is iterative constraint removal guided by measurement. The first step is to name the bottleneck category: CPU, memory, locks, storage, or network. The second is to estimate how much system-level improvement is even possible if that region becomes faster. Local wins outside the dominant path rarely matter at service level.\n\nUseful optimization therefore follows a disciplined loop. Establish a representative workload. Profile with low-overhead tools in realistic conditions. Form one clear hypothesis. Make the smallest meaningful change. Validate it in both benchmark and production-like environments. Many speedups disappear because a microbenchmark removed the real source of contention, or because the global bottleneck lives elsewhere.\n\nThe practical stop criterion is also important. Once the remaining hotspot fraction is small or the SLO and cost targets are met with enough headroom, more optimization often buys complexity faster than it buys value.",
+  "sections": [
+    {
+      "title": "Optimize The Real Bottleneck",
+      "text": "Performance work only matters when it targets the constrained part of the system that actually limits service-level behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Measure In Production Like Conditions",
+      "text": "Profiles and benchmarks must reflect realistic contention, placement, and workload shape or they will point at the wrong fix.",
+      "startPercent": 37
+    },
+    {
+      "title": "Know When To Stop",
+      "text": "Past a certain point, extra optimization often increases system complexity more than it improves SLO, cost, or headroom.",
+      "startPercent": 73
+    }
+  ]
+}

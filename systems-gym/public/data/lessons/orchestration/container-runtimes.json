@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-container-runtimes",
+  "topic": "orchestration",
+  "pageId": "orchestration/container-runtimes",
+  "pagePath": "orchestration/container-runtimes.md",
+  "title": "Container Runtimes",
+  "estimatedDuration": "7m",
+  "script": "Kubernetes does not run containers directly. Kubelet talks to a CRI runtime such as containerd, and that runtime delegates low-level process creation to an OCI runtime such as runc. A Pod is usually built in two stages: first the sandbox that anchors network context, then the workload containers inside it.\n\nThat stack matters operationally because startup failures happen at different boundaries. Image pull and unpack can fail before any process exists. Snapshot preparation can amplify disk usage. CNI can fail after sandbox creation but before containers start. OCI runtime failures happen even later, when namespaces, mounts, and cgroups are applied. PID one behavior also changes signal handling and zombie reaping, which shows up during shutdown rather than startup.\n\nThe practical move is to localize the failure to the layer that owns it. CRI API failure, snapshotter failure, CNI failure, and OCI runtime failure leave different signals behind. Operators who know that call chain diagnose node-local startup problems much faster than operators who just see a Pod stuck in waiting.",
+  "sections": [
+    {
+      "title": "CRI And OCI Stack",
+      "text": "Kubelet manages desired pod execution through CRI, while OCI runtimes handle the low-level namespace, mount, and cgroup mechanics.",
+      "startPercent": 0
+    },
+    {
+      "title": "Where Startup Fails",
+      "text": "Image unpack, snapshot creation, networking, and final runtime execution are separate steps with different failure signatures.",
+      "startPercent": 37
+    },
+    {
+      "title": "Node-Local Debugging",
+      "text": "Map waiting pods to the specific runtime boundary that failed so you can distinguish storage, CNI, CRI, and OCI problems quickly.",
+      "startPercent": 73
+    }
+  ]
+}

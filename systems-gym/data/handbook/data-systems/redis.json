@@ -1,0 +1,148 @@
+{
+  "id": "data-systems/redis",
+  "topic": "data-systems",
+  "pageId": "data-systems/redis",
+  "pagePath": "data-systems/redis.md",
+  "title": "redis",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why can one slow Redis command stall every client even when CPU usage looks low on average?",
+    "What does it mean operationally that Redis is single-threaded for command execution but can use threads for I/O?",
+    "Why are newly written keys getting evicted under `allkeys-lru`, and what does that say about working-set size?",
+    "How do RDB snapshots and AOF durability differ in latency impact, crash recovery, and data-loss window?",
+    "When should you use Redis Cluster and when is Sentinel the correct HA model instead?",
+    "Why is `KEYS *` dangerous in production, and what replaces it?",
+    "What happens when a failover or full sync collides with a large dataset and constrained memory?",
+    "How do large values and large result sets break Redis latency even if per-command complexity looks small on paper?",
+    "What kinds of application logic become unsafe once keys span multiple cluster hash slots?",
+    "How do you tell whether Redis is being used as a cache, a queue, or an accidental primary database?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Why can one slow Redis command stall every client even when CPU usage looks low on average?\n2. What does it mean operationally that Redis is single-threaded for command execution but can use threads for I/O?\n3. Why are newly written keys getting evicted under `allkeys-lru`, and what does that say about working-set size?\n4. How do RDB snapshots and AOF durability differ in latency impact, crash recovery, and data-loss window?\n5. When should you use Redis Cluster and when is Sentinel the correct HA model instead?\n6. Why is `KEYS *` dangerous in production, and what replaces it?\n7. What happens when a failover or full sync collides with a large dataset and constrained memory?\n8. How do large values and large result sets break Redis latency even if per-command complexity looks small on paper?\n9. What kinds of application logic become unsafe once keys span multiple cluster hash slots?\n10. How do you tell whether Redis is being used as a cache, a queue, or an accidental primary database?\n\n## Mental Model\nRedis is an in-memory data-structure server optimized for very low latency by keeping the command execution path simple:\n\n- one thread executes commands against shared state\n- data lives in memory first\n- persistence and replication are secondary paths with their own latency costs\n\nThat design is why Redis feels fast and why a small number of bad commands, oversized values, or persistence events can dominate tail latency.\n\n## Control Flow / Architecture\n### Command path\n1. Client sends command over TCP.\n2. Redis parses the command and queues it on the event loop.\n3. Main execution thread mutates or reads in-memory structures.\n4. Response is written back to the client.\n5. Persistence or replication side effects happen depending on configuration.\n\n### Persistence path\n- RDB:\n  - parent forks child\n  - child writes point-in-time snapshot\n- AOF:\n  - write commands appended to log\n  - fsync behavior controls durability/latency tradeoff\n  - rewrite compacts the append log\n\n### HA and sharding path\n- Sentinel:\n  - monitor and fail over a single-primary topology\n- Cluster:\n  - shard keys across 16384 hash slots\n  - each node owns a slot range and redirects clients when needed\n\n## Internal Mechanics\n### Data model and encodings\nRedis keys map to typed values:\n\n- String\n- List\n- Hash\n- Set\n- Sorted Set\n- Stream\n\nRedis uses compact internal representations for small objects and upgrades them as values grow. The exact encoding details evolve across versions, but the operational truth is stable:\n\n- many small objects are memory-efficient\n- a few very large objects create latency and fragmentation risk\n\n### Single-threaded command execution\nThe main thread serializes command execution, which avoids internal locking complexity. It also means:\n\n- one expensive command delays all other clients\n- latency spikes often come from a small number of pathological commands\n\nRedis can use I/O threads for network read/write, but command semantics still bottleneck on the main execution path.\n\nUseful calibration points:\n\n- healthy small `GET` and `SET` operations are often in the `~0.1-0.5 ms` range on a warm in-memory dataset\n- one pathological command is enough to stall every other client because command execution still serializes through the main thread\n\n### Memory and eviction\nWhen `maxmemory` is hit, Redis follows the configured eviction policy.\n\nCommon policies:\n\n- `noeviction`\n- `allkeys-lru`\n- `allkeys-lfu`\n- `volatile-lru`\n- `volatile-ttl`\n\nImportant nuance:\n\n- Redis LRU is approximate, not a perfect global ordering\n\nIf hot keys are being evicted, the usual meaning is:\n\n- the working set no longer fits\n- memory pressure is too high\n- object sizes or TTL strategy are wrong\n\nIf the application keeps saying \"Redis evicted something we just wrote,\" the real question is usually whether the working set still fits, not whether the eviction algorithm is broken.\n\n### RDB and AOF tradeoffs\nRDB:\n\n- lower steady-state write overhead\n- fast restore\n- greater potential data-loss window between snapshots\n- `fork()` can cause latency spikes on large memory footprints\n\nAOF:\n\n- finer-grained durability\n- larger write path overhead depending on `appendfsync`\n- slower recovery\n- periodic rewrite required to control file growth\n\nOperational anchors:\n\n- `appendfsync everysec` is a common compromise because it bounds the likely loss window to about `~1 second` while avoiding `always`-mode latency costs\n- `KEYS *` over a keyspace on the order of `~1M` keys can easily block the server for around `~1 second`, which is enough to look like a fleet incident\n- `fork()` for persistence on a dataset around `~10 GB` can take tens of milliseconds even before copy-on-write pressure inflates memory use\n\nReal deployments often choose:\n\n- RDB only for cache-like data\n- AOF or mixed durability mode for stronger persistence requirements\n\n### Replication and failover\nReplica sync can happen incrementally or via full resynchronization.\n\nFull sync is expensive because:\n\n- parent may fork\n- dataset transfer is large\n- replica load and network traffic spike\n\nSentinel provides quorum-based primary promotion for non-clustered Redis.\n\nUse Sentinel when:\n\n- you want one writable primary with replicas\n- the dataset fits one primary node\n\nUse Cluster when:\n\n- you need horizontal write or memory scaling\n\nCluster is not just \"Sentinel plus sharding.\" It changes key-placement, transaction, and multi-key semantics.\n\n### Cluster slot mechanics\nRedis Cluster hashes keys into slots `0..16383`.\n\nOperational consequences:\n\n- multi-key operations need colocated keys or hash tags\n- rebalancing moves slot ownership across nodes\n- clients must follow `MOVED` and `ASK` redirections\n\nIf the application assumes arbitrary cross-key atomicity, Cluster is often the wrong model.\n\n### Performance failure modes\nHigh-frequency causes of Redis incidents:\n\n- `KEYS` or huge `SCAN` misuse\n- large `LRANGE` or `SMEMBERS` result sets\n- slow Lua scripts\n- oversized values or hot keys\n- connection proliferation\n- RDB fork pauses or AOF rewrite stalls\n- full sync after failover or network flap\n\nRedis usually tells you about these failures through latency, not correctness, until memory pressure or failover makes them correctness issues too.\n\n## Operational Relevance\n- Redis should be treated as memory infrastructure with persistence features, not a free general-purpose durable database.\n- Eviction policy is part of product behavior:\n  - when Redis evicts, the application semantics change.\n- Failover and persistence settings directly trade latency for durability.\n- Cluster adoption should be driven by keyspace and access-pattern fit, not by generic \"we need HA.\"\n\nUseful commands:\n\n```bash\nredis-cli INFO memory\nredis-cli INFO persistence\nredis-cli INFO replication\nredis-cli LATENCY LATEST\nredis-cli SLOWLOG GET 20\nredis-cli MEMORY DOCTOR\nredis-cli --cluster check 127.0.0.1:7000\n```\n\n## Debugging / Failure Scenarios\n### Scenario: p99 spikes every minute\nLikely causes:\n\n- RDB snapshot fork and write\n- AOF fsync or rewrite\n- periodic background task or Lua script\n\nCheck:\n\n1. `INFO persistence`\n2. `LATENCY LATEST`\n3. `SLOWLOG`\n4. host memory and fork time\n\nConcrete failure signature:\n\n- p99 spikes that line up with snapshot or AOF rewrite windows usually mean persistence tax, not random client behavior.\n\n### Scenario: recently written keys evicted under `allkeys-lru`\nInterpretation:\n\n- the active working set exceeds memory budget\n- LRU approximation plus churn is selecting young keys too\n\nThe fix is usually more memory, smaller objects, lower churn, or better cache admission strategy. It is rarely \"Redis forgot what LRU means.\"\n\n### Scenario: client uses `KEYS *` for cleanup\nWhy dangerous:\n\n- full keyspace walk on main thread\n- blocks unrelated traffic\n- latency grows with total key count, not matched subset\n\nReplacement:\n\n- `SCAN` with bounded iteration\n- or maintain an explicit secondary index / set of keys to clean\n\n### Scenario: failover causes latency storm\nLikely causes:\n\n- replicas full-syncing from large primary\n- client reconnect storm\n- Sentinel or Cluster redirection churn\n\nThe remediation may be in client backoff and connection management as much as in Redis itself.\n\n## Observability\n- Latency and execution:\n  - command latency percentiles\n  - `SLOWLOG`\n  - event-loop stalls\n- Memory:\n  - used memory\n  - fragmentation ratio\n  - evictions and expirations\n  - top key/value size offenders if sampled externally\n- Persistence:\n  - RDB save duration\n  - AOF rewrite duration\n  - fsync pressure\n- Replication and HA:\n  - replica offset lag\n  - full resync count\n  - failover events\n- Connection health:\n  - connected clients\n  - blocked clients\n  - rejected connections\n\nHigh-signal derived metrics:\n\n- working-set miss pressure:\n  - evictions correlated with cache hit-rate drop\n- persistence tax:\n  - p99 latency increase during snapshot or rewrite windows\n- HA fragility:\n  - number of failovers that triggered full sync rather than partial sync\n\n## References\n- Redis data types: https://redis.io/docs/latest/develop/data-types/\n- Key eviction: https://redis.io/docs/latest/develop/reference/eviction/\n- Persistence: https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/\n- Cluster: https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/\n- Sentinel: https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/\n- Latency monitoring: https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/\n- Redis command reference: https://redis.io/docs/latest/commands/\n\n## Labs\n**Hands-on Lab**\nLoad Redis with a bounded cache workload, then force memory pressure under `allkeys-lru` and observe hit rate, eviction count, and latency as the working set grows past memory. Compare RDB-on and RDB-off latency.\n\nValidation criteria:\n- You can explain why cache hit rate and eviction count changed together.\n- You can identify whether the latency spike came from a command or a persistence event.\n\n**Incident Drill**\nIntroduce a slow command or large-result request into a busy Redis instance and trace the resulting tail-latency impact through `SLOWLOG`, latency monitoring, and client symptoms.\n\n**Design Prompt**\nDesign a Redis deployment for an AI control plane that needs request caching, leader-election state, and short-lived work queues. Decide what may be safely lost, what must persist, and whether the deployment should use Sentinel or Cluster.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "command-path",
+      "title": "Command path",
+      "level": 3
+    },
+    {
+      "id": "persistence-path",
+      "title": "Persistence path",
+      "level": 3
+    },
+    {
+      "id": "ha-and-sharding-path",
+      "title": "HA and sharding path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "data-model-and-encodings",
+      "title": "Data model and encodings",
+      "level": 3
+    },
+    {
+      "id": "single-threaded-command-execution",
+      "title": "Single-threaded command execution",
+      "level": 3
+    },
+    {
+      "id": "memory-and-eviction",
+      "title": "Memory and eviction",
+      "level": 3
+    },
+    {
+      "id": "rdb-and-aof-tradeoffs",
+      "title": "RDB and AOF tradeoffs",
+      "level": 3
+    },
+    {
+      "id": "replication-and-failover",
+      "title": "Replication and failover",
+      "level": 3
+    },
+    {
+      "id": "cluster-slot-mechanics",
+      "title": "Cluster slot mechanics",
+      "level": 3
+    },
+    {
+      "id": "performance-failure-modes",
+      "title": "Performance failure modes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-p99-spikes-every-minute",
+      "title": "Scenario: p99 spikes every minute",
+      "level": 3
+    },
+    {
+      "id": "scenario-recently-written-keys-evicted-under-allkeys-lru",
+      "title": "Scenario: recently written keys evicted under `allkeys-lru`",
+      "level": 3
+    },
+    {
+      "id": "scenario-client-uses-keys-for-cleanup",
+      "title": "Scenario: client uses `KEYS *` for cleanup",
+      "level": 3
+    },
+    {
+      "id": "scenario-failover-causes-latency-storm",
+      "title": "Scenario: failover causes latency storm",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

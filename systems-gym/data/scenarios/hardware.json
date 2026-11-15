@@ -1,0 +1,671 @@
+{
+  "topic": "hardware",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "hardware-scenario-01",
+      "topic": "hardware",
+      "title": "Training Throughput Plateau on One Rack",
+      "context": "A training job that normally scales well across two racks suddenly slows down after a maintenance window. GPU utilization is noisy, step times widened by 18 percent, and only one rack shows the regression. No application code changed. The question is whether the issue is GPU-local, host-local, or in the shared network and storage path serving that rack.",
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/gpu-architecture.md"
+      ],
+      "disciplines": ["ai-infrastructure-engineering", "hpc-systems-engineering"],
+      "tags": ["gpu", "rack-local", "throughput"],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "hardware-scenario-01-f1",
+          "question": "What would you check first to decide whether this is node-local or shared-path degradation?",
+          "answer": "Start with comparative signals across healthy and unhealthy nodes. Check per-rank step time, GPU clocks and throttling, network counters, and storage wait indicators. The goal is not to explain the whole incident immediately. The goal is to prove whether the regression follows one rack, one host class, or one shared dependency.\n\nA rack-correlated regression usually points to shared path issues such as network or storage topology, maintenance drift, or a localized hardware cohort problem.",
+          "hint": "Compare healthy and unhealthy cohorts before diving into one node.",
+          "answerChecklist": [
+            "compare healthy versus unhealthy nodes",
+            "check step time, GPU state, network, and storage signals"
+          ],
+          "expectedSignals": [
+            "per-rank step times",
+            "gpu clocks or throttle reasons",
+            "rack-local network counters"
+          ]
+        },
+        {
+          "id": "hardware-scenario-01-f2",
+          "question": "If only one rack is degraded, what root-cause classes stay plausible?",
+          "answer": "Keep the hypotheses scoped to shared dependencies for that cohort: top-of-rack networking, localized storage paths, power and thermal changes, firmware drift, or a maintenance change affecting only those nodes. Broad application bugs become less plausible once you prove the problem is rack-bound.\n\nThe main operator move is to reduce the search space aggressively. Cohort correlation is high-signal evidence.",
+          "answerChecklist": [
+            "focus on rack-shared dependencies",
+            "deprioritize global application causes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-02",
+      "topic": "hardware",
+      "title": "CUDA Timeline Shows Healthy Kernels but Step Throughput Collapses",
+      "context": "A serving team reports that kernel runtimes still look normal in profiling, but end-to-end throughput dropped sharply after a runtime upgrade. Nsight shows visible gaps between kernels, host CPU submit threads are hotter than before, and copy-engine overlap looks worse than expected. The team is split between blaming the kernels and blaming the host-to-device control path.",
+      "relatedPages": [
+        "hardware/cuda-execution-and-memory-model.md",
+        "ml-systems/inference-serving.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "cuda",
+        "streams",
+        "launch-overhead",
+        "throughput"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "hardware-scenario-02-f1",
+          "question": "What would you check first to decide whether the regression is kernel-internal or caused by submission, copy, and synchronization boundaries?",
+          "answer": "Start with the timeline between kernels rather than inside them. Compare enqueue-thread utilization, stream usage, host-to-device copy placement, and explicit or implicit synchronization points. If kernel durations are stable but the GPU shows widening idle gaps, the high-signal hypothesis is launch or ordering pathology: too much work on one stream, pageable-memory copies, or hidden synchronization introduced by the runtime change.",
+          "hint": "Stable kernel runtime with worse throughput usually means the spaces between kernels became more expensive.",
+          "answerChecklist": [
+            "inspect inter-kernel gaps rather than only kernel duration",
+            "check submit-thread load and stream usage",
+            "look for copy-path or synchronization changes after the runtime upgrade"
+          ],
+          "expectedSignals": [
+            "Nsight gaps between launches",
+            "one hot host submit thread",
+            "copies and kernels no longer overlapping"
+          ]
+        },
+        {
+          "id": "hardware-scenario-02-f2",
+          "question": "Why can default-stream behavior or pageable-memory copies create a production regression without any kernel code changing?",
+          "answer": "Because both change ordering semantics around otherwise healthy kernels. Default-stream usage can quietly serialize unrelated work that the design expected to overlap, and pageable-memory transfers can add extra staging or synchronization that pinned memory avoids. The kernels themselves are unchanged, but the queueing model feeding them is not, so the device spends more time waiting even while each launch still measures well in isolation.",
+          "answerChecklist": [
+            "default-stream semantics can serialize independent work",
+            "pageable copies can add staging and synchronization cost",
+            "control-path changes can regress throughput without changing kernel math"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-03",
+      "topic": "hardware",
+      "title": "Firmware Rollout Leaves One Host Cohort Slower Without Any OS-Level Error",
+      "context": "After a platform firmware rollout, one cohort of hosts boots successfully and runs the same software image as the rest of the fleet, but distributed jobs on those nodes are consistently slower. GPU, CPU, and storage telemetry look superficially normal. Operators suspect a bad application deploy, yet the slowdown aligns exactly with the firmware-maintenance window. You need to determine whether the real cause is platform-policy drift, topology exposure changes, or a trust-chain side effect.",
+      "relatedPages": [
+        "hardware/firmware-and-platform.md",
+        "hardware/numa-and-topology.md",
+        "hardware/pcie-and-interconnects.md",
+        "linux/boot-process.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "firmware",
+        "platform",
+        "topology",
+        "performance-drift"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-03-f1",
+          "question": "What is the first useful split when performance regresses right after firmware maintenance but the OS boots cleanly?",
+          "answer": "Treat boot success and performance correctness as separate questions. If the nodes boot and run workloads but one cohort is slower, the high-signal hypothesis is that firmware changed the platform contract rather than that user-space suddenly regressed by coincidence. Start by comparing exposed NUMA layout, PCIe link state, power-management policy, SR-IOV or IOMMU settings, and any firmware-controlled topology or throttling differences between healthy and unhealthy cohorts. A clean boot log does not prove the platform came back with the same performance characteristics.",
+          "hint": "A node can boot perfectly and still expose a meaningfully different topology or policy to the OS.",
+          "answerChecklist": [
+            "separate availability success from performance correctness",
+            "compare platform-exposed topology and policy between cohorts",
+            "treat firmware as part of the performance contract"
+          ],
+          "expectedSignals": [
+            "different NUMA or PCIe exposure after the rollout",
+            "changed firmware power or IOMMU settings",
+            "regression tightly aligned to firmware cohort membership"
+          ]
+        },
+        {
+          "id": "hardware-scenario-03-f2",
+          "question": "Why is 'the same disk image is running everywhere' weak evidence against a platform-layer root cause?",
+          "answer": "Because the platform layer sits underneath the image and shapes what that image sees. The same kernel and application stack can behave differently if firmware altered link training, interrupt topology, NUMA presentation, or trusted-boot state. Image uniformity clears only one layer. It does not clear the host's firmware-managed configuration or trust chain.",
+          "answerChecklist": [
+            "identical software images do not guarantee identical platform behavior",
+            "firmware and topology state can create cohort-specific regressions beneath the OS"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-04",
+      "topic": "hardware",
+      "title": "RoCE Fabric Looks Up but Collective Throughput Falls Off a Cliff",
+      "context": "A training cluster using RoCE still shows links up, nominal port speeds, and acceptable host CPU usage, but collective performance collapses during scale-out runs. Packet captures are limited, and teams disagree on whether the root cause is NCCL, NIC queueing, or the Ethernet fabric. You need to determine whether the real failure is endpoint queue placement, PFC or ECN or DCQCN behavior, or a topology bottleneck.",
+      "relatedPages": [
+        "hardware/network-hardware.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "networking/infiniband-and-roce-operations.md",
+        "linux/interrupts-and-nic-tuning.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "network-hardware",
+        "roce",
+        "queues",
+        "collectives"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "hardware-scenario-04-f1",
+          "question": "What is the first useful split when RoCE links are nominally healthy but collective throughput still collapses?",
+          "answer": "Separate raw link health from congestion and queue health. A port being up at the expected speed only proves a low bar. The real question is whether queue buildup, pause behavior, ECN marking, or NIC queue placement is creating stalls under the traffic pattern the collectives generate. Start by comparing endpoint queue signals and fabric congestion signals before blaming the collective library in isolation.",
+          "hint": "A healthy port state is not the same thing as a healthy congestion-control path.",
+          "answerChecklist": [
+            "distinguish link-up status from queue and congestion behavior",
+            "inspect endpoint queueing and fabric control signals first",
+            "avoid treating the collective library as the only plausible layer"
+          ],
+          "expectedSignals": [
+            "pause, ECN, or congestion-notification counters",
+            "queue imbalance or IRQ locality issues at endpoints",
+            "throughput collapse only at scale or only on specific traffic patterns"
+          ]
+        },
+        {
+          "id": "hardware-scenario-04-f2",
+          "question": "Why can aggregate host CPU and line-rate counters stay respectable while useful distributed throughput is already poor?",
+          "answer": "Because distributed throughput is bounded by the slowest queueing or congestion domain, not by average host activity. Hosts can appear lightly loaded while the fabric is stalling flows through pause storms, bad ECN thresholds, or one overloaded queue pair. Likewise, line-rate counters can look fine on some links while the communication graph still has a chokepoint. Useful application throughput is a path-quality question, not just a utilization question.",
+          "answerChecklist": [
+            "aggregate utilization can hide queue and congestion pathologies",
+            "distributed throughput is limited by the worst queueing domain, not the average link",
+            "application progress depends on path quality and topology, not only raw counters"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-05",
+      "topic": "hardware",
+      "title": "Thermal Throttle Causing Tail Latency",
+      "context": "A subset of nodes in a compute cluster shows elevated p99 latency during peak afternoon hours, but p50 remains normal and application logs do not show obvious faults. Investigation reveals CPU frequency scaling events on the affected nodes, and the pattern lines up with one hotter rack row. The team is split between blaming code regressions, noisy neighbors, and facility drift. You need to determine whether the real problem is thermal throttling, scheduler placement, or both.",
+      "relatedPages": [
+        "hardware/cpu-architecture.md",
+        "hardware/power-and-thermal.md",
+        "linux/timekeeping-and-clocks.md",
+        "observability/foundations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "cpu",
+        "thermal",
+        "tail-latency",
+        "frequency-scaling"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-05-f1",
+          "question": "What is the first useful split when only p99 degrades and the regression lines up with rack-row temperature rather than a code release?",
+          "answer": "Separate average utilization from instantaneous headroom loss. Tail latency can worsen long before p50 moves if short bursts land on cores that have already lost turbo headroom or are crossing thermal thresholds. The correlation to one hotter row is a strong clue that this is a control-loop problem between workload demand, cooling, and CPU frequency policy rather than a uniform software regression. The first move is to compare throttle indicators, effective frequency, and ambient conditions across healthy and degraded rows instead of starting inside the application.",
+          "hint": "Thermal control loops often show up in the tail first because bursts are punished more than the average.",
+          "answerChecklist": [
+            "distinguish average CPU utilization from burst headroom and throttling behavior",
+            "treat rack-row correlation as evidence of shared environmental cause",
+            "compare effective frequency and throttle state across cohorts"
+          ],
+          "expectedSignals": [
+            "lower effective frequency or throttle flags on the affected nodes",
+            "temperature or inlet-air differences concentrated by row",
+            "tail-only latency inflation without broad application error signatures"
+          ]
+        },
+        {
+          "id": "hardware-scenario-05-f2",
+          "question": "Why is 'the code did not change' not enough to clear the application layer entirely in this incident?",
+          "answer": "Because scheduler and workload shape still decide who gets hit by reduced thermal headroom. The same binary can look fine on cooler nodes and bad on hotter ones if a subset of latency-sensitive threads or bursts keeps landing on thermally constrained hosts. The code may be unchanged, but placement, burstiness, and system policy still determine whether the thermal problem becomes user-visible. The right diagnosis is cross-layer: facility drift creates the constraint, and runtime placement decides its blast radius.",
+          "answerChecklist": [
+            "unchanged code does not eliminate placement-sensitive user impact",
+            "thermal problems become visible through workload shape and scheduler decisions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-06",
+      "topic": "hardware",
+      "title": "RMA Decision Under Fleet Pressure",
+      "context": "A fleet of 2000 H100s now has 12 GPUs showing rising correctable ECC errors but no uncorrectable events yet. Training jobs on affected nodes show 2-5% lower MFU, but spare inventory is limited and the business is pushing to keep every accelerator in service. Some engineers want to watch the trend, others want immediate drain and RMA. You need to determine whether these devices are still trustworthy enough for production and how to decide under inventory pressure.",
+      "relatedPages": [
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "hardware/hardware-observability.md",
+        "compute-platforms/gpu-node-bringup-and-health.md",
+        "observability/gpu-health-and-failure-signals.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "ecc",
+        "rma",
+        "fleet-policy"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-06-f1",
+          "question": "What is the first useful split when correctable ECC is rising and MFU is already drifting but hard job failures have not started yet?",
+          "answer": "Treat device trustworthiness and immediate crash risk as different questions. The fact that jobs still complete does not clear the hardware if delivered GPU-hours are already degrading and the error trend is rising on a specific subset of devices. The first decision is whether these GPUs remain economically and operationally trustworthy for the jobs they are serving, not whether they are technically still alive. That means comparing trend slope, recurrence across resets and jobs, and delivered throughput loss against your fleet replacement policy and spare constraints.",
+          "hint": "A device can be operationally untrustworthy before it becomes operationally dead.",
+          "answerChecklist": [
+            "separate crash risk from trustworthiness and delivered-performance degradation",
+            "use recurrence and trend, not only presence of a single ECC class",
+            "tie the decision to lifecycle policy and business constraints, not raw uptime"
+          ],
+          "expectedSignals": [
+            "rising correctable ECC trend on the same devices over multiple jobs",
+            "persistent MFU or throughput loss on those nodes",
+            "errors recurring after reset or workload changes"
+          ]
+        },
+        {
+          "id": "hardware-scenario-06-f2",
+          "question": "Why is 'wait until uncorrectable ECC shows up' usually a poor fleet policy under limited spare inventory?",
+          "answer": "Because that policy spends expensive job time on hardware that has already started proving it is degrading. By the time uncorrectable ECC appears, the fleet may already have wasted capacity, introduced stragglers, and forced chaotic emergency drain decisions. Limited spares make policy discipline more important, not less. You need a ranking framework for which devices leave production first, not a policy that waits for maximal damage.",
+          "answerChecklist": [
+            "waiting for hard failure wastes compute on already-degrading devices",
+            "scarce spares require prioritization policy, not delayed recognition of risk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-07",
+      "topic": "hardware",
+      "title": "DIMM Errors Causing Silent Data Corruption",
+      "context": "A training run produces subtly wrong loss curves and occasional reproducibility drift, but there are no OOMs, crashes, or obvious software faults. Investigation later shows corrected memory errors concentrated on specific DIMMs in nodes hosting the parameter-server shards. Some engineers still suspect a framework bug because nothing ever hard-failed. You need to determine whether the memory subsystem is already the leading suspect and what evidence would make that case defensible.",
+      "relatedPages": [
+        "hardware/memory-architecture.md",
+        "hardware/hardware-observability.md",
+        "linux/debugging.md",
+        "data-systems/foundations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "memory",
+        "dimm",
+        "ecc",
+        "silent-corruption"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-07-f1",
+          "question": "What is the first useful split when training quality regresses without crashes but corrected DIMM errors cluster on nodes with critical state?",
+          "answer": "Separate software determinism problems from hardware degradation correlated to stateful roles. Corrected errors on random worker nodes are one thing; corrected errors concentrated on parameter-server shards or other high-leverage roles are a much stronger causal clue because those nodes shape global model state. The first move is to compare bad runs against DIMM-error locality and role placement rather than arguing abstractly about whether correctable memory events are 'supposed to be harmless.' They are only harmless if their rate, placement, and workload impact stay harmless.",
+          "hint": "Role concentration matters: bad hardware on high-leverage nodes is more than background noise.",
+          "answerChecklist": [
+            "correlate error locality with the nodes holding critical shared model state",
+            "separate abstract ECC theory from workload impact and role sensitivity",
+            "treat corrected-error clustering as causal evidence worth testing"
+          ],
+          "expectedSignals": [
+            "correctable DIMM errors recurring on the parameter-server nodes",
+            "bad loss curves disproportionately aligned to those hosts",
+            "cleaner training behavior when those nodes are replaced or drained"
+          ]
+        },
+        {
+          "id": "hardware-scenario-07-f2",
+          "question": "Why is 'there was no crash' weak evidence against a memory-hardware explanation here?",
+          "answer": "Because the absence of a crash only proves the system stayed inside one failure boundary. Corrected errors and marginal memory paths can still degrade correctness, timing, or data quality without escalating to an immediate panic. In stateful distributed training, small corruption or retry behavior on the wrong node can be enough to change the global outcome. Crash-free is not the same as trustworthy.",
+          "answerChecklist": [
+            "crash-free execution does not prove the memory path was clean",
+            "stateful distributed workloads can amplify subtle memory faults into quality regressions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-08",
+      "topic": "hardware",
+      "title": "NUMA Misalignment Tanks Training Throughput",
+      "context": "A newly provisioned GPU node shows 25% lower training throughput than identical hardware in the next rack. `nvidia-smi` output and standalone GPU benchmarks look normal, but multi-GPU training is consistently slower. The root issue appears to be process and memory placement relative to NUMA nodes, not the GPUs themselves. You need to determine how a healthy node became slow only under real training topology.",
+      "relatedPages": [
+        "hardware/numa-and-topology.md",
+        "hardware/gpu-architecture.md",
+        "linux/namespaces-cgroups.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "numa",
+        "topology",
+        "training",
+        "placement"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-08-f1",
+          "question": "What is the first useful split when component-level benchmarks look healthy but end-to-end training throughput is still far worse on one node?",
+          "answer": "Separate component health from path locality. Healthy GPU microbenchmarks only prove the devices work in isolation. Training performance depends on CPU threads, memory pages, NICs, and GPUs lining up on the right NUMA domains. The first move is to compare CPU affinity, memory placement, and device locality against a healthy peer node before chasing deeper software explanations. The node is probably not slow because one component is broken. It is slow because the communication path is wrong.",
+          "hint": "Good isolated component tests do not clear the data path between components.",
+          "answerChecklist": [
+            "distinguish component health from end-to-end locality",
+            "compare CPU, memory, and device affinity against a healthy node",
+            "treat path misalignment as more likely than broken GPUs when benchmarks are normal"
+          ],
+          "expectedSignals": [
+            "remote NUMA memory traffic or high numa_miss rates",
+            "GPU-driving processes pinned to the wrong NUMA domain",
+            "healthy standalone GPU numbers but degraded multi-component throughput"
+          ]
+        },
+        {
+          "id": "hardware-scenario-08-f2",
+          "question": "Why can provisioning or scheduler defaults create this regression even on otherwise identical hardware?",
+          "answer": "Because the default placement policy decides who first-touches memory, where worker threads land, and which NUMA-local root complex serves each device. If those defaults changed in BIOS, cgroup cpuset policy, container runtime placement, or scheduler topology awareness, the same hardware can expose a very different data path to the training job. Identical bill-of-materials does not mean identical runtime topology.",
+          "answerChecklist": [
+            "provisioning and scheduler defaults can redefine locality without changing hardware",
+            "identical hardware still permits different effective runtime topology"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-09",
+      "topic": "hardware",
+      "title": "PCIe Downtraining During GPU Job",
+      "context": "A multi-GPU training job intermittently slows down even though GPU utilization stays high. Data transfer rates drop during the slowdown windows, and `lspci` shows some GPU links negotiating at Gen4 x8 instead of Gen5 x16. The team is unsure whether this is just cosmetic link reporting, a motherboard issue, or a software bottleneck elsewhere in the stack. You need to decide whether PCIe link quality is already the leading cause.",
+      "relatedPages": [
+        "hardware/pcie-and-interconnects.md",
+        "hardware/numa-and-topology.md",
+        "compute-platforms/collective-communication.md",
+        "linux/interrupts-and-nic-tuning.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "pcie",
+        "downtraining",
+        "gpu",
+        "interconnect"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-09-f1",
+          "question": "What is the first useful split when GPU utilization is high but transfer-heavy phases slow down and link width or speed is reduced?",
+          "answer": "Separate on-device compute saturation from host-device path saturation. High GPU utilization does not prove the data path is healthy; it can simply mean the device stays busy on the work it did receive while collective or staging phases pay for reduced PCIe bandwidth. The first move is to compare transfer-dependent portions of the job against link negotiation state, AER history, and peer-to-peer path requirements. If the slowdown lines up with downtrained links, treat PCIe path quality as a primary suspect rather than as cosmetic telemetry.",
+          "hint": "A busy GPU can still be fed through a degraded pipe.",
+          "answerChecklist": [
+            "distinguish compute utilization from transfer-path health",
+            "correlate slow phases with negotiated link state and PCIe errors",
+            "do not dismiss downtraining as cosmetic if the workload is transfer-sensitive"
+          ],
+          "expectedSignals": [
+            "transfer or collective phases degrading more than pure compute phases",
+            "reduced negotiated lane width or generation on the affected links",
+            "AER or retraining evidence near the slowdown windows"
+          ]
+        },
+        {
+          "id": "hardware-scenario-09-f2",
+          "question": "Why is intermittent PCIe downtraining often a platform-path problem rather than a single-GPU firmware problem?",
+          "answer": "Because link negotiation quality depends on the whole physical path: slot, riser, retimer, motherboard routing, thermals, and power integrity. A GPU can look healthy in isolation while the platform intermittently loses the signal margin needed for full-width or full-speed training. That is why these incidents often require checking the surrounding path and environment, not only the device firmware revision.",
+          "answerChecklist": [
+            "PCIe link quality depends on the whole physical path, not just the endpoint",
+            "downtraining often implicates platform signal integrity or environmental conditions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-10",
+      "topic": "hardware",
+      "title": "Power Capping Interaction With Job Scheduler",
+      "context": "A data center hits its power budget during peak cooling season, so the facility team enables power capping on one pod. GPU jobs on those nodes now show a 15% throughput drop, but the scheduler still treats them as fully equivalent to uncapped nodes and keeps placing the same workloads there. Teams are debating whether this is a facility issue, a scheduler issue, or just expected slowdown. You need to determine what the actual control-plane bug is.",
+      "relatedPages": [
+        "hardware/power-and-thermal.md",
+        "hardware/gpu-architecture.md",
+        "compute-platforms/resource-scheduling.md",
+        "sre/capacity-planning.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "power",
+        "scheduler",
+        "throughput",
+        "capacity"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-10-f1",
+          "question": "What is the first useful split when facility power policy changes degrade job throughput but the scheduler remains unaware?",
+          "answer": "Separate component health from capacity truth. The hardware may be functioning exactly as configured, but the cluster control plane is now misrepresenting effective node capacity by ignoring power-capped performance. The first question is whether the scheduler still assumes old throughput or placement equivalence. If so, the immediate bug is not only in facility operations. It is in the missing feedback loop from hardware operating mode into scheduling policy.",
+          "hint": "A node can be healthy and still no longer represent the capacity the scheduler thinks it has.",
+          "answerChecklist": [
+            "distinguish hardware health from truthful capacity representation",
+            "check whether scheduling assumptions still reflect pre-cap performance",
+            "treat missing hardware-to-scheduler feedback as a control-plane issue"
+          ],
+          "expectedSignals": [
+            "power-capped nodes with consistent delivered-throughput loss",
+            "scheduler placing workloads as if capped and uncapped nodes were equivalent",
+            "job slowdowns concentrated on the affected pod"
+          ]
+        },
+        {
+          "id": "hardware-scenario-10-f2",
+          "question": "Why is 'the facility team changed the limit' not a sufficient end of the investigation?",
+          "answer": "Because once the limit changed, the cluster still needed to adapt. Capacity planning, scheduling classes, and admission assumptions are now wrong if they continue using uncapped-node expectations. Facility changes become platform incidents when control-plane logic does not incorporate the new operating envelope. The right outcome is to make power state schedulable or visible, not simply to note that the facility made a change.",
+          "answerChecklist": [
+            "facility action explains the cause but not the control-plane miss",
+            "the platform needs scheduling or admission changes once node performance class changes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-11",
+      "topic": "hardware",
+      "title": "NVMe Latency Spike From GC Storm",
+      "context": "Checkpoint writes that normally take 30 seconds now spike to 4 minutes on a subset of nodes. The NVMe drives are about 18 months old with roughly 60% write endurance remaining, and no obvious SMART hard-failure fields are tripping. Operators are split between blaming the filesystem, the checkpoint code, and the drives. You need to determine whether this is controller garbage collection, host queueing, or a more serious media problem.",
+      "relatedPages": [
+        "hardware/storage-hardware.md",
+        "linux/io-subsystem.md",
+        "ml-systems/checkpointing-at-scale.md",
+        "observability/foundations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "nvme",
+        "garbage-collection",
+        "checkpointing",
+        "latency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-11-f1",
+          "question": "What is the first useful split when checkpoint latency explodes but endurance and SMART summary fields do not yet look catastrophic?",
+          "answer": "Separate imminent device death from state-dependent controller behavior. Flash drives can be operationally bad for latency long before they are operationally dead. The first question is whether the workload has pushed those drives into a poor steady-state where garbage collection and write amplification dominate foreground writes. Compare affected nodes for fill level, write pattern, queue depth, and precondition state before assuming the host path or the checkpoint code changed on its own.",
+          "hint": "A drive can be healthy enough to keep serving I/O while still being unhealthy for tail latency.",
+          "answerChecklist": [
+            "distinguish state-dependent latency collapse from outright media failure",
+            "check fill level, write pattern, and queue depth on the affected drives",
+            "treat steady-state flash behavior as a primary suspect"
+          ],
+          "expectedSignals": [
+            "long write-latency spikes without matching hard SMART failures",
+            "affected nodes sharing similar precondition or fill-state patterns",
+            "latency dominated by large checkpoint writes rather than all reads and writes equally"
+          ]
+        },
+        {
+          "id": "hardware-scenario-11-f2",
+          "question": "Why is 'the drives still have 60% endurance left' weak evidence against a flash-internal explanation?",
+          "answer": "Because endurance remaining is a long-horizon wear signal, not a guarantee of steady-state latency quality. Garbage collection pressure, over-provisioning headroom, and workload shape can create massive write cliffs well before the device approaches end-of-life. A drive can be far from worn out and still be the dominant cause of checkpoint delay under the current write pattern.",
+          "answerChecklist": [
+            "remaining endurance does not guarantee good foreground latency",
+            "FTL state and workload shape can dominate long before wear-out"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-12",
+      "topic": "hardware",
+      "title": "Correlating MCE Logs With Job Failures",
+      "context": "Multiple training jobs fail with NCCL timeouts over a 48-hour window, but no single node appears consistently in the application-level view. Later, MCE logs show sporadic errors across multiple nodes that all sit under the same network leaf-switch group. Some teams want to escalate only to networking, while others want to drain hosts as unreliable. You need to decide whether the evidence points to host hardware, shared fabric conditions, or a combination.",
+      "relatedPages": [
+        "hardware/hardware-observability.md",
+        "hardware/network-hardware.md",
+        "networking/infiniband-and-roce-operations.md",
+        "observability/foundations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "mce",
+        "observability",
+        "nccl",
+        "correlation"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-12-f1",
+          "question": "What is the first useful split when host error logs and job failures correlate by network cohort rather than by one obviously bad node?",
+          "answer": "Treat correlation domain as the first clue. If failures and MCE-like signals line up by leaf-switch group instead of by a single host, you should not prematurely force the incident into either 'host-only' or 'network-only.' The first question is whether a shared environmental or electrical condition is stressing multiple hosts in the same network cohort, or whether the host errors are secondary fallout from another shared-path problem. Cross-plane correlation is the point here: the failure boundary may not match the layer where the symptom first surfaced.",
+          "hint": "A cohort-shaped incident is rarely explained well by a single-device story.",
+          "answerChecklist": [
+            "use the correlation domain to guide the first split",
+            "avoid forcing the issue into host-only or network-only too early",
+            "treat cross-plane evidence as stronger than isolated log snippets"
+          ],
+          "expectedSignals": [
+            "job failures and hardware logs clustering by leaf-switch or rack cohort",
+            "no single host accounting for most incidents alone",
+            "shared timing between path-level events and host error bursts"
+          ]
+        },
+        {
+          "id": "hardware-scenario-12-f2",
+          "question": "Why is it dangerous to look only at application failure logs or only at MCE logs in this incident?",
+          "answer": "Because each source sees only one slice of causality. Application logs reveal where progress stopped, but not whether the underlying cause was thermal, electrical, memory, or fabric-related. MCE logs reveal low-level hardware distress, but not whether it was isolated or aligned with workload-impacting communication paths. The right diagnosis comes from joining those planes, not picking one and dismissing the other.",
+          "answerChecklist": [
+            "application and hardware logs each provide incomplete causal evidence alone",
+            "cross-plane correlation is necessary to avoid false single-layer conclusions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hardware-scenario-13",
+      "topic": "hardware",
+      "title": "Optics Degradation Causing Intermittent NCCL Timeouts",
+      "context": "NCCL all-reduce operations intermittently take 3-5x longer than expected on part of a training fabric. Ordinary link error counters look mostly clean, but one metric — optical receive power — is trending downward on several transceivers involved in the slow paths. Because hard link failures have not started yet, some engineers want to ignore the optics trend as incidental. You need to determine whether this is already enough evidence to treat the transceivers as the leading suspect.",
+      "relatedPages": [
+        "hardware/network-hardware.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "hardware/hardware-observability.md",
+        "compute-platforms/collective-communication.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "optics",
+        "network-hardware",
+        "nccl",
+        "transceivers"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "hardware-scenario-13-f1",
+          "question": "What is the first useful split when collective slowdowns align with degrading optical power but ordinary packet or link counters stay mostly quiet?",
+          "answer": "Separate hard-fault detection from margin-loss detection. Clean error counters do not prove the path is healthy if the optical budget is eroding and the workload is extremely sensitive to latency variance or retransmit onset. The first question is whether the degrading optics correlate with the exact paths or cohorts involved in the slow collectives. If they do, treat optical margin as a live reliability problem even before classic hard-failure counters spike.",
+          "hint": "Metrics that lead hard failures are often more valuable than metrics that merely confirm them.",
+          "answerChecklist": [
+            "distinguish quiet hard-failure counters from declining physical-layer margin",
+            "correlate optical-power drift with the affected communication paths",
+            "treat margin loss as actionable before outright link death"
+          ],
+          "expectedSignals": [
+            "optical receive power trending downward on the affected transceivers",
+            "collective slowdowns concentrated on those paths or nodes",
+            "little or no hard error count increase yet despite worsening runtime behavior"
+          ]
+        },
+        {
+          "id": "hardware-scenario-13-f2",
+          "question": "Why can NCCL timeouts surface before generic network monitoring calls the links unhealthy?",
+          "answer": "Because collective workloads punish small path-quality regressions far earlier than bulk-health thresholds do. A link can remain 'up' and mostly clean for ordinary monitoring while still injecting enough retransmit pressure, pause behavior, or timing jitter to blow up tightly synchronized all-reduce phases. NCCL is often the canary because it depends on the worst participant and worst path in the group, not on average link health.",
+          "answerChecklist": [
+            "collective workloads are sensitive to path-quality regressions before generic alarms trip",
+            "NCCL exposes worst-path behavior, not average health"
+          ]
+        }
+      ]
+    }
+  ]
+}

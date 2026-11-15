@@ -1,0 +1,26 @@
+{
+  "id": "hardware-foundations",
+  "topic": "hardware",
+  "pageId": "hardware/foundations",
+  "pagePath": "hardware/foundations.md",
+  "title": "Hardware Foundations",
+  "estimatedDuration": "8m",
+  "script": "Hardware performance can usually be reduced to three constraints: compute throughput, data-movement bandwidth, and access latency. The first practical skill is deciding which one is pacing the system before you start tuning anything.\n\nRoofline gives you the first bounding model. Arithmetic intensity tells you whether a workload should be compute-bound or memory-bandwidth-bound. Amdahl tells you why adding more cores, GPUs, or nodes stops helping when serial work remains. The memory wall explains why data access often dominates arithmetic, and the power wall explains why clocks stopped rising indefinitely and parallelism became the main path to more throughput.\n\nThat means locality, interconnect design, and thermal or power headroom are not side details. Pointer chasing can collapse performance even with little arithmetic. All-to-all collective traffic can saturate interconnects before compute saturates. Rack cooling can cap cluster throughput even when individual nodes look correctly sized.\n\nThe right starting question for any workload is therefore simple: are we waiting on compute, bandwidth, or latency? Once that is clear, the intervention becomes much less random.",
+  "sections": [
+    {
+      "title": "Three Universal Constraints",
+      "text": "Most hardware bottlenecks reduce to compute throughput, movement bandwidth, or access latency rather than to a vague idea of slowness.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Bounding Models Early",
+      "text": "Roofline, Amdahl, the memory wall, and the power wall explain why some optimizations cannot help no matter how attractive they sound.",
+      "startPercent": 35
+    },
+    {
+      "title": "Locality And Headroom Decide Scale",
+      "text": "Parallel hardware only delivers when locality, interconnect capacity, and thermal or power limits stay aligned with workload shape.",
+      "startPercent": 71
+    }
+  ]
+}

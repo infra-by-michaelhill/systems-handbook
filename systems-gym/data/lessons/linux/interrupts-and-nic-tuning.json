@@ -1,0 +1,46 @@
+{
+  "id": "linux-interrupts-and-nic-tuning",
+  "topic": "linux",
+  "pageId": "linux/interrupts-and-nic-tuning",
+  "pagePath": "linux/interrupts-and-nic-tuning.md",
+  "title": "Interrupts and Nic Tuning",
+  "estimatedDuration": "12m",
+  "script": "Here is a scenario that comes up constantly on high-throughput hosts. You have a machine pushing 40 gigabits per second. Overall CPU utilization is 30 percent. Everything looks healthy. But p99 latency is spiking wildly. You pull up per-CPU stats and discover one single core is pinned at 100 percent while the other 63 cores are mostly idle. That core is drowning in interrupt handling for a single NIC queue.\n\nThis is the central problem of NIC tuning. NIC tuning is not really about the NIC. It is about placement. Where do packets land, which CPU handles the interrupt, and does that CPU have anything to do with the thread that consumes the data? Get that alignment right and packets flow smoothly. Get it wrong and you create hotspots, cache thrashing, and cross-socket memory access that shows up as mysterious latency.\n\nLet me walk through what happens when a packet arrives, because the receive path has four stages and each one is a placement decision.\n\nStage one. A packet arrives and lands in a hardware receive queue. Modern NICs have many queues, often 16 or 32. The NIC picks the queue by hashing packet headers, typically source and destination IP and port. This is Receive Side Scaling, or RSS. The hash determines the queue, and the queue determines everything downstream. If two million packets per second all hash to the same queue, you have a bottleneck before the kernel even touches the data.\n\nStage two. The NIC raises a hardware interrupt on a specific CPU, determined by the IRQ affinity setting. But the kernel does not process packets one at a time in interrupt context. That would be catastrophically expensive at high packet rates. Instead, the first interrupt triggers NAPI, which switches to polling mode, pulling batches of packets off the queue without further interrupts.\n\nStage three. Protocol processing happens in softirq context on that same CPU. IP validation, TCP state updates, checksum verification, socket buffer allocation. If that CPU is on NUMA node zero but the application thread is on NUMA node one, every socket buffer gets allocated in remote memory. The application reads data across the interconnect, adding microseconds of latency per packet. Multiply by millions and you get measurable degradation that never shows up in aggregate CPU metrics.\n\nStage four. The application thread reads from the socket. When all four stages align, packet data stays in the same cache hierarchy from NIC queue to application read. When they do not align, you pay cache miss penalties on the hottest path in your system.\n\nNow the tuning levers. RSS controls the first stage, distributing packets across hardware queues via an indirection table you can inspect with ethtool. The hash is flow-based, so all packets from one TCP connection go to the same queue. If you have one very hot connection, RSS cannot help. The flow is atomic from the NIC's perspective.\n\nIRQ affinity controls the second stage. You pin each queue's interrupt to a specific CPU through /proc/irq smp_affinity files. This is the most impactful single lever. But if the NIC sits on NUMA node zero's PCIe bus and you pin interrupts to node one CPUs, every DMA transfer crosses the interconnect. You have added latency at the hardware level.\n\nRPS and XPS are software fallbacks. RPS redistributes packets across CPUs after the interrupt fires, useful when you have fewer hardware queues than CPUs. XPS does the inverse for transmit. If your NIC has enough queues and you can set affinity correctly, you usually do not need them.\n\nInterrupt moderation is the lever that trades latency for CPU efficiency, and the one most commonly misunderstood. High moderation batches more packets before raising an interrupt, saving CPU but adding waiting time. For bulk transfer, this is fine. For latency-sensitive RPC traffic, high moderation directly inflates p99.\n\nThe common misunderstanding is that lower moderation is always better for latency. Below a certain threshold, you generate so many interrupts that the CPU spends more time handling interrupts than doing useful work. Latency gets worse, not better. The right setting depends on packet rate, packet size, and workload shape. There is no universal answer.\n\nBusy polling is the most aggressive optimization. The application thread spins on the socket instead of sleeping, eliminating interrupt-to-wakeup latency. This can save 10 to 50 microseconds per packet. But the core burns 100 percent whether packets arrive or not. Busy polling only makes sense with dedicated cores, when latency matters more than efficiency, and when the packet path is already clean.\n\nFinally, the failure patterns. First, the one-core hotspot. Overall CPU looks fine, one core is saturated. Check /proc/interrupts for one IRQ count orders of magnitude higher than the rest. Fix by redistributing queues or adjusting RSS.\n\nSecond, good throughput but unstable p99. Almost always a NUMA locality problem or moderation mismatch. The tell is whether jitter correlates with specific CPUs.\n\nThird and most dangerous: you tune for a benchmark, latency drops beautifully, you roll it out, and other services degrade. NIC tuning is shared resource allocation. Pinning interrupts to specific cores takes those cores from other work. Lowering moderation increases interrupt load for all traffic. Tuning that looks great in isolation can regress mixed production traffic.\n\nThe diagnostic starting point is ethtool for queue and ring stats, /proc/interrupts for per-CPU counts, mpstat for per-CPU utilization, and numactl for NUMA topology. Prove where packets go and whether the path is local before you change anything. NIC tuning is queue and CPU placement work. Align the path, keep it NUMA-local, and validate under real mixed traffic.",
+  "sections": [
+    {
+      "title": "The Real Problem Is Placement",
+      "text": "NIC tuning is not about the NIC itself. It is about aligning where packets land, which CPU handles the interrupt, and where the consuming thread runs. Misalignment creates hotspots and cross-socket penalties that hide in aggregate metrics.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Four Stages Of Packet Receive",
+      "text": "A packet moves through hardware queue, interrupt and NAPI poll, softirq protocol processing, and application read. Each stage is a placement decision, and the goal is keeping all four on the same CPU and NUMA domain.",
+      "startPercent": 10
+    },
+    {
+      "title": "RSS And IRQ Affinity",
+      "text": "RSS distributes packets across hardware queues using a flow hash. IRQ affinity pins each queue's interrupt to a specific CPU. The CPU choice must respect NUMA topology or you add hardware-level latency before software even runs.",
+      "startPercent": 28
+    },
+    {
+      "title": "Interrupt Moderation Tradeoffs",
+      "text": "Higher moderation saves CPU by batching interrupts but adds waiting time. Lower moderation reduces latency until the CPU cannot keep up with interrupt volume. The right setting depends on traffic shape, not a universal rule.",
+      "startPercent": 48
+    },
+    {
+      "title": "Busy Polling And Its Costs",
+      "text": "Busy polling eliminates wakeup latency by spinning on the socket, saving 10 to 50 microseconds per packet. But it burns a full core continuously and only makes sense with dedicated cores and clean packet paths.",
+      "startPercent": 60
+    },
+    {
+      "title": "Three Failure Patterns",
+      "text": "One-core hotspot with healthy aggregate CPU. Good throughput but jittery p99 from NUMA mismatch. Benchmark wins that cause production regressions because tuning is shared-resource allocation.",
+      "startPercent": 72
+    },
+    {
+      "title": "Diagnostics And The One-Sentence Summary",
+      "text": "Start with ethtool, /proc/interrupts, mpstat, and numactl. Prove where packets go and whether the path is local. NIC tuning is queue and CPU placement work validated under real mixed traffic.",
+      "startPercent": 88
+    }
+  ]
+}

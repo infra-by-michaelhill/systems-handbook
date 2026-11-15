@@ -1,0 +1,121 @@
+{
+  "id": "ml-systems/data-loading-and-input-pipeline-bottlenecks",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/data-loading-and-input-pipeline-bottlenecks",
+  "pagePath": "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+  "title": "Data Loading and Input-Pipeline Bottlenecks",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/data-pipelines.md",
+    "ml-systems/training-performance-engineering.md"
+  ],
+  "keyQuestions": [
+    "How do you prove a training job is input-starved instead of compute- or communication-limited?",
+    "Why do pinned memory, prefetch depth, and worker count matter operationally?",
+    "What is the difference between dataset throughput, batch assembly throughput, and host-to-device feed throughput?",
+    "When should tokenization or packing move offline?",
+    "Why do input-pipeline bugs often show up as low GPU utilization with no obvious errors?",
+    "How do worker hangs and shared-memory pressure appear in real incidents?",
+    "What bottlenecks occur between object storage, CPU RAM, PCIe, and GPU?",
+    "Which observability signals catch input starvation early?"
+  ],
+  "rawMarkdown": "# Data Loading and Input-Pipeline Bottlenecks\n\n## Key Questions\n1. How do you prove a training job is input-starved instead of compute- or communication-limited?\n2. Why do pinned memory, prefetch depth, and worker count matter operationally?\n3. What is the difference between dataset throughput, batch assembly throughput, and host-to-device feed throughput?\n4. When should tokenization or packing move offline?\n5. Why do input-pipeline bugs often show up as low GPU utilization with no obvious errors?\n6. How do worker hangs and shared-memory pressure appear in real incidents?\n7. What bottlenecks occur between object storage, CPU RAM, PCIe, and GPU?\n8. Which observability signals catch input starvation early?\n\n## Mental Model\nThe input pipeline is a supply chain:\n\n- storage read\n- decode and parse\n- tokenize and transform\n- batch assembly\n- host-to-device transfer\n\nThe training loop only moves as fast as the slowest stage that is currently on the critical path. Low GPU utilization with healthy hardware often means the GPUs are waiting for this supply chain.\n\nBandwidth anchors to remember:\n\n- PCIe Gen4 x16 host-to-device bandwidth is on the order of `~32 GB/s`\n- local NVMe is often `~3-7 GB/s` sequential throughput and far lower for random small reads\n- network-attached storage usually adds `~1-5 ms` of per-read latency where local NVMe is often `~50-200 us`\n\n## Control Flow / Architecture\n### Input path\n1. Dataset shards are read from storage.\n2. Samples are parsed and transformed by workers.\n3. Batches are assembled and prefetched.\n4. Host memory hands data to the device.\n5. The training loop consumes the batch.\n\n### Main control knobs\n- `num_workers`\n- `prefetch_factor`\n- `pin_memory`\n- persistent workers\n- on-the-fly versus offline tokenization\n\n## Internal Mechanics\n### Worker parallelism\nMore workers help only if:\n\n- CPU and storage can keep up\n- shared memory is sufficient\n- per-sample work is actually parallelizable\n\nBlindly increasing workers can just increase contention and memory use.\n\nCapacity math matters:\n\n- if `8` GPUs each need `~1 GB/s` of prepared input, the pipeline needs to sustain roughly `~8 GB/s` end to end\n- if storage tops out below that, adding workers only moves the bottleneck around\n\n### Pinned memory and prefetch\nPinned memory helps host-to-device transfers overlap more efficiently with compute. Prefetch depth smooths variability in sample preparation. Both are useful only if the rest of the pipeline is healthy enough to feed them.\n\n### Offline versus online transforms\nOnline tokenization and packing buy flexibility. Offline preprocessing buys predictable latency. For long or expensive runs, moving heavy transforms offline is often the correct operational choice.\n\nDecision boundary:\n\n- local NVMe gives the best latency and most predictable throughput but limited capacity\n- shared filesystems are a good middle ground when many hosts need the same dataset\n- object-storage streaming is cheapest operationally, but it only works well when prefetch depth and buffering hide its higher latency\n\n### Failure surfaces\nCommon real issues:\n\n- worker deadlocks\n- shared-memory exhaustion\n- one slow shard or corrupted file\n- tokenization hot spots\n- PCIe feed limits after CPU work is already optimized\n\nOperational signatures:\n\n- GPU idle time above roughly `~20%` with healthy hardware usually means input starvation, not a GPU fault\n- CPU pinned at `100%` on worker processes while GPUs wait means preprocessing is the bottleneck, not storage bandwidth\n\n## Operational Relevance\n- Input starvation wastes expensive GPU time silently.\n- Input-pipeline observability is part of training reliability, not just performance tuning.\n- Storage, CPU, and PCIe all belong in training-capacity planning.\n\n## Debugging / Failure Scenarios\n### Scenario: GPU utilization drops but no hardware error appears\nCheck whether `DataLoader.__next__()` time or batch-ready time increased. Use PyTorch Profiler to compare CPU-side dataloader gaps against CUDA kernel timelines.\n\n### Scenario: increasing workers made the job worse\nCheck CPU saturation, shared-memory pressure, and storage contention.\n\n### Scenario: training slows only on some shards\nCheck for corrupted, compressed, or badly imbalanced input shards.\n\n## Observability\n- dataloader wait time per step\n- batch-ready latency\n- worker health and restart count\n- host-to-device copy time\n- tokens/sec from storage through to GPU\n- shared-memory or worker-timeout errors\n\nFirst checks:\n\n```bash\niostat -x 1\n```\n\nand a profiler trace that separates:\n\n- `DataLoader.__next__()` wait\n- CPU preprocessing time\n- host-to-device copy time\n- actual GPU kernel time\n\n## References\n- PyTorch data loading docs: https://docs.pytorch.org/docs/stable/data.html\n- TorchData StatefulDataLoader docs: https://docs.pytorch.org/data/beta/torchdata.stateful_dataloader.html\n- TorchTNT CUDA prefetcher docs: https://docs.pytorch.org/tnt/stable/utils/generated/torchtnt.utils.data.CudaDataPrefetcher.html\n\n## Labs\n- [data-loader-starvation-drill.md](labs/data-loader-starvation-drill.md)\n- [mfu-roofline-lab.md](labs/mfu-roofline-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "input-path",
+      "title": "Input path",
+      "level": 3
+    },
+    {
+      "id": "main-control-knobs",
+      "title": "Main control knobs",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "worker-parallelism",
+      "title": "Worker parallelism",
+      "level": 3
+    },
+    {
+      "id": "pinned-memory-and-prefetch",
+      "title": "Pinned memory and prefetch",
+      "level": 3
+    },
+    {
+      "id": "offline-versus-online-transforms",
+      "title": "Offline versus online transforms",
+      "level": 3
+    },
+    {
+      "id": "failure-surfaces",
+      "title": "Failure surfaces",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-gpu-utilization-drops-but-no-hardware-error-appears",
+      "title": "Scenario: GPU utilization drops but no hardware error appears",
+      "level": 3
+    },
+    {
+      "id": "scenario-increasing-workers-made-the-job-worse",
+      "title": "Scenario: increasing workers made the job worse",
+      "level": 3
+    },
+    {
+      "id": "scenario-training-slows-only-on-some-shards",
+      "title": "Scenario: training slows only on some shards",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

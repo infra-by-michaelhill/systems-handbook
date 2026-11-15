@@ -1,0 +1,26 @@
+{
+  "id": "networking-tcp-internals",
+  "topic": "networking",
+  "pageId": "networking/tcp-internals",
+  "pagePath": "networking/tcp-internals.md",
+  "title": "Tcp Internals",
+  "estimatedDuration": "8m",
+  "script": "TCP is a control system, not just a reliable byte stream. It combines a reliability loop, a receiver-flow-control loop, and a congestion-control loop, and the actual send rate is bounded by whichever of those loops is tightest at the moment.\n\nThat is why TCP problems often look strange from application space. A throughput cap can be caused by receiver window, congestion window, path MTU behavior, pacing, or packet loss. Large p99 latency spikes can come from retransmission and queueing even when overall loss is low. Socket states like CLOSE_WAIT and TIME_WAIT are also operational signals about application close-path behavior and connection churn, not just protocol trivia.\n\nThe useful operator habit is to reason about connection lifecycle and inflight limits. What state is the socket in? What is constraining inflight bytes? Is the problem graceful close, abrupt reset, or silent drop? Are you seeing a path-signaling failure like PMTUD blackholing?\n\nOnce you think in those control loops, TCP incidents become much easier to classify than if you treat every timeout as generic slowness.",
+  "sections": [
+    {
+      "title": "Three Loops Shape Tcp Behavior",
+      "text": "Reliability, flow control, and congestion control each influence what the application experiences as throughput, loss, and latency.",
+      "startPercent": 0
+    },
+    {
+      "title": "Socket State Is Operational Evidence",
+      "text": "States like CLOSE_WAIT, TIME_WAIT, and reset-driven teardown reveal whether the problem is lifecycle handling, churn, or path failure.",
+      "startPercent": 36
+    },
+    {
+      "title": "Ask What Limits Inflight Bytes",
+      "text": "The fastest way to understand a TCP slowdown is to identify whether cwnd, rwnd, retransmit behavior, or path signaling is the dominant constraint.",
+      "startPercent": 72
+    }
+  ]
+}

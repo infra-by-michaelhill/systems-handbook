@@ -1,0 +1,1398 @@
+{
+  "topic": "ml-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "ml-systems-foundations-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "What is the simplest mental model for why training and inference want different infrastructure optimizations?",
+      "answer": "Training is mainly about maximizing delivered useful compute per dollar, while inference is about meeting latency SLOs at acceptable cost per served token. Training spends most of its time in large synchronous compute and communication loops. Inference spends its time juggling queueing, prefill, decode, and KV-cache residency. The same model can therefore be compute-limited and communication-sensitive during training but memory-bandwidth-limited and latency-sensitive during serving.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "training",
+        "inference",
+        "economics",
+        "bottlenecks"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/training-at-scale.md",
+        "ml-systems/inference-serving.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "training optimizes delivered useful compute per dollar",
+        "inference optimizes latency SLOs and cost per token",
+        "the dominant bottlenecks differ across the two regimes"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-foundations-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "Why can a cluster report high GPU utilization and still deliver poor training economics?",
+      "answer": "Because busy GPUs are not the same as useful delivered work. Restart loss, checkpoint overhead, stragglers, scheduler fragmentation, and communication stalls can all keep devices active while wasting expensive GPU-hours. Good operators care about delivered useful GPU-hours, MFU, and failure-adjusted throughput rather than utilization alone.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "utilization",
+        "mfu",
+        "economics",
+        "reliability"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "sourceSections": [
+        "Economic loop",
+        "GPU cluster utilization economics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "utilization alone misses restart, checkpoint, and straggler loss",
+        "delivered useful work is the real economic output"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-foundations-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "Why is roofline thinking more useful than guessing when an AI workload feels slow?",
+      "answer": "Because it forces you to ask whether the workload is bound by compute, memory bandwidth, or communication before you optimize. Large GEMMs can be compute-bound, long-context inference can be HBM-bandwidth-bound, and collectives can be network-bound. Without that classification, it is easy to optimize kernel math on a communication-bound run or blame networking for a memory-bound decode path.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "roofline",
+        "compute-bound",
+        "memory-bound",
+        "communication"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/inference-serving.md"
+      ],
+      "sourceSections": [
+        "Roofline model applied to AI",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "classify the active hardware roof first",
+        "do not optimize compute when the job is memory- or network-bound"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-foundations-q04",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "Why is the optimal checkpoint interval a cost and reliability calculation instead of a fixed team convention?",
+      "answer": "Because the right interval depends on both checkpoint write time and failure rate. Checkpoint too often and you waste training time on I/O. Checkpoint too rarely and failures destroy large amounts of expensive work. The correct interval minimizes expected lost work plus checkpoint overhead, which is why job reliability and checkpoint cost must be modeled together.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "checkpointing",
+        "reliability",
+        "cost-model",
+        "training"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/checkpointing-at-scale.md"
+      ],
+      "sourceSections": [
+        "Expected failure loss model",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "checkpoint frequency trades I/O cost against expected lost work",
+        "failure rate and checkpoint duration both belong in the decision"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-foundations-q05",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "Why is attention often memory-bandwidth-bound during inference even when GPUs are powerful?",
+      "answer": "Because decode serves one token at a time and repeatedly streams large KV state and weights through HBM for relatively little new arithmetic. The limiting resource is often the cost of moving memory, not doing math. That is why small-batch or long-context inference can show modest useful compute intensity while still stressing memory bandwidth heavily.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "attention",
+        "inference",
+        "memory-bandwidth",
+        "decode"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/inference-serving.md",
+        "ml-systems/continuous-batching-and-kv-cache.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Roofline model applied to AI",
+        "Memory hierarchy for AI workloads"
+      ],
+      "answerChecklist": [
+        "decode is token-by-token and repeatedly moves large state",
+        "HBM bandwidth can bind before compute throughput does"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-foundations-q06",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/foundations",
+      "pagePath": "ml-systems/foundations.md",
+      "pageTitle": "AI Systems Foundations",
+      "question": "When can adding more GPUs reduce wall-clock time but still worsen cost per useful token?",
+      "answer": "When scaling increases communication overhead, straggler sensitivity, or idle coordination time faster than it improves useful throughput. A larger cluster may finish sooner but consume more total GPU-hours for the same delivered quality if MFU falls, overlap worsens, or failures increase with scale. Faster is not automatically cheaper.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scaling",
+        "cost",
+        "throughput",
+        "parallelism"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/foundations.md",
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/model-parallelism.md"
+      ],
+      "sourceSections": [
+        "Scaling laws and infrastructure implications",
+        "GPU cluster utilization economics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "more GPUs can raise communication and inefficiency costs",
+        "lower wall-clock time does not guarantee better cost per useful token"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-training-at-scale-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-at-scale",
+      "pagePath": "ml-systems/training-at-scale.md",
+      "pageTitle": "Training at Scale",
+      "question": "Why should gradient norm, loss shape, and activation statistics be treated as production telemetry in large training runs?",
+      "answer": "Because they expose instability before the job fully fails. Numerical divergence, bad scaling, and precision trouble often appear first as drifting gradient norms, unstable activations, or suspicious loss patterns. At scale, those are not research curiosities. They are early warning signals for expensive cluster-wide failures.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "training",
+        "numerical-stability",
+        "gradient-norm",
+        "telemetry"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-at-scale.md",
+        "ml-systems/training-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Loss curve diagnostics",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "instability signals appear before full job failure",
+        "gradient norm and loss behavior are production telemetry"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-training-at-scale-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-at-scale",
+      "pagePath": "ml-systems/training-at-scale.md",
+      "pageTitle": "Training at Scale",
+      "question": "Why does a 128K-token training run still OOM even with FlashAttention enabled?",
+      "answer": "Because FlashAttention removes the worst attention-matrix materialization cost, but it does not eliminate other large memory consumers such as MLP activations, embeddings, gradient buffers, and other non-attention state. At long sequence lengths those can dominate memory use. So 'FlashAttention is enabled' does not prove attention is still the bottleneck.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "oom",
+        "flashattention",
+        "activations",
+        "memory"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-at-scale.md",
+        "ml-systems/training-performance-engineering.md"
+      ],
+      "sourceSections": [
+        "FlashAttention operational behavior",
+        "Debugging / Failure Scenarios",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "FlashAttention only solves part of the memory problem",
+        "non-attention activations and buffers can still dominate"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-training-at-scale-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-at-scale",
+      "pagePath": "ml-systems/training-at-scale.md",
+      "pageTitle": "Training at Scale",
+      "question": "What is the operational meaning of a persistent straggler rank in synchronous training?",
+      "answer": "It means the whole job now runs at the speed of that slowest rank, because collective synchronization forces everyone else to wait at barriers. One slow GPU, NIC path, PCIe topology, or input shard can waste the time of all other devices. A straggler is therefore a cluster-efficiency incident, not a local node curiosity.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "stragglers",
+        "synchronous-training",
+        "collectives",
+        "performance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-at-scale.md",
+        "ml-systems/training-performance-engineering.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Straggler detection and mitigation",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "all ranks wait for the slowest participant",
+        "one straggler wastes the rest of the cluster"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-training-performance-engineering-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-performance-engineering",
+      "pagePath": "ml-systems/training-performance-engineering.md",
+      "pageTitle": "Training Performance Engineering",
+      "question": "What is the first useful decomposition when a large training job 'feels slow'?",
+      "answer": "Break step time into compute, communication, input wait, and checkpoint or restart overhead. Until you know which bucket dominates, tuning is guesswork. That decomposition turns a vague slowdown into a concrete performance model with an owner for each major fraction.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "step-time",
+        "performance",
+        "decomposition",
+        "profiling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/foundations.md",
+        "ml-systems/data-loading-and-input-pipeline-bottlenecks.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Step-time decomposition",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "split step time into compute, communication, input, and checkpoint or restart cost",
+        "do not tune before identifying the dominant bucket"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-training-performance-engineering-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-performance-engineering",
+      "pagePath": "ml-systems/training-performance-engineering.md",
+      "pageTitle": "Training Performance Engineering",
+      "question": "When does MFU become misleading as the primary explanation for training efficiency?",
+      "answer": "MFU becomes misleading when the dominant loss channel is outside model FLOPs, such as input starvation, checkpoint pauses, restart loss, or queueing for cluster resources. MFU still tells you how much peak model compute was converted into useful math, but it does not capture all the non-compute ways a run can waste money and wall-clock time.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mfu",
+        "throughput",
+        "checkpointing",
+        "input-pipeline"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/foundations.md",
+        "ml-systems/checkpointing-at-scale.md"
+      ],
+      "sourceSections": [
+        "MFU versus delivered throughput",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "MFU omits some major loss channels outside model FLOPs",
+        "pair MFU with delivered throughput and cost measures"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-checkpointing-at-scale-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/checkpointing-at-scale",
+      "pagePath": "ml-systems/checkpointing-at-scale.md",
+      "pageTitle": "Checkpointing at Scale",
+      "question": "Which state is most commonly forgotten in checkpoints even when weights save correctly, and what does that omission break?",
+      "answer": "RNG state and data-loader position are the most commonly forgotten pieces. If either is missing, the run may resume mechanically but drift from the original training trajectory through different sample order, augmentation, or randomness. Optimizer and scheduler state are also critical, but RNG and loader position are the most common hidden sources of post-resume divergence.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "checkpointing",
+        "rng",
+        "dataloader",
+        "reproducibility"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/checkpointing-at-scale.md",
+        "ml-systems/training-at-scale.md"
+      ],
+      "sourceSections": [
+        "State components required for exact resume",
+        "Warm vs cold restart",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "RNG state matters",
+        "data-loader position matters",
+        "missing them causes trajectory drift even when weights load"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-checkpointing-at-scale-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/checkpointing-at-scale",
+      "pagePath": "ml-systems/checkpointing-at-scale.md",
+      "pageTitle": "Checkpointing at Scale",
+      "question": "Why is a checkpoint not operationally valid until it has been loaded and verified?",
+      "answer": "Because size checks and successful writes only prove that bytes landed somewhere, not that the checkpoint can actually reconstruct the run. Corruption, tensor-shape mismatch, metadata mismatch, or partial async writes can all pass a superficial check and still fail at resume time. A checkpoint becomes real only when a load path proves it is usable.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "checkpointing",
+        "validation",
+        "resume",
+        "recovery"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/checkpointing-at-scale.md",
+        "ml-systems/training-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Checkpoint validation",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "write success does not prove resume success",
+        "a real checkpoint must survive load-and-verify"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-inference-serving-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-serving",
+      "pagePath": "ml-systems/inference-serving.md",
+      "pageTitle": "Inference Serving",
+      "question": "Why is KV cache often the real capacity limit for long-context serving instead of raw GPU utilization?",
+      "answer": "Because each active token consumes persistent key and value state across layers, so the serving system can run out of cacheable context long before it runs out of nominal compute. Once HBM allocated for KV is exhausted, concurrency and prompt admission become constrained even if the device could still execute more math. The practical planning unit is often cached tokens, not requests or utilization percentage.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kv-cache",
+        "capacity",
+        "inference",
+        "hbm"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/continuous-batching-and-kv-cache.md"
+      ],
+      "sourceSections": [
+        "KV cache memory model",
+        "Operational Relevance",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "each active token consumes persistent KV state",
+        "HBM KV budget can bind before compute utilization does"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-inference-serving-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-serving",
+      "pagePath": "ml-systems/inference-serving.md",
+      "pageTitle": "Inference Serving",
+      "question": "What is the main operational difference between static batching and continuous batching?",
+      "answer": "Static batching keeps requests coupled until the whole batch completes, which creates head-of-line blocking for short requests behind long ones. Continuous batching re-evaluates admission at each iteration so requests can enter and leave the active set as work progresses. That usually improves utilization and latency isolation, but only if the scheduler and KV policy can manage the extra complexity well.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "batching",
+        "continuous-batching",
+        "latency",
+        "scheduler"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/inference-latency-and-tail-control.md"
+      ],
+      "sourceSections": [
+        "Request lifecycle (vLLM / continuous batching)",
+        "Continuous batching (Orca)",
+        "SLO definitions"
+      ],
+      "answerChecklist": [
+        "static batching couples requests until the batch ends",
+        "continuous batching lets requests enter and leave each iteration"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-inference-serving-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-serving",
+      "pagePath": "ml-systems/inference-serving.md",
+      "pageTitle": "Inference Serving",
+      "question": "Why can TTFT spike badly even while throughput and average GPU utilization still look healthy?",
+      "answer": "Because TTFT is dominated by queueing and prefill-start delay, not just by average steady-state decode throughput. A service can be doing lots of useful work and still make new requests wait too long because long prompts, prefill backlog, cold starts, or scheduler policy are delaying their first model step. High throughput does not guarantee low entry latency.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "ttft",
+        "queueing",
+        "prefill",
+        "latency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md"
+      ],
+      "sourceSections": [
+        "Continuous batching (Orca)",
+        "TTFT spikes under load",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "TTFT is heavily affected by queueing and prefill delay",
+        "healthy throughput can coexist with poor first-token latency"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-continuous-batching-and-kv-cache-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/continuous-batching-and-kv-cache",
+      "pagePath": "ml-systems/continuous-batching-and-kv-cache.md",
+      "pageTitle": "Continuous Batching and KV Cache",
+      "question": "Why is serving capacity better expressed as concurrent cached tokens than as requests per GPU?",
+      "answer": "Because request count hides the thing that actually consumes scarce memory: context length and in-flight decode state. Two requests can differ by orders of magnitude in KV usage depending on prompt and output length. Cached tokens are closer to the real unit of contention and therefore a better capacity and admission metric.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kv-cache",
+        "capacity-planning",
+        "tokens",
+        "admission"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/inference-serving.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md"
+      ],
+      "sourceSections": [
+        "KV cache as a budget",
+        "Operational Relevance",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "requests are heterogeneous in KV cost",
+        "cached tokens track the scarce resource more directly"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-continuous-batching-and-kv-cache-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/continuous-batching-and-kv-cache",
+      "pagePath": "ml-systems/continuous-batching-and-kv-cache.md",
+      "pageTitle": "Continuous Batching and KV Cache",
+      "question": "Why can aggressive utilization policy make tail latency worse even when overall throughput improves?",
+      "answer": "Because pushing the scheduler closer to full KV occupancy and deeper batching raises the chance of eviction churn, queue growth, and prompt interference. Throughput may rise, but requests spend more time waiting behind a tighter resource budget. This is an explicit SLO tradeoff between keeping hardware maximally busy and keeping request residency and latency predictable.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "tail-latency",
+        "utilization",
+        "eviction",
+        "scheduler-policy"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md"
+      ],
+      "sourceSections": [
+        "Utilization policy versus no-evict policy",
+        "Eviction and fragmentation",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "higher utilization can increase queueing and eviction churn",
+        "throughput and tail predictability can move in opposite directions"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-inference-latency-and-tail-control-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-latency-and-tail-control",
+      "pagePath": "ml-systems/inference-latency-and-tail-control.md",
+      "pageTitle": "Inference Latency and Tail Control",
+      "question": "What is the right first decomposition for end-to-end inference latency?",
+      "answer": "Split it into queueing delay, prefill time, decode time, and output or control-path overhead. Most serving incidents are really one of those buckets getting out of control. That decomposition keeps teams from blaming 'the model' for what is actually queueing, scheduler policy, or output-path overhead.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "latency",
+        "ttft",
+        "decode",
+        "queueing"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/inference-serving.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Latency path",
+        "Main latency buckets"
+      ],
+      "answerChecklist": [
+        "separate queueing, prefill, decode, and output/control overhead",
+        "most incidents map primarily to one bucket"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-inference-latency-and-tail-control-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-latency-and-tail-control",
+      "pagePath": "ml-systems/inference-latency-and-tail-control.md",
+      "pageTitle": "Inference Latency and Tail Control",
+      "question": "Why do prompt-length and output-length distributions belong in capacity planning instead of only requests-per-second?",
+      "answer": "Because request shape drives both queueing and KV-cache pressure. A fleet sized only on request rate can look adequate until long prompts, long outputs, or bursty tenants change the shape of work and explode p99 latency. Capacity in LLM serving is strongly distribution-sensitive, not just volume-sensitive.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "capacity-planning",
+        "prompt-length",
+        "output-length",
+        "tail-latency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "sourceSections": [
+        "Tail latency is queueing first",
+        "Operational Relevance",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "request shape changes queueing and KV pressure",
+        "capacity must account for distributions, not only rates"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-model-loading-warmup-and-rollouts-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/model-loading-warmup-and-rollouts",
+      "pagePath": "ml-systems/model-loading-warmup-and-rollouts.md",
+      "pageTitle": "Model Loading, Warmup, and Rollouts",
+      "question": "Why do model cold starts behave like capacity incidents instead of just longer startup times?",
+      "answer": "Because cold instances are consuming time and often GPU or memory budget while not yet serving useful traffic. During bursts or rollouts, that means the fleet may look like it is scaling while actual serving capacity remains unavailable. A cold-start-heavy event is therefore a temporary capacity shortfall, not just an implementation detail of startup.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "cold-starts",
+        "capacity",
+        "warmup",
+        "rollouts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Why cold starts hurt",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "cold instances are not yet delivering useful serving capacity",
+        "burst and rollout behavior can turn startup lag into a capacity incident"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-model-loading-warmup-and-rollouts-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/model-loading-warmup-and-rollouts",
+      "pagePath": "ml-systems/model-loading-warmup-and-rollouts.md",
+      "pageTitle": "Model Loading, Warmup, and Rollouts",
+      "question": "Why is process health an inadequate readiness gate for inference rollouts?",
+      "answer": "Because the process can exist while weights are still loading, runtime state is still initializing, or realistic prompt paths have never been exercised. A true readiness gate must prove that the instance is warm enough to absorb production traffic without blowing latency SLOs. That usually means model-aware warmup, not just 'the server started.'",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "readiness",
+        "rollouts",
+        "warmup",
+        "serving"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "ml-systems/inference-serving.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Warmup",
+        "Rollout and rollback safety"
+      ],
+      "answerChecklist": [
+        "process existence is not warm serving readiness",
+        "readiness must verify the real model path and latency behavior"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-inference-autoscaling-and-admission-control-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-autoscaling-and-admission-control",
+      "pagePath": "ml-systems/inference-autoscaling-and-admission-control.md",
+      "pageTitle": "Inference Autoscaling and Admission Control",
+      "question": "Why are GPU utilization and replica count usually poor primary autoscaling signals for LLM serving?",
+      "answer": "Because they do not directly tell you whether user-visible latency is about to collapse. GPU utilization can stay high in both healthy throughput regimes and unhealthy queue-collapse regimes, and replica count says nothing about how many replicas are actually warm and useful. Queueing, active KV tokens, and TTFT are usually much more latency-correlated signals.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "autoscaling",
+        "gpu-utilization",
+        "ttft",
+        "signals"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/inference-autoscaling-and-admission-control.md",
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Better autoscaling signals",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "utilization does not distinguish healthy load from queue collapse",
+        "autoscaling should use latency- and queue-correlated signals"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-inference-autoscaling-and-admission-control-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-autoscaling-and-admission-control",
+      "pagePath": "ml-systems/inference-autoscaling-and-admission-control.md",
+      "pageTitle": "Inference Autoscaling and Admission Control",
+      "question": "Why is admission control the fast protection boundary for inference overload while autoscaling is not?",
+      "answer": "Because autoscaling is limited by image pull, model load, warmup, and control-plane propagation, so it reacts too slowly to absorb sudden bursts. Admission control operates immediately at request arrival and can cap queue depth, queued tokens, and tenant impact before the fleet collapses into long-tail latency. Fast overload protection must happen before new capacity exists.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "admission-control",
+        "autoscaling",
+        "overload",
+        "queueing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/inference-autoscaling-and-admission-control.md",
+        "ml-systems/inference-latency-and-tail-control.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Fast-path protection",
+        "Autoscaling lag"
+      ],
+      "answerChecklist": [
+        "autoscaling is too slow for sudden bursts",
+        "admission control bounds overload immediately at ingress"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-data-loading-and-input-pipeline-bottlenecks-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/data-loading-and-input-pipeline-bottlenecks",
+      "pagePath": "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+      "pageTitle": "Data Loading and Input-Pipeline Bottlenecks",
+      "question": "What is the clearest sign that a training job is input-starved rather than compute- or communication-limited?",
+      "answer": "The clearest sign is that GPUs spend noticeable time waiting for the next batch even though hardware and collectives look healthy. In practice that shows up as higher data-loader or batch-ready latency, lower host-to-device feed health, and depressed utilization without the usual compute or communication pathology. The job is not slow because the model step is hard. It is slow because the next step is not ready.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "input-pipeline",
+        "dataloader",
+        "gpu-utilization",
+        "training"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+        "ml-systems/training-performance-engineering.md",
+        "ml-systems/data-pipelines.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "batch-ready or dataloader wait time rises",
+        "GPUs wait despite no obvious compute or communication fault"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-data-loading-and-input-pipeline-bottlenecks-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/data-loading-and-input-pipeline-bottlenecks",
+      "pagePath": "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+      "pageTitle": "Data Loading and Input-Pipeline Bottlenecks",
+      "question": "Why can increasing `num_workers` make a training run worse instead of better?",
+      "answer": "Because more workers only help if CPU, storage, shared memory, and per-sample work all scale with them. Past that point they add contention, memory pressure, and scheduler noise. More workers can therefore deepen the bottleneck instead of relieving it if the real limit is elsewhere in the supply chain.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "num-workers",
+        "contention",
+        "shared-memory",
+        "input-pipeline"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+        "ml-systems/data-pipelines.md"
+      ],
+      "sourceSections": [
+        "Worker parallelism",
+        "Failure surfaces",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "worker count only helps if upstream resources scale too",
+        "too many workers can add contention and memory pressure"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-fleet-management-and-capacity-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/fleet-management-and-capacity",
+      "pagePath": "ml-systems/fleet-management-and-capacity.md",
+      "pageTitle": "Fleet Management and Capacity",
+      "question": "Why should GPU fleet capacity be planned in delivered useful work instead of installed accelerators?",
+      "answer": "Because installed accelerators say nothing about repair loops, warm pools, scheduler fragmentation, reliability loss, mixed generations, or whether the fleet can actually serve the workload mix efficiently. Capacity planning only becomes real when it is translated into useful training throughput or latency-compliant serving output after those losses are accounted for.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "capacity-planning",
+        "fleet",
+        "gpu",
+        "economics"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/fleet-management-and-capacity.md",
+        "ml-systems/foundations.md",
+        "sre/capacity-planning.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "raw installed GPUs overstate useful capacity",
+        "real planning uses reliability- and policy-adjusted useful work"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "ml-systems-model-parallelism-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/model-parallelism",
+      "pagePath": "ml-systems/model-parallelism.md",
+      "pageTitle": "Model Parallelism",
+      "question": "Why is topology alignment more important for tensor parallelism than for ordinary data parallelism?",
+      "answer": "Because tensor parallelism inserts communication directly into the middle of forward and backward execution, so its collectives are latency-sensitive and happen at layer frequency. Data parallel communication is usually coarser and easier to overlap at step boundaries. If a TP group spills across slow links or the wrong node boundary, every layer pays for that mistake. The same topology mismatch in pure data parallelism is still harmful, but it usually hurts one synchronization phase rather than the core of each layer execution.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "model-parallelism",
+        "tensor-parallelism",
+        "topology",
+        "communication"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/model-parallelism.md",
+        "compute-platforms/collective-communication.md",
+        "hardware/pcie-and-interconnects.md",
+        "hardware/gpu-architecture.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Tensor Parallelism",
+        "3D Parallelism and Topology Mapping"
+      ],
+      "answerChecklist": [
+        "tensor parallelism communicates inside each layer",
+        "those collectives are latency-sensitive and hard to hide",
+        "bad topology placement hurts every layer rather than only one step boundary",
+        "data parallel traffic is usually easier to overlap than TP traffic"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-model-parallelism-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/model-parallelism",
+      "pagePath": "ml-systems/model-parallelism.md",
+      "pageTitle": "Model Parallelism",
+      "question": "Why can activation checkpointing lower MFU while still be the right systems decision?",
+      "answer": "Because MFU measures how much of peak math is producing the nominal training step, not whether the overall memory-versus-compute trade is worthwhile. Activation checkpointing adds recompute work, so MFU drops, but it can make a larger model fit, allow a larger batch, or avoid more expensive communication or offload paths. The right comparison is not MFU alone. It is total useful training progress per dollar and whether the memory savings unlock a better global operating point.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "model-parallelism",
+        "activation-checkpointing",
+        "mfu",
+        "tradeoffs"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/model-parallelism.md",
+        "ml-systems/training-at-scale.md",
+        "hardware/memory-architecture.md"
+      ],
+      "sourceSections": [
+        "Activation Checkpointing",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "checkpointing adds recompute so MFU can fall",
+        "memory savings may enable a better global training configuration",
+        "the real comparison is useful progress per dollar, not MFU alone"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-inference-control-plane-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-control-plane",
+      "pagePath": "ml-systems/inference-control-plane.md",
+      "pageTitle": "Inference Control Plane",
+      "question": "Why can a serving incident look like a data-plane latency problem even when the real fault is in the inference control plane?",
+      "answer": "Because bad placement, stale metadata, or unstable rollout decisions show up first as slow or mismatched request handling on otherwise healthy pods. If the router sends long-context traffic to the wrong hardware class, if tokenizer and model metadata converge at different times, or if warm capacity is moved before weights are actually ready, the data plane only reports higher latency and errors. The visible symptom is serving latency, but the causal bug is that the control plane changed the topology or policy underneath it.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "inference-control-plane",
+        "rollouts",
+        "routing",
+        "metadata"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/inference-control-plane.md",
+        "service-architecture/sharding-discovery-and-config.md",
+        "ml-systems/inference-serving.md",
+        "sre/change-management.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Metadata that must agree",
+        "Rollout mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "control-plane mismatches often surface as ordinary serving latency symptoms",
+        "routing, metadata, and warm-capacity policy can all misplace requests",
+        "pod health alone does not prove control-plane correctness"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-inference-control-plane-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-control-plane",
+      "pagePath": "ml-systems/inference-control-plane.md",
+      "pageTitle": "Inference Control Plane",
+      "question": "Why is rolling back traffic weight without rolling back warm-capacity placement an incomplete inference rollback?",
+      "answer": "Because the old version may no longer have enough ready capacity to absorb the traffic you are shifting back. In inference systems, rollback safety depends on both routing policy and placement state. If the control plane moved memory headroom, hardware assignments, or warm pools toward the new version before the rollback, then traffic can be sent back to a fleet that is technically correct but practically cold or undersized. That turns rollback into another latency incident instead of a recovery action.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "inference-control-plane",
+        "rollback",
+        "warm-capacity",
+        "routing"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/inference-control-plane.md",
+        "ml-systems/model-loading-warmup-and-rollouts.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "sourceSections": [
+        "Capacity assignment",
+        "Rollout mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "rollback must restore both routing and ready capacity",
+        "old version may lack warm or correctly placed replicas",
+        "capacity placement and traffic weight are separate state transitions"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-data-pipelines-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/data-pipelines",
+      "pagePath": "ml-systems/data-pipelines.md",
+      "pageTitle": "Data Pipelines for Training",
+      "question": "Why is data-pipeline correctness a model-quality problem and not only a throughput problem?",
+      "answer": "Because the pipeline controls ordering, tokenization, masking, filtering, and domain mixture before the model ever sees data. A pipeline that is fast but nondeterministic, biased, or wrong in its packing masks can quietly degrade training quality while keeping GPUs busy. Throughput only tells you the supply chain is moving. It does not tell you the content or structure of what arrived was valid for learning.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "data-pipelines",
+        "training-quality",
+        "tokenization",
+        "correctness"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/data-pipelines.md",
+        "ml-systems/training-at-scale.md",
+        "software-engineering/failure-aware-python.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Sequence packing and attention masking",
+        "Tokenizer correctness and nondeterminism",
+        "Data quality signals"
+      ],
+      "answerChecklist": [
+        "pipeline decisions change the data the model learns from",
+        "ordering, tokenization, and masking errors can degrade quality silently",
+        "high throughput does not prove pipeline correctness"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-data-pipelines-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/data-pipelines",
+      "pagePath": "ml-systems/data-pipelines.md",
+      "pageTitle": "Data Pipelines for Training",
+      "question": "Why can reproducibility break when world size changes even if the model code and random seed do not?",
+      "answer": "Because the data path is part of the experiment definition. Different world sizes can change shard assignment, shuffle order, packing boundaries, worker timing, and which rank sees which examples first. If those pipeline mechanics are not controlled, the run no longer traverses the same effective training sequence even though the model code and nominal seed are unchanged. In distributed training, reproducibility is a property of data distribution plus model execution together.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "data-pipelines",
+        "reproducibility",
+        "world-size",
+        "sharding"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/data-pipelines.md",
+        "ml-systems/model-parallelism.md",
+        "distributed-systems/foundations.md"
+      ],
+      "sourceSections": [
+        "DataLoader multiprocessing model",
+        "Shuffle buffer sizing",
+        "Reproducibility breaks at 64 GPUs but not 8 GPUs"
+      ],
+      "answerChecklist": [
+        "world-size changes can alter shard and sample assignment",
+        "packing and shuffle behavior may change even with the same seed",
+        "distributed reproducibility depends on data order as well as model code"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-training-failure-modes-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-failure-modes",
+      "pagePath": "ml-systems/training-failure-modes.md",
+      "pageTitle": "Training Failure Modes",
+      "question": "Why is the most important early decision in a training incident whether the run is still valid to continue, rather than only whether it can be made to run again?",
+      "answer": "Because a restarted invalid run still wastes expensive compute. Training incidents split between failures that interrupt healthy state and failures that corrupt or invalidate the run itself. If you misclassify a numerical or state-management failure as just an infrastructure retry, you can spend hours or days resuming from a checkpoint that cannot produce trustworthy results. The first operational question is therefore run validity, not merely restartability.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "training-failures",
+        "run-validity",
+        "restarts",
+        "checkpointing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "ml-systems/training-failure-modes.md",
+        "ml-systems/checkpointing-at-scale.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Recovery strategy",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "restartability and validity are different decisions",
+        "numerical or state corruption can make a run unrecoverable even if it restarts",
+        "the right goal is to stop wasting compute on invalid runs"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-training-failure-modes-q02",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/training-failure-modes",
+      "pagePath": "ml-systems/training-failure-modes.md",
+      "pageTitle": "Training Failure Modes",
+      "question": "Why do distributed training jobs so often fail by hanging instead of exiting cleanly when one component goes bad?",
+      "answer": "Because the failure boundary is often a collective or barriered control loop rather than a local process contract. One rank can stall in data loading, lose communication progress, or disappear from the communicator while the other ranks are still waiting for synchronization to complete. Unless timeout and failure-propagation paths are configured well, the rest of the job remains alive but unable to make forward progress. The cluster sees a live job, while the training loop is already deadlocked on missing global participation.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "training-failures",
+        "hangs",
+        "collectives",
+        "stragglers"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/training-failure-modes.md",
+        "compute-platforms/collective-communication.md",
+        "networking/rdma-and-hpc-fabric.md"
+      ],
+      "sourceSections": [
+        "Collective and straggler failures",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "distributed jobs often fail at synchronization boundaries rather than local exit points",
+        "one bad rank can leave the rest alive but unable to progress",
+        "timeouts and failure propagation determine whether a hang becomes visible promptly"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-checkpointing-at-scale-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/checkpointing-at-scale",
+      "pagePath": "ml-systems/checkpointing-at-scale.md",
+      "pageTitle": "Checkpointing at Scale",
+      "question": "Design the checkpoint strategy for a 200B-parameter training run on 512 GPUs where your storage bandwidth is the bottleneck, not GPU compute.",
+      "answer": "Design around lost-work budget and storage-envelope limits, not around a desire to checkpoint every step. Start by calculating how much state must be persisted: model, optimizer, RNG, and scheduler state, and decide what must be global versus shard-local for restart correctness. Then pick a sharded checkpoint format that writes in parallel from many ranks, publishes through a manifest, and supports asynchronous or staged flush so GPUs can resume useful work while storage drains in the background. If storage is the bottleneck, you also need checkpoint cadence tied to failure probability and replay tolerance, plus incremental or tiered checkpoints where full durable snapshots are less frequent than lighter recovery points. The strategy is a system design across training runtime, interconnect, object or filesystem layout, and restart semantics. The wrong answer is simply 'checkpoint often' because that trades compute efficiency for a storage-induced stall loop.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "checkpointing",
+        "training",
+        "storage",
+        "fault-tolerance",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/checkpointing-at-scale.md",
+        "data-systems/object-storage.md",
+        "compute-platforms/hpc-storage.md",
+        "ml-systems/training-at-scale.md"
+      ],
+      "sourceSections": [
+        "Checkpoint economics",
+        "Asynchronous and sharded checkpoints",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "compute the full persisted state and separate essential from derived state",
+        "choose sharded and manifest-driven publication instead of monolithic snapshots",
+        "tie checkpoint cadence to lost-work budget and failure probability",
+        "hide storage latency with asynchronous or staged flush where correctness allows",
+        "design restart semantics and storage layout together rather than treating storage as a dumb sink"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-inference-latency-and-tail-control-q01",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/inference-latency-and-tail-control",
+      "pagePath": "ml-systems/inference-latency-and-tail-control.md",
+      "pageTitle": "Inference Latency and Tail Control",
+      "question": "Your inference cluster shows p50 latency is fine but p99 is 10x worse. Decompose every possible cause from request admission to token generation.",
+      "answer": "Treat the path as a queueing system with multiple gates rather than one generic 'slow model' problem. First separate whether the tail begins before execution, inside batching and admission, during prefill, during decode, or after generation in streaming and response delivery. Then examine request-shape variance, hot-shard routing, admission control, queue depth, batch formation, KV-cache pressure, context-length skew, model placement, and interconnect or storage stalls that only affect a minority of requests. A healthy p50 tells you the fast path is capable; a bad p99 means some cohort is hitting a different queue, a different model state, or a different resource limit. The answer must connect frontend routing, scheduler behavior, model memory pressure, and token-generation mechanics rather than blaming 'GPU saturation' as one undifferentiated cause.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "inference-latency",
+        "tail-latency",
+        "admission-control",
+        "kv-cache",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/inference-latency-and-tail-control.md",
+        "ml-systems/inference-autoscaling-and-admission-control.md",
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Latency decomposition",
+        "Tail amplification",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "split the tail by stage: admission, batching, prefill, decode, and response path",
+        "check request-shape skew such as long prompts, long outputs, or hot routing cohorts",
+        "inspect KV-cache pressure and model-memory constraints as tail amplifiers",
+        "connect queueing policy and autoscaling behavior to minority-request slowdown",
+        "use the good p50 as evidence that the fast path exists and isolate what only the slow cohort experiences"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "ml-systems-model-parallelism-q03",
+      "topic": "ml-systems",
+      "pageId": "ml-systems/model-parallelism",
+      "pagePath": "ml-systems/model-parallelism.md",
+      "pageTitle": "Model Parallelism",
+      "question": "When should you choose pipeline parallelism over tensor parallelism, and what fabric topology makes each one viable?",
+      "answer": "Choose based on where the model's communication pattern best matches the hardware graph. Tensor parallelism works best when shards must exchange activations or partial results at very high frequency and low latency, which means the participating GPUs need extremely strong local bandwidth such as NVLink or NVSwitch within a node or tightly coupled island. Pipeline parallelism is more attractive when the model can be split into larger stage boundaries so communication happens less often, tolerates more latency, or needs to scale beyond one high-bandwidth island; then the cost becomes bubbles, microbatch scheduling, and stage imbalance rather than constant all-reduce pressure. In practice you often use tensor parallelism inside a node or island and pipeline parallelism across nodes or racks. The decision is therefore not abstract algorithm taste. It is a placement decision driven by activation traffic shape, memory pressure, and the hierarchy of the actual fabric.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "model-parallelism",
+        "pipeline-parallelism",
+        "tensor-parallelism",
+        "fabric",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/model-parallelism.md",
+        "hardware/pcie-and-interconnects.md",
+        "compute-platforms/collective-communication.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Parallelism tradeoffs",
+        "Fabric and topology constraints"
+      ],
+      "answerChecklist": [
+        "match the communication pattern of the parallelism scheme to the fabric hierarchy",
+        "use tensor parallelism where low-latency high-bandwidth links can absorb frequent exchanges",
+        "use pipeline parallelism where stage boundaries tolerate more latency and cross-island scaling is needed",
+        "account for bubble cost, stage balance, and memory footprint alongside raw bandwidth",
+        "recognize that mixed strategies often follow node-local versus cross-node topology boundaries"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

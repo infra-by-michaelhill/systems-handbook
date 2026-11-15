@@ -1,0 +1,112 @@
+{
+  "id": "orchestration/cluster-upgrades-and-node-lifecycle",
+  "topic": "orchestration",
+  "pageId": "orchestration/cluster-upgrades-and-node-lifecycle",
+  "pagePath": "orchestration/cluster-upgrades-and-node-lifecycle.md",
+  "title": "Cluster Upgrades and Node Lifecycle",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "orchestration/foundations.md",
+    "compute-platforms/cluster-lifecycle-and-provisioning.md"
+  ],
+  "keyQuestions": [
+    "What actually happens operationally during a Kubernetes cluster upgrade?",
+    "How do control-plane upgrades differ from node-image rotations?",
+    "Which workloads make node lifecycle especially risky, such as GPU jobs or storage-heavy services?",
+    "How do you drain safely when pods have long startup, large caches, or nontrivial shutdown logic?",
+    "What signals prove a cluster is ready for the next upgrade wave?",
+    "How do version skew and add-on drift create partial outages?",
+    "When should nodes be repaired in place versus replaced with fresh images?",
+    "How do you keep cluster upgrades from colliding with application rollouts?"
+  ],
+  "rawMarkdown": "# Cluster Upgrades and Node Lifecycle\n\n## Key Questions\n1. What actually happens operationally during a Kubernetes cluster upgrade?\n2. How do control-plane upgrades differ from node-image rotations?\n3. Which workloads make node lifecycle especially risky, such as GPU jobs or storage-heavy services?\n4. How do you drain safely when pods have long startup, large caches, or nontrivial shutdown logic?\n5. What signals prove a cluster is ready for the next upgrade wave?\n6. How do version skew and add-on drift create partial outages?\n7. When should nodes be repaired in place versus replaced with fresh images?\n8. How do you keep cluster upgrades from colliding with application rollouts?\n\n## Mental Model\nCluster upgrades are controlled capacity replacement. The goal is not merely moving version numbers forward. The goal is to rotate control-plane and node state without losing admission capacity, network correctness, storage correctness, or workload trust. Every upgrade is a choreography among API server, controllers, kubelets, CNI, CSI, runtime, and workload behavior.\n\n## Control Flow / Architecture\nTypical upgrade sequence:\n\n1. validate version skew and add-on compatibility\n2. upgrade control plane\n3. upgrade node pools or machine images in waves\n4. drain and replace workloads\n5. verify add-ons and workload health\n6. continue to next wave or roll back\n\nNode lifecycle phases:\n- provision\n- join\n- serve\n- cordon\n- drain\n- replace or repair\n- delete or recycle\n\n## Internal Mechanics\n### Control plane versus node plane\nControl plane changes affect:\n- API behavior\n- scheduling and reconciliation\n- webhook and CRD compatibility\n\nNode changes affect:\n- kubelet/runtime behavior\n- kernel and driver behavior\n- CNI and CSI execution\n- device plugins\n\nFailures often come from skew at the boundary.\n\n### Drain semantics\nDrain safety depends on:\n- PDBs and disruption budgets\n- pod termination grace\n- local cache or state warmup time\n- workload checkpoint or reschedule behavior\n\nGPU and long-running batch workloads need explicit drain handling. A generic `kubectl drain` can turn expensive running work into waste if checkpoint or eviction hooks are absent.\n\n### Image rotation\nReplacing nodes with fresh images is often safer than mutable repair because:\n- rollback is clearer\n- drift is reduced\n- validation is easier\n\nBut replacement still needs:\n- enough spare capacity\n- topology awareness\n- per-pool sequencing\n\n### Add-on coordination\nUpgrade-sensitive add-ons:\n- CNI\n- CSI\n- ingress or gateway\n- device plugins\n- monitoring agents\n\nAn apparently successful cluster upgrade can still fail operationally if the add-ons are out of sync.\n\n## Operational Relevance\n- Upgrade quality is a measure of platform maturity.\n- Node lifecycle discipline reduces long-lived drift and makes incident remediation faster.\n- GPU and storage-heavy clusters need tighter upgrade planning because pod eviction cost is high.\n- Cluster upgrades should be treated as capacity events, not only control-plane maintenance.\n\n## Debugging / Failure Scenarios\n### Scenario: cluster upgrade finished, but new pods fail only on new nodes\n- Check:\n  - node image drift\n  - CNI and CSI versions\n  - runtime and device plugin compatibility\n\n### Scenario: drains take too long and rollout stalls\n- Likely missing workload lifecycle design:\n  - no checkpoint\n  - large warm cache\n  - overly strict disruption budget\n\n### Scenario: control plane upgraded cleanly, but scheduler behavior changed unexpectedly\n- Inspect:\n  - versioned defaults\n  - scheduler config\n  - webhook and admission changes\n\n## Observability\n- upgrade wave progress\n- nodes by lifecycle state\n- drain duration and eviction failures\n- workload restart and recovery time\n- add-on version skew\n- post-upgrade pod scheduling failures\n- new-node versus old-node error and latency comparison\n\nHigh-signal views:\n- upgrade progress against spare capacity\n- drain reasons and blockers\n- new image health by node pool\n\n## References\n- [orchestration/kubernetes-control-plane.md](kubernetes-control-plane.md)\n- [orchestration/kubernetes-reliability.md](kubernetes-reliability.md)\n- [compute-platforms/cluster-lifecycle-and-provisioning.md](../compute-platforms/cluster-lifecycle-and-provisioning.md)\n- [release-engineering/progressive-delivery.md](../release-engineering/progressive-delivery.md)\n- [cloud-infrastructure/kubernetes-at-scale.md](../cloud-infrastructure/kubernetes-at-scale.md)\n\n## Labs\n- Design prompt: define the upgrade plan for one production cluster, including wave size, drain safety checks, add-on order, rollback gate, and spare-capacity requirement.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "control-plane-versus-node-plane",
+      "title": "Control plane versus node plane",
+      "level": 3
+    },
+    {
+      "id": "drain-semantics",
+      "title": "Drain semantics",
+      "level": 3
+    },
+    {
+      "id": "image-rotation",
+      "title": "Image rotation",
+      "level": 3
+    },
+    {
+      "id": "add-on-coordination",
+      "title": "Add-on coordination",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-cluster-upgrade-finished-but-new-pods-fail-only-on-new-nodes",
+      "title": "Scenario: cluster upgrade finished, but new pods fail only on new nodes",
+      "level": 3
+    },
+    {
+      "id": "scenario-drains-take-too-long-and-rollout-stalls",
+      "title": "Scenario: drains take too long and rollout stalls",
+      "level": 3
+    },
+    {
+      "id": "scenario-control-plane-upgraded-cleanly-but-scheduler-behavior-changed-unexpectedly",
+      "title": "Scenario: control plane upgraded cleanly, but scheduler behavior changed unexpectedly",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

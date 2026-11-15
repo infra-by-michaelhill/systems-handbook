@@ -1,0 +1,197 @@
+{
+  "id": "compute-platforms/hpc-storage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/hpc-storage",
+  "pagePath": "compute-platforms/hpc-storage.md",
+  "title": "HPC Storage",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "A 200 GB checkpoint takes 8 minutes on a large GPU job. How do you determine whether the bottleneck is storage bandwidth, metadata, network, or checkpoint format?",
+    "When should training data live on shared parallel filesystem vs staged to local NVMe?",
+    "Why can a filesystem show free capacity yet fail training workloads due to metadata saturation?",
+    "How do Lustre stripe count and stripe size influence checkpoint throughput?",
+    "What workload profile justifies GPFS over Lustre?",
+    "How do you prevent synchronized checkpoint storms from collapsing shared storage performance?",
+    "When does GPUDirect Storage materially improve end-to-end job time instead of only microbenchmarks?",
+    "Which metrics prove that small-file dataset layout is the root cause of low GPU utilization?",
+    "How should object storage be integrated for durability without blocking training progress?",
+    "What failure mode do you expect from OST outage vs MDS outage, and what is the immediate operator action?"
+  ],
+  "rawMarkdown": "# HPC Storage\n\n## Key Questions\n1. A 200 GB checkpoint takes 8 minutes on a large GPU job. How do you determine whether the bottleneck is storage bandwidth, metadata, network, or checkpoint format?\n2. When should training data live on shared parallel filesystem vs staged to local NVMe?\n3. Why can a filesystem show free capacity yet fail training workloads due to metadata saturation?\n4. How do Lustre stripe count and stripe size influence checkpoint throughput?\n5. What workload profile justifies GPFS over Lustre?\n6. How do you prevent synchronized checkpoint storms from collapsing shared storage performance?\n7. When does GPUDirect Storage materially improve end-to-end job time instead of only microbenchmarks?\n8. Which metrics prove that small-file dataset layout is the root cause of low GPU utilization?\n9. How should object storage be integrated for durability without blocking training progress?\n10. What failure mode do you expect from OST outage vs MDS outage, and what is the immediate operator action?\n\n## Mental Model\nHPC/AI storage has two dominant planes:\n\n1. Throughput plane: sustained and burst bandwidth for dataset reads and checkpoints.\n2. Metadata plane: file open/stat/create/lock operations at scale.\n\nTraining jobs fail when either plane saturates. High raw disk bandwidth does not help if metadata path is overloaded.\n\nDesign around burst behavior, not averages. Checkpoint traffic is bursty and synchronized; average write rate hides peak stress.\n\n## Control Flow / Architecture\n### Data path types\n- Training read path:\n  - Dataset shards -> shared filesystem/object cache/local NVMe -> data loader -> GPU pipeline.\n- Checkpoint write path:\n  - Rank-local state -> parallel write to shared storage (or local stage then async copy) -> optional archival to object storage.\n\n### Parallel filesystem architecture patterns\n- Lustre:\n  - Metadata path via MDS/MDT.\n  - Data path striped over OSS/OST targets.\n- NFS and scale-out NAS:\n  - Namespace served over file protocol endpoints.\n  - Controller or cluster head mediates metadata and file access semantics.\n- GPFS/Spectrum Scale:\n  - Shared-disk architecture with NSD servers and coordinated metadata/data services.\n- Modern all-flash disaggregated systems:\n  - Transparent data placement and aggressive flash optimization, usually with NFS/S3-compatible interfaces.\n\n### Storage tiering pattern\n1. Hot working set near compute (local NVMe or fast shared tier).\n2. Active checkpoint tier (high write throughput).\n3. Durable archive tier (object storage, lower cost, higher latency).\n\n## Internal Mechanics\n### Workload requirements\n- Training dataset access:\n  - High aggregate read throughput from many ranks.\n  - Mix of sequential and random reads depending on dataset format and shuffle strategy.\n- Checkpointing:\n  - Burst writes every 15-60 minutes, often 100-500 GB per job.\n  - Requires predictable write completion to avoid long training stalls.\n- Metadata intensity:\n  - Millions of small files can overwhelm metadata services.\n\n### Lustre essentials\nArchitecture components:\n\n- MGS: management service.\n- MDS/MDT: metadata services and targets.\n- OSS/OST: object storage servers and targets for file data.\n\nStriping behavior:\n\n- Wide striping increases aggregate bandwidth for large files.\n- Wrong striping can create hot targets or excess lock traffic.\n\nUseful commands:\n\n```bash\nlfs getstripe <file_or_dir>\nlfs setstripe -c <count> -S <size> <path>\nlfs df -h\nlfs quota -u <user> <mount>\nlctl get_param obdfilter.*.stats\n```\n\nOperational guidance:\n\n- Set directory-level defaults for checkpoint outputs.\n- Use large shard files for training data to reduce metadata pressure.\n- Avoid tiny-file workloads directly on Lustre when possible.\n\nFailure modes:\n\n- OST failure: partial data path impact depending on layout/redundancy.\n- MDS failure: metadata operations stall cluster-wide.\n- Fabric issues: clients appear slow/unreliable even if servers are healthy.\n\n### NFS as an HPC or AI storage path\nNFS is often underestimated because it looks simple compared with Lustre or GPFS. Operationally, it can still be the right answer for:\n\n- model artifacts\n- home and shared software trees\n- metadata-light datasets\n- moderate-scale inference and preprocessing clusters\n- all-flash NAS backends that hide storage complexity behind NFS exports\n\nThe important internal distinction is that classic NFS is a file protocol with server-mediated semantics, not a parallel file system with explicit client striping across targets. That means:\n\n- metadata and data paths are more coupled\n- server CPU and network head behavior matter more\n- namespace simplicity is often better\n- extreme fan-out checkpointing is usually worse\n\nNFSv3 versus NFSv4.x matters operationally:\n\n- NFSv3 is simpler and more stateless\n- NFSv4.x adds stronger coordinated semantics, delegations, and richer locking behavior\n- pNFS can distribute data paths more effectively, but only where server and client stacks are aligned\n\nCommon operator failure modes:\n\n- single export or controller hotspot\n- mount option mismatch across node images\n- stale file handles after backend events\n- lock or delegation behavior surprising older tooling\n\n### ONTAP and WAFL-style NAS internals\nONTAP deserves explicit treatment because it is common in serious HPC-adjacent and AI-infra environments, especially where NFS is the dominant file interface.\n\nOperationally important internal ideas:\n\n- WAFL is write-anywhere, so overwrite behavior is really allocate-new-and-repoint metadata\n- snapshots are cheap in the steady state because they preserve old block versions via metadata references\n- consistency and efficiency depend heavily on how the write path lands in NVRAM/NVRAM-equivalent journaled protection before later disk layout work\n- front-end NFS behavior is decoupled from back-end disk placement enough that latency incidents can be controller, network, or aggregate-layout problems rather than \"the disks are slow\"\n\nWhy ONTAP shows up differently from generic NFS servers:\n\n- snapshot-heavy workflows are common and cheap enough to use operationally\n- indirect traffic and LIF placement matter\n- controller failover and takeover/giveback events can show up as storage stalls at the client layer\n- background efficiency work such as compaction or tiering can change latency shape even when capacity looks fine\n\nFor AI and HPC operators, ONTAP is strongest when:\n\n- namespace simplicity matters\n- snapshotting and data management matter\n- metadata load is significant but not at extreme tiny-file-parallel-filesystem scale\n\nIt is usually weaker than Lustre-class systems for synchronized wide checkpoint fan-out at very large scale.\n\n### GPFS / Spectrum Scale essentials\n- Shared disk model with NSD abstractions.\n- Stronger consistency behavior and robust metadata handling for many workloads.\n- Useful operations:\n\n```bash\nmmdf <fs>\nmmlsfileset <fs>\nmmrepquota <fs>\nmmperfmon config show\n```\n\nCommon selection cases:\n\n- Metadata-heavy workflows.\n- Existing IBM storage ecosystem integration.\n- Environments valuing consistency semantics over peak sequential throughput tuning flexibility.\n\n### Modern all-flash parallel storage\nSystems like VAST-style architectures emphasize:\n\n- High random read IOPS.\n- Lower latency for mixed file size patterns.\n- Operational simplification vs manual stripe tuning.\n\nTradeoff is usually platform cost and ecosystem coupling.\n\n### Local NVMe internals and why they matter\nLocal NVMe is not just \"fast SSD.\" Its behavior comes from a queue-based command model designed for deep parallelism:\n\n- one admin queue pair for controller management\n- multiple I/O submission and completion queue pairs for data path work\n- doorbell writes that notify the device of new work\n- host-side interrupt and completion behavior that can become CPU-locality sensitive\n\nOperational implications:\n\n- queue depth and submission parallelism change achieved throughput materially\n- interrupt placement and NUMA locality matter\n- PCIe path quality matters as much as media speed\n- the difference between one busy queue and many balanced queues is visible in checkpoint and cache-stage behavior\n\nFor cluster operators, local NVMe is usually used as:\n\n- dataset cache\n- scratch\n- checkpoint stage buffer\n- spill space for sort, shuffle, or preprocessing\n\nThe real failure modes are not only media failure. They include:\n\n- one namespace or filesystem being overdriven by too few threads\n- thermal throttling on dense nodes\n- PCIe path issues reducing link width or speed\n- uneven per-node cache warmness causing straggler behavior across a job\n\n### Checkpoint strategy mechanics\nCheckpoint cost model:\n\n- `checkpoint_time ~= checkpoint_size / effective_write_bandwidth`\n- Effective bandwidth depends on data layout, network contention, and metadata overhead.\n\nStrategies:\n\n- Full checkpoints:\n  - Simple and reliable.\n  - Highest burst I/O pressure.\n- Incremental/delta checkpoints:\n  - Lower bandwidth but added complexity and restore coupling.\n- Distributed sharded checkpoints:\n  - Each rank writes shard in parallel.\n  - Better scalability if filesystem and metadata path can sustain file counts.\n\nDurability pattern:\n\n- Write fast to shared HPC tier.\n- Async copy to object storage for disaster resilience.\n\n### GPUDirect Storage and data path offload\nGDS can reduce copy overhead by avoiding some CPU/DRAM staging, but only helps end-to-end if storage backend, driver, and job access pattern are aligned.\n\n### Local NVMe vs shared storage\n- Local NVMe:\n  - Best per-node latency/bandwidth.\n  - Not inherently resilient or globally visible.\n- Shared parallel FS:\n  - Shared namespace and durability options.\n  - Contention and metadata scaling become central concerns.\n\nCommon hybrid pattern:\n\n1. Stage dataset shards from shared tier to local NVMe at job start.\n2. Train from local cache.\n3. Checkpoint to shared tier, then archive asynchronously.\n\n### Choosing between storage types\nHigh-signal operator heuristics:\n\n- NFS or ONTAP:\n  - good for shared namespace, software trees, artifacts, moderate-scale file serving, snapshot-heavy workflows\n- Lustre:\n  - good for wide striped bandwidth and classic large-scale checkpoint or sequential throughput patterns\n- GPFS / Spectrum Scale:\n  - good for mixed metadata and throughput environments with strong shared-disk semantics\n- Local NVMe:\n  - best for node-local staging, cache, scratch, and latency-sensitive temporary data\n\nIf a workload mixes many tiny-file opens with synchronized multi-node checkpoint bursts, no single storage tier will look good without layout and staging changes.\n\n## Operational Relevance\n- Storage behavior directly controls delivered GPU efficiency.\n- Poor storage design creates \"false compute bottlenecks\" where expensive GPUs idle for data or checkpoint completion.\n- Most impactful changes are often format/layout changes, not hardware replacement:\n  - Convert tiny files to shard containers (for example WebDataset/LMDB-like approaches).\n  - Stagger checkpoint windows.\n  - Tune stripe policy for checkpoint directories.\n\nPractical diagnosis commands:\n\n```bash\niostat -x 1\npidstat -d 1\nlfs df -h\nlctl get_param llite.*.stats\nnfsstat -m\nnfsiostat 1\nnvme list\nnvme smart-log /dev/nvme0\n```\n\n## Debugging / Failure Scenarios\n### Scenario: checkpoint phase too long\n1. Measure achieved write throughput during checkpoint window.\n2. Compare against theoretical path capacity (node NIC + storage target aggregate).\n3. Inspect metadata ops latency and create/open rates.\n4. Validate stripe policy on checkpoint directory.\n5. Check synchronized checkpoint storms from multiple jobs.\n\nMitigations:\n\n- Increase parallelism of sharded checkpoint writes.\n- Tune stripe settings and file layout.\n- Stagger checkpoint times across queues.\n- Stage locally then async flush if workflow permits.\n\n### Scenario: job fails during async checkpoint offload\nWhen a job writes checkpoint to local NVMe then flushes asynchronously to shared storage, a failure during the flush phase leaves committed state ambiguous:\n\n- The local checkpoint exists but may be inaccessible (node dead, ephemeral storage gone).\n- The shared-tier checkpoint is either absent or partially written (torn write).\n- A subsequent restart that reads from shared tier may find no checkpoint or a corrupt one, resetting progress further than expected.\n\nMitigations:\n- Write checkpoint to shared tier directly, then optionally stage reads locally. Durability precedes performance.\n- If async offload is required, use a two-phase write: write to shared tier under a temp name, sync, then rename atomically. A job failure before rename leaves the prior checkpoint intact.\n- Track checkpoint generation in a sidecar metadata file (epoch, step, path). Restart logic reads the metadata file first and validates the checkpoint is complete before restoring.\n- Alert on flush queue depth and backpressure; large backlogs at job termination signal high loss-window exposure.\n\n### Scenario: GPUs underutilized during training read\nPotential causes:\n\n- Small-file metadata bottleneck.\n- Insufficient dataloader workers/prefetch.\n- Network contention on storage path.\n\nActions:\n\n- Profile dataloader wait time.\n- Repackage dataset into larger sequential shards.\n- Add per-node caching layer on NVMe.\n\n### Scenario: filesystem appears healthy but jobs fail intermittently\nPotential causes:\n\n- Target imbalance/hotspots.\n- Lock contention on shared files.\n- Partial network issues between compute rack and storage tier.\n\nActions:\n\n- Inspect per-target stats, not only global averages.\n- Identify hotspot directories/files.\n- Correlate with network error counters and switch telemetry.\n\n### Scenario: ONTAP-backed NFS looks up but latency spikes cluster-wide\nPotential causes:\n\n- controller path failover or indirect traffic\n- one logical interface or export path hotspotted\n- backend tiering or aggregate pressure\n- client mount options or slot-table behavior mismatched across nodes\n\nActions:\n\n- compare client-side `nfsiostat` across healthy and unhealthy nodes\n- inspect ONTAP-side NFS op and latency views\n- verify data LIF placement and path symmetry\n\n### Scenario: local NVMe cache is slower on one subset of nodes\nPotential causes:\n\n- PCIe link downgrade\n- thermal throttling\n- bad NUMA placement of I/O threads\n- namespace or filesystem imbalance\n\nActions:\n\n- inspect `nvme smart-log`\n- confirm negotiated PCIe width and speed\n- compare fio-style local baselines or live queue-depth behavior\n- correlate node-local storage variance with training step skew\n\n## Observability\n### Throughput and latency\n- Aggregate and per-target read/write bandwidth.\n- Checkpoint duration percentiles per workload class.\n- Client-side I/O wait and queue depth.\n\n### Metadata health\n- Open/create/stat rates.\n- Metadata RPC latency percentiles.\n- Lock contention metrics.\n\n### Capacity and durability\n- Per-target utilization and imbalance.\n- Quota consumption trends.\n- Async archive lag to object storage.\n- NFS server or controller op mix and latency by export or SVM.\n- NVMe SMART health and thermal state by node.\n\n### Training impact indicators\n- Data-loader wait time fraction.\n- Step-time spikes aligned to checkpoint events.\n- GPU idle ratio correlated with storage saturation.\n\n## References\n- Lustre documentation (Whamcloud): https://wiki.lustre.org/\n- Lustre Operations Manual and performance tuning guides.\n- IBM Spectrum Scale documentation: https://www.ibm.com/docs/en/storage-scale\n- NetApp ONTAP NFS administration: https://docs.netapp.com/us-en/ontap/nfs-admin/\n- Linux kernel NFS admin guide: https://www.kernel.org/doc/html/latest/admin-guide/nfs/index.html\n- NVMe base specification: https://www.nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0c-2022.10.04-Ratified.pdf\n- Linux NVMe documentation index: https://docs.kernel.org/nvme/index.html\n- NVIDIA GPUDirect Storage documentation: https://docs.nvidia.com/gpudirect-storage/\n- PyTorch Distributed Checkpoint documentation.\n- WebDataset documentation: https://github.com/webdataset/webdataset\n- LMDB documentation.\n- Surveys on deep learning storage and I/O bottlenecks.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Hpc Storage on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Hpc Storage is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Hpc Storage is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "data-path-types",
+      "title": "Data path types",
+      "level": 3
+    },
+    {
+      "id": "parallel-filesystem-architecture-patterns",
+      "title": "Parallel filesystem architecture patterns",
+      "level": 3
+    },
+    {
+      "id": "storage-tiering-pattern",
+      "title": "Storage tiering pattern",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "workload-requirements",
+      "title": "Workload requirements",
+      "level": 3
+    },
+    {
+      "id": "lustre-essentials",
+      "title": "Lustre essentials",
+      "level": 3
+    },
+    {
+      "id": "nfs-as-an-hpc-or-ai-storage-path",
+      "title": "NFS as an HPC or AI storage path",
+      "level": 3
+    },
+    {
+      "id": "ontap-and-wafl-style-nas-internals",
+      "title": "ONTAP and WAFL-style NAS internals",
+      "level": 3
+    },
+    {
+      "id": "gpfs-spectrum-scale-essentials",
+      "title": "GPFS / Spectrum Scale essentials",
+      "level": 3
+    },
+    {
+      "id": "modern-all-flash-parallel-storage",
+      "title": "Modern all-flash parallel storage",
+      "level": 3
+    },
+    {
+      "id": "local-nvme-internals-and-why-they-matter",
+      "title": "Local NVMe internals and why they matter",
+      "level": 3
+    },
+    {
+      "id": "checkpoint-strategy-mechanics",
+      "title": "Checkpoint strategy mechanics",
+      "level": 3
+    },
+    {
+      "id": "gpudirect-storage-and-data-path-offload",
+      "title": "GPUDirect Storage and data path offload",
+      "level": 3
+    },
+    {
+      "id": "local-nvme-vs-shared-storage",
+      "title": "Local NVMe vs shared storage",
+      "level": 3
+    },
+    {
+      "id": "choosing-between-storage-types",
+      "title": "Choosing between storage types",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-checkpoint-phase-too-long",
+      "title": "Scenario: checkpoint phase too long",
+      "level": 3
+    },
+    {
+      "id": "scenario-job-fails-during-async-checkpoint-offload",
+      "title": "Scenario: job fails during async checkpoint offload",
+      "level": 3
+    },
+    {
+      "id": "scenario-gpus-underutilized-during-training-read",
+      "title": "Scenario: GPUs underutilized during training read",
+      "level": 3
+    },
+    {
+      "id": "scenario-filesystem-appears-healthy-but-jobs-fail-intermittently",
+      "title": "Scenario: filesystem appears healthy but jobs fail intermittently",
+      "level": 3
+    },
+    {
+      "id": "scenario-ontap-backed-nfs-looks-up-but-latency-spikes-cluster-wide",
+      "title": "Scenario: ONTAP-backed NFS looks up but latency spikes cluster-wide",
+      "level": 3
+    },
+    {
+      "id": "scenario-local-nvme-cache-is-slower-on-one-subset-of-nodes",
+      "title": "Scenario: local NVMe cache is slower on one subset of nodes",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "throughput-and-latency",
+      "title": "Throughput and latency",
+      "level": 3
+    },
+    {
+      "id": "metadata-health",
+      "title": "Metadata health",
+      "level": 3
+    },
+    {
+      "id": "capacity-and-durability",
+      "title": "Capacity and durability",
+      "level": 3
+    },
+    {
+      "id": "training-impact-indicators",
+      "title": "Training impact indicators",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

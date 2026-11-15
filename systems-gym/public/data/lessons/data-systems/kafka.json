@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-kafka",
+  "topic": "data-systems",
+  "pageId": "data-systems/kafka",
+  "pagePath": "data-systems/kafka.md",
+  "title": "Kafka",
+  "estimatedDuration": "7m",
+  "script": "Kafka is easiest to reason about when you treat it as a replicated append-only log partitioned for scale. The important truth is that partitions are the unit of both ordering and parallelism. If you forget that, many Kafka incidents look mysterious when they are not.\n\nA producer writes to a partition leader. The leader appends locally and followers replicate. Write durability then depends on acknowledgement policy and the in-sync replica set. `acks=all` with a sensible `min.insync.replicas` protects against leader-only durability, but it does not magically create exactly-once application behavior. Offsets are consumer progress, not proof that downstream side effects are unique.\n\nOn the read side, consumer groups are ownership systems. A partition belongs to exactly one consumer in a group at a time. Rebalances are therefore real control-plane events. Even when brokers are healthy, ownership churn creates pauses, reassignment, and visible latency spikes. Adding more consumers stops helping once consumer count exceeds partition count.\n\nMost Kafka debugging comes down to four questions. Is one partition hot? Is ISR healthy? Are consumers slow because of processing or because of broker or disk trouble? Is the rebalance path unstable? If lag grows while producer rate is flat, separate partition skew from slow processing and group churn before blaming Kafka globally.",
+  "sections": [
+    {
+      "title": "Partition Truth",
+      "text": "Kafka ordering and parallelism both live at the partition boundary, so partition shape determines throughput and consumer concurrency.",
+      "startPercent": 0
+    },
+    {
+      "title": "Durability And Offsets",
+      "text": "ISR policy and acknowledgement settings govern broker durability, while offsets only describe consumer progress and not end-to-end exactly-once behavior.",
+      "startPercent": 35
+    },
+    {
+      "title": "Operational Debugging",
+      "text": "Lag, pauses, and throughput problems usually reduce to hot partitions, rebalance churn, disk pressure, or slow application-side processing.",
+      "startPercent": 71
+    }
+  ]
+}

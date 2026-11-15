@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-kubernetes-at-scale",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/kubernetes-at-scale",
+  "pagePath": "cloud-infrastructure/kubernetes-at-scale.md",
+  "title": "Kubernetes At Scale",
+  "estimatedDuration": "8m",
+  "script": "This lesson treats large-cluster Kubernetes as three coupled control loops: scheduling, provisioning, and disruption. Most cluster incidents happen when those loops disagree.\n\nThe scheduler decides whether a pod can fit on existing nodes. The provisioner decides whether new nodes should exist. The disruption path decides whether pods and nodes may be drained, replaced, or consolidated. A pod can be valid from the scheduler's perspective, impossible from the provisioner's perspective, and blocked by disruption policy once it finally lands. That is why pending pods are never just a scheduler story.\n\nNode-pool design is one of the highest leverage controls. System workloads, CPU services, GPU training, and GPU inference should not all compete inside the same generic pool. Labels, taints, tolerations, topology spread, and quota are how you turn cluster shape into policy instead of hope. Cluster Autoscaler works best when node groups are predictable. Karpenter is more adaptive, but its flexibility demands stricter guardrails around spend and placement.\n\nUpgrades and consolidation are workload-aware operations, not merely Kubernetes chores. PodDisruptionBudgets only cover voluntary disruption. They do not save you from crashes, OOMs, or abrupt node loss. Long-running GPU jobs usually force blue-green or wait-for-completion patterns rather than neat rolling drains. The practical operator question is always the same: is the problem fit, policy, provisioning, or disruption?",
+  "sections": [
+    {
+      "title": "Three Coupled Loops",
+      "text": "Large-cluster behavior comes from scheduler, provisioner, and disruption logic interacting, not from any one controller in isolation.",
+      "startPercent": 0
+    },
+    {
+      "title": "Pool Design And Pending Pods",
+      "text": "Labels, taints, quota, node shapes, and autoscaler behavior determine whether pending pods are blocked by policy, by fit, or by missing capacity.",
+      "startPercent": 35
+    },
+    {
+      "title": "Upgrades And Real Workloads",
+      "text": "Maintenance is constrained by what the workloads can survive, especially for long-running training jobs and specialized GPU fleets.",
+      "startPercent": 71
+    }
+  ]
+}

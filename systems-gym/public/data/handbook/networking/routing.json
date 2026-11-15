@@ -1,0 +1,143 @@
+{
+  "id": "networking/routing",
+  "topic": "networking",
+  "pageId": "networking/routing",
+  "pagePath": "networking/routing.md",
+  "title": "Routing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "A BGP session is `Established`, but traffic is black-holing in one direction. Which control-plane and data-plane checks isolate the fault fastest?",
+    "Why does longest-prefix match sometimes send traffic to an unexpected next-hop even when a \"more preferred\" route appears present?",
+    "How do you prove an outage is ECMP rehash disruption of stateful flows versus pure link failure?",
+    "When should you use policy routing (`ip rule`) instead of adding more static routes to `main`?",
+    "Why can anycast improve latency and resiliency for DNS, but still break long-lived TCP sessions during routing churn?",
+    "Which BGP attributes should you change first (`LOCAL_PREF`, `MED`, community policy) for deterministic path steering with minimal blast radius?",
+    "How do route reflectors alter iBGP scaling and failure domains, and when is confederation a better design?",
+    "Why does conntrack exhaustion look like random connection failures rather than obvious \"NAT down\" symptoms?",
+    "In a leaf-spine fabric, what specific symptoms indicate route redistribution error versus EVPN/VXLAN control-plane failure?",
+    "How do you safely drain an ECMP next-hop without triggering mass connection resets?"
+  ],
+  "rawMarkdown": "# Routing\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A BGP session is `Established`, but traffic is black-holing in one direction. Which control-plane and data-plane checks isolate the fault fastest?\n2. Why does longest-prefix match sometimes send traffic to an unexpected next-hop even when a \"more preferred\" route appears present?\n3. How do you prove an outage is ECMP rehash disruption of stateful flows versus pure link failure?\n4. When should you use policy routing (`ip rule`) instead of adding more static routes to `main`?\n5. Why can anycast improve latency and resiliency for DNS, but still break long-lived TCP sessions during routing churn?\n6. Which BGP attributes should you change first (`LOCAL_PREF`, `MED`, community policy) for deterministic path steering with minimal blast radius?\n7. How do route reflectors alter iBGP scaling and failure domains, and when is confederation a better design?\n8. Why does conntrack exhaustion look like random connection failures rather than obvious \"NAT down\" symptoms?\n9. In a leaf-spine fabric, what specific symptoms indicate route redistribution error versus EVPN/VXLAN control-plane failure?\n10. How do you safely drain an ECMP next-hop without triggering mass connection resets?\n\n## Mental Model\nRouting is split into two planes:\n\n1. Control plane computes reachability and best paths (BGP, static config, IGP redistribution).\n2. Data plane forwards packets at line rate using forwarding tables (FIB/adjacency, switch ASIC TCAM).\n\nCore idea:\n\n- routers store many candidate routes in RIB/control structures;\n- packets are forwarded using the selected FIB entry for the most specific prefix (longest-prefix match).\n\nMost incidents come from mismatch between these planes:\n\n- control plane looks healthy (`session up`) but FIB programming, adjacency, ACL, conntrack, or next-hop reachability is broken.\n\n## Control Flow / Architecture\nEnd-to-end forwarding flow:\n\n1. Packet arrives at host/router interface.\n2. Device performs destination-prefix lookup (LPM) in FIB.\n3. If multipath exists, ECMP hash selects next-hop.\n4. Packet is forwarded to next-hop adjacency (L2 rewrite/encapsulation as needed).\n5. Downstream devices repeat until destination network is reached.\n\nRoute-origin and propagation flow:\n\n1. Route is learned from connected/static/IGP or advertised via BGP.\n2. BGP policy and attributes determine route eligibility and preference.\n3. Best route is installed in RIB, then programmed into FIB.\n4. Changes (withdraw/update) propagate to peers and trigger FIB updates.\n\n## Internal Mechanics\n### 1) Route table mechanics\nLinux route selection:\n\n- longest-prefix match wins first.\n- if prefix length is equal, route metric/policy determines choice.\n- policy routing (`ip rule`) can select alternate tables before `main`.\n\nRoute entry fields that matter operationally:\n\n- destination prefix\n- next-hop (gateway)\n- egress interface\n- metric / preference\n- scope / protocol origin (`kernel`, `static`, `bgp`, etc.)\n\nPolicy routing:\n\n- `ip rule` selects route table by source prefix, fwmark, TOS, interface, and priority.\n- `ip route show table <name>` defines per-table forwarding intent.\n- common uses: multi-homed servers, VRFs, container networking, asymmetric-return control, service-specific egress.\n\nRoute sources:\n\n- connected routes: directly attached subnet/interface.\n- static routes: operator-configured.\n- dynamic routes: learned from BGP/IGP daemons.\n\nHardware lookup:\n\n- switch/router ASICs use TCAM/LPM hardware for deterministic line-rate prefix lookup.\n- TCAM is finite; excessive prefix scale or policy entries can force design tradeoffs (aggregation vs granularity).\n\n### 2) BGP internals\nRoles:\n\n- eBGP: between different ASNs.\n- iBGP: inside one ASN.\n\nSession establishment:\n\n1. TCP connection on port 179.\n2. OPEN exchange (ASN, hold timer, capabilities).\n3. KEEPALIVE heartbeat.\n4. UPDATE messages for NLRI/attribute changes.\n5. NOTIFICATION on protocol errors/session teardown.\n\nHigh-impact attributes:\n\n- `AS_PATH`: loop prevention, coarse preference.\n- `NEXT_HOP`: forwarding target.\n- `LOCAL_PREF`: iBGP-wide outbound path preference (higher usually preferred).\n- `MED`: suggested inbound preference across multiple exits (lower usually preferred, policy-dependent).\n- `COMMUNITY`: route tagging for policy automation (standard/extended/large communities).\n\nBest-path (vendor-policy simplified ordering):\n\n1. weight (vendor-local, often Cisco-specific)\n2. highest `LOCAL_PREF`\n3. locally originated\n4. shortest `AS_PATH`\n5. lowest origin type\n6. lowest `MED` (subject to policy/neighbor-AS rules)\n7. eBGP over iBGP\n8. lowest IGP cost to next-hop\n9. deterministic tie-breakers (router ID, neighbor address)\n\niBGP scale patterns:\n\n- route reflectors (RR): avoid full mesh; introduce reflection topology and cluster/ORIGINATOR-ID loop prevention.\n- confederations: split large AS into sub-AS domains to reduce iBGP mesh complexity while appearing as one AS externally.\n\n### 3) BGP convergence\nConvergence definition:\n\n- elapsed time from failure/change to stable, correct forwarding across affected routers.\n\nFailure detection:\n\n- hold timer/keepalive provides liveness but defaults (often 90s hold-time class) can be too slow for datacenter needs.\n- BFD adds sub-second failure detection independent of BGP keepalive pacing.\n- where OSPF is in the picture, defaults are commonly `10s` hello and `40s` dead intervals unless operators tune them down.\n\nWithdrawal behavior:\n\n- path withdrawals propagate hop-by-hop.\n- path-vector reconvergence is typically slower than interior protocols and can transiently black-hole or reroute suboptimally.\n\nRoute flap dampening:\n\n- suppresses repeatedly unstable prefixes using penalty/decay model.\n- helps Internet-edge stability but can conflict with fast-recovery goals in modern DC fabrics if too aggressive.\n\n### 4) ECMP (Equal-Cost Multi-Path)\nDefinition:\n\n- same-destination prefix has multiple equal-cost next-hops.\n- forwarding engine selects path per hash, not round-robin packets (in most designs).\n\nHash behavior:\n\n- usually 5-tuple (`proto`, `src/dst IP`, `src/dst port`).\n- few large elephant flows can create uneven utilization despite many equal paths (the elephant-flow imbalance problem).\n- modern Linux and network stacks can support large ECMP fanout, commonly up to `256` next-hops in a route, but effective balance still depends on real flow cardinality.\n\nStateful impact:\n\n- path membership change can rehash existing flows.\n- stateful middleboxes/NAT/firewalls may drop flows when return path/state ownership changes.\n\nLinux ECMP examples:\n\n- `ip route add 10.0.0.0/24 nexthop via 192.0.2.1 dev eth0 weight 1 nexthop via 192.0.2.2 dev eth1 weight 1`\n- resilient ECMP support (kernel 5.11+ class and platform-dependent implementations) reduces remap churn when next-hop set changes.\n\nFailure behavior:\n\n- when one next-hop fails, remaining next-hops absorb load.\n- immediate rehash can create bursty retransmits/resets if connection affinity is not preserved.\n\n### 5) Anycast\nDefinition:\n\n- multiple nodes advertise the same service prefix/IP.\n- routing sends client to topologically nearest advertisement.\n\nMechanism:\n\n- every anycast site originates same prefix via BGP.\n- best-path process picks closest/preferred path at each upstream hop.\n\nCommon uses:\n\n- DNS resolvers and root infrastructure (for example root-server anycast, `8.8.8.8`, `1.1.1.1`)\n- CDN edge entry points\n- DDoS sink/scrubbing entry\n- globally distributed load-balancer front doors (including Maglev-style deployments)\n\nFailure behavior:\n\n- node/site failure triggers route withdrawal.\n- traffic re-converges to remaining sites at BGP timescale (convergence window is the BGP convergence interval).\n\nAnycast with TCP:\n\n- routing shift mid-session can move packets to a different backend/site and break connection state.\n- best fit is stateless or short-lived protocols (notably DNS/UDP), or anycast fronted by L7/session-affinity designs.\n\n### 6) NAT and connection tracking\nSNAT/MASQUERADE:\n\n- rewrites source IP/port for outbound flows from private space.\n- requires conntrack state for reply mapping.\n\nDNAT:\n\n- rewrites destination (VIP/port-forward patterns).\n- commonly used by load balancers and ingress gateways.\n\nConntrack table behavior:\n\n- finite state table for tracked flows.\n- exhaustion causes new-flow drops/timeouts despite healthy links.\n- inspect with `conntrack -S` and `/proc/net/nf_conntrack` (or nftables counters depending platform).\n\nConntrack x ECMP:\n\n- connection state is path/device-local in many designs.\n- rehashing a flow onto a different stateful device can produce asymmetric drops/resets.\n\nHairpin NAT:\n\n- internal client targets external VIP that resolves back into same private domain.\n- success depends on loopback NAT behavior, policy symmetry, and implementation-specific handling (including cases where DSR-style designs avoid hairpin translation).\n\n### 7) Common routing failure patterns\n- Routing loop: packets bounce until TTL expires (`ICMP time exceeded`).\n- Route leak: unintended internal prefixes propagated externally; mitigated with prefix filters and community policy guards.\n- BGP flap: session oscillation from instability, MTU/control-plane mismatch, timer/buffer issues.\n- Black hole: route exists but packets dropped silently on path.\n- Asymmetric routing: forward/return mismatch breaks stateful firewall/NAT assumptions.\n- ECMP rehash storm: topology maintenance remaps many active flows simultaneously.\n\n### 8) Routing at datacenter scale\nLeaf-spine:\n\n- every leaf connects to every spine.\n- host-to-host path is usually two L3 hops (leaf -> spine -> leaf) plus ECMP fanout.\n\nDatacenter BGP model:\n\n- often eBGP underlay between leaf and spine with distinct ASNs per role/device.\n- reduces iBGP full-mesh complexity and keeps failure domains explicit.\n\nRoute redistribution:\n\n- controlled exchange between kernel/FIB, BGP, and possibly OSPF/IS-IS domains.\n- policy mistakes here create feedback loops, leaks, and hard-to-debug path oscillation.\n\nVXLAN/EVPN:\n\n- VXLAN encapsulates L2 segments over L3 underlay using VTEPs.\n- BGP EVPN distributes MAC/IP reachability and VTEP metadata.\n- common in modern CNIs and DC fabrics (for example Calico/Cilium deployments depending mode).\n\n## Operational Relevance\n- Routing design sets failure-domain boundaries and reconvergence SLOs.\n- Fast failure detection (BFD), deterministic policy, and stable ECMP behavior are first-order reliability controls.\n- Anycast and ECMP improve scale and resiliency only if state handling is explicit.\n- NAT/conntrack capacity is a routing-adjacent bottleneck that frequently masquerades as random network instability.\n- MTU mismatches remain one of the fastest ways to create partial reachability: `1500` bytes is still the default Ethernet assumption, `9000` is common for engineered jumbo domains, and `1280` is the minimum IPv6 MTU.\n\n## Debugging / Failure Scenarios\n### 1) BGP established, one-way blackhole\n1. Verify both directions with `traceroute`/`mtr` from each endpoint.\n2. Confirm route exists in RIB and FIB (`show bgp`, `ip route get`).\n3. Validate next-hop reachability and ARP/ND adjacency.\n4. Check ACL/conntrack/NAT state asymmetry on middleboxes.\n5. Correlate with recent withdrawals/ECMP member changes.\n\n### 2) Sudden connection resets during maintenance\n1. Confirm ECMP next-hop set changed and flows were rehashed.\n2. Check whether stateful services/firewalls required path affinity.\n3. Use resilient hashing or drain sequence before removing next-hop.\n4. Re-run with connection-drain and observe retransmit/reset deltas.\n\n### 3) Intermittent reachability to one prefix\n1. Inspect BGP flap history and hold/BFD event logs.\n2. Check route dampening suppression state.\n3. Validate MTU and control-plane policing on peer links.\n4. Compare accepted prefix/policy across neighbors.\n\n### 4) NAT gateway appears healthy but clients cannot open new flows\n1. Check conntrack utilization and insertion-failure counters.\n2. Inspect SNAT port-space exhaustion and timeout settings.\n3. Verify asymmetric return path is not bypassing owning state node.\n4. Add capacity/sharding and rebalance egress policy.\n\n### 5) Anycast latency/regional shift anomaly\n1. Validate BGP announcements and upstream path preference changes.\n2. Compare per-region anycast hit ratios and RTT.\n3. Check for partial site withdrawal, policy leak, or prepending error.\n4. Confirm long-lived TCP traffic is not pinned to unstable anycast edge.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# Host routing view\nip route\nip route get 203.0.113.10\nip rule\nip route show table all\n\n# Conntrack/NAT state\nconntrack -S\nconntrack -L | head\ncat /proc/net/nf_conntrack | head\n\n# Path diagnostics\nmtr -rwzbc 100 203.0.113.10\ntraceroute -n 203.0.113.10\n\n# FRRouting examples\nvtysh -c 'show bgp summary'\nvtysh -c 'show bgp ipv4 unicast 203.0.113.0/24'\nvtysh -c 'show bfd peers'\n\n# BIRD examples\nbirdc show protocols\nbirdc show route for 203.0.113.0/24 all\n```\n\nMetrics and events to track:\n\n1. BGP session state changes, flap rate, hold/BFD timeout counts.\n2. Prefix count deltas by neighbor and unexpected withdrawal spikes.\n3. ECMP next-hop health and per-path utilization skew.\n4. Conntrack occupancy, insertion failures, and eviction rate.\n5. Anycast regional traffic distribution and RTT drift.\n\n## References\n- RFC 4271 (BGP-4): https://www.rfc-editor.org/rfc/rfc4271\n- RFC 2992 (Analysis of an Equal-Cost Multi-Path Algorithm): https://www.rfc-editor.org/rfc/rfc2992\n- RFC 7938 (Use of BGP for Routing in Large-Scale Data Centers): https://www.rfc-editor.org/rfc/rfc7938\n- RFC 4456 (BGP Route Reflection): https://www.rfc-editor.org/rfc/rfc4456\n- RFC 5065 (BGP Confederations): https://www.rfc-editor.org/rfc/rfc5065\n- RFC 1997 (BGP Communities Attribute): https://www.rfc-editor.org/rfc/rfc1997\n- RFC 8092 (BGP Large Communities): https://www.rfc-editor.org/rfc/rfc8092\n- Linux `ip-route(8)` man page: https://man7.org/linux/man-pages/man8/ip-route.8.html\n- FRRouting documentation: https://docs.frrouting.org/\n- BIRD documentation: https://bird.network.cz/?get_doc\n- Juniper ECMP overview: https://www.juniper.net/documentation/\n- Arista EOS ECMP documentation: https://www.arista.com/en/support/toi/eos\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Routing on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Routing is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Routing is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-route-table-mechanics",
+      "title": "1) Route table mechanics",
+      "level": 3
+    },
+    {
+      "id": "2-bgp-internals",
+      "title": "2) BGP internals",
+      "level": 3
+    },
+    {
+      "id": "3-bgp-convergence",
+      "title": "3) BGP convergence",
+      "level": 3
+    },
+    {
+      "id": "4-ecmp-equal-cost-multi-path",
+      "title": "4) ECMP (Equal-Cost Multi-Path)",
+      "level": 3
+    },
+    {
+      "id": "5-anycast",
+      "title": "5) Anycast",
+      "level": 3
+    },
+    {
+      "id": "6-nat-and-connection-tracking",
+      "title": "6) NAT and connection tracking",
+      "level": 3
+    },
+    {
+      "id": "7-common-routing-failure-patterns",
+      "title": "7) Common routing failure patterns",
+      "level": 3
+    },
+    {
+      "id": "8-routing-at-datacenter-scale",
+      "title": "8) Routing at datacenter scale",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-bgp-established-one-way-blackhole",
+      "title": "1) BGP established, one-way blackhole",
+      "level": 3
+    },
+    {
+      "id": "2-sudden-connection-resets-during-maintenance",
+      "title": "2) Sudden connection resets during maintenance",
+      "level": 3
+    },
+    {
+      "id": "3-intermittent-reachability-to-one-prefix",
+      "title": "3) Intermittent reachability to one prefix",
+      "level": 3
+    },
+    {
+      "id": "4-nat-gateway-appears-healthy-but-clients-cannot-open-new-flows",
+      "title": "4) NAT gateway appears healthy but clients cannot open new flows",
+      "level": 3
+    },
+    {
+      "id": "5-anycast-latencyregional-shift-anomaly",
+      "title": "5) Anycast latency/regional shift anomaly",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

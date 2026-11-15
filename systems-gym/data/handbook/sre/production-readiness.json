@@ -1,0 +1,111 @@
+{
+  "id": "sre/production-readiness",
+  "topic": "sre",
+  "pageId": "sre/production-readiness",
+  "pagePath": "sre/production-readiness.md",
+  "title": "Production Readiness",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [
+    "A service passes all PRR checklist items but fails its first load test at 80% of expected traffic. How does this happen?",
+    "A dependency has a 99.5% SLO. Your service targets 99.9%. What are the options for bridging this gap?",
+    "What is the minimum viable PRR for a service that needs to launch in 2 weeks with 1 engineer? What corners can you cut?",
+    "A training job's PRR shows the checkpoint restore has never been tested. Who owns this action item and what is the test?"
+  ],
+  "rawMarkdown": "# Production Readiness\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A service passes all PRR checklist items but fails its first load test at 80% of expected traffic. How does this happen?\n2. A dependency has a 99.5% SLO. Your service targets 99.9%. What are the options for bridging this gap?\n3. What is the minimum viable PRR for a service that needs to launch in 2 weeks with 1 engineer? What corners can you cut?\n4. A training job's PRR shows the checkpoint restore has never been tested. Who owns this action item and what is the test?\n\n## Mental Model\n\nA Production Readiness Review (PRR) is a structured reliability audit of a service before it carries production traffic. It is not a code review, a security audit, or a feature gate. Its only question is: **will this service operate reliably enough for us to take operational responsibility for it?**\n\nThe PRR works because it forces explicit answers to questions that would otherwise be answered implicitly (and often incorrectly) in production: \"what happens when the database connection pool is exhausted?\", \"how long does it take to roll back?\", \"does the alert actually fire when the service is down?\"\n\nA PRR that produces no blockers is usually a PRR that was not done carefully.\n\n## Control Flow / Architecture\n\n### PRR dimensions\n\n```\nArchitecture\n  ├─ Failure domain isolation: can one instance failing take down others?\n  ├─ Dependency map: all dependencies, their SLOs, and failure modes\n  └─ Data model: what state is persistent? What is lost on restart?\n\nCapacity\n  ├─ Sizing: compute, memory, storage at expected and peak load\n  ├─ Headroom: 20-30% reserve above peak\n  └─ Autoscaling: does it scale up in time? Does scale-up create thundering herd?\n\nMonitoring\n  ├─ SLIs defined and measured\n  ├─ Dashboards exist with correct data\n  └─ Alerts tested (alert fires when the service is actually broken)\n\nOn-call\n  ├─ Runbooks written per alert\n  ├─ Rotation exists\n  └─ Escalation path documented\n\nDeployment\n  ├─ Rollback mechanism exists and has been tested\n  ├─ Canary or progressive rollout configured\n  └─ Deployment time measured\n\nDisaster recovery\n  ├─ Backup policy defined\n  ├─ Restore tested (not just backup)\n  └─ RTO/RPO defined and achievable\n```\n\n## Internal Mechanics\n\n### 1. How a service passes the PRR checklist but fails at 80% load\n\nThe PRR checklist is necessary but not sufficient. Checklist items are typically binary (exists / does not exist). They do not verify calibration.\n\n**Common causes**:\n- **SLI thresholds set at the wrong level**: the alert exists (checklist passes) but fires only when error rate > 50% (which is after load test failure, not before).\n- **Capacity estimate used wrong units or wrong assumptions**: \"handles 1,000 req/s\" was measured against a cached response at 100 bytes; production requests are 10 KB and hit the database.\n- **Load test ran against the wrong environment**: staging used a different instance type, different database size, or different network topology than production.\n- **Dependencies were not load tested**: the service itself handles 100% load fine; the upstream database, cache, or model server cannot.\n- **Autoscaling has cold start latency**: the service can handle 100% load once scaled up, but takes 5 minutes to scale and the load test ramps in 30 seconds.\n\n**Correct interpretation**: a PRR checklist passing is a gate for whether the service is allowed to launch. A passing load test is a gate for whether the service is ready to launch. Both are required. They test different properties.\n\n### 2. Bridging the dependency SLO gap\n\nIf your service has a 99.9% SLO and depends on a service with a 99.5% SLO, the dependency will breach your SLO on its own roughly 3.6 hours per month (0.5% of a 30-day month). Your 43.8-minute budget is already consumed.\n\n**Options**:\n\n**1. Graceful degradation**: when the dependency is unavailable, the service falls back to a degraded but functional mode. Example: if the recommendation service is down, the inference API returns a default response instead of a personalized one. The user impact is reduced quality, not an error.\n\n```python\ntry:\n    result = await recommendation_service.get(user_id, timeout=0.5)\nexcept (TimeoutError, ServiceUnavailableError):\n    result = DEFAULT_RECOMMENDATION  # graceful degradation\n    metrics.increment(\"recommendation_service.fallback\")\n```\n\n**2. Caching**: cache responses from the dependency with an appropriate TTL. When the dependency is unavailable, serve stale cache. This requires deciding what staleness is acceptable.\n\n**3. Circuit breaker**: when the dependency fails repeatedly, stop calling it and serve the cached/default response immediately. This prevents cascading timeouts when the dependency is slow.\n\n**4. Negotiate a tighter dependency SLO**: work with the dependency team to improve their reliability to 99.9%. This requires a plan and timeline, not just a request.\n\n**5. Change your SLO**: if the dependency cannot meet the required reliability and graceful degradation is not possible, the service SLO must reflect the dependency constraint. Setting a 99.9% SLO against a 99.5% dependency without degradation is promising something you cannot deliver.\n\n**The mathematics of dependency SLOs**:\n```\nIf your SLO = 99.9% and you have N hard dependencies each at 99.9%:\n  Combined availability = 0.999^N\n  N=1: 99.9%\n  N=2: 99.8%\n  N=5: 99.5%\n  N=10: 99.0%\n```\nEach hard dependency that lacks graceful degradation erodes your achievable SLO.\n\n### 3. Minimum viable PRR (2 weeks, 1 engineer)\n\nWhen a 2-week timeline and 1-engineer constraint is real:\n\n**Cannot cut** (highest leverage):\n- [ ] At least one SLI defined and measured (1 hour).\n- [ ] At least one alert that fires when the service is broken (2 hours).\n- [ ] Rollback mechanism tested: can redeploy previous version in < 10 minutes (1 hour).\n- [ ] Escalation path: who to call if the on-call cannot resolve (30 minutes).\n- [ ] Runbook for the one alert (2 hours).\n\n**Can defer** (acceptable risk for limited scope launch):\n- Load test at 150% peak: defer if expected traffic is well below current infrastructure capacity. Replace with: \"monitor CPU/memory utilization for the first week and page if > 80%.\"\n- Full dependency mapping: reduce to \"list the 3 critical-path dependencies and confirm they have runbooks.\"\n- Backup/restore test: defer to 30 days post-launch. Document the deferral explicitly.\n- Shadow on-call: acceptable if the single engineer is the one going on call (they know the system).\n\n**The honest conversation**: \"we are launching with a reduced PRR. The risk we are accepting is: [specific list]. The mitigations are: [list]. We will address the deferred items within 30 days.\" Document this explicitly. Do not pretend the PRR is complete when it is not.\n\n### 4. Failure mode enumeration\n\nFor each dependency in the dependency map, explicitly answer:\n- **What is the failure mode?** (returns errors, times out, returns stale data, becomes unavailable entirely)\n- **What is the blast radius when this dependency fails?** (total outage, partial degradation, no user impact)\n- **Is there a circuit breaker, timeout, and fallback?** (each is a separate thing)\n\n**Timeout is the most neglected reliability primitive**: a service that does not set timeouts on all upstream calls will block goroutines/threads indefinitely during a dependency slowdown, exhausting its connection pool, and producing a cascading failure.\n\n```python\n# Wrong: no timeout\nresponse = requests.get(\"https://upstream.service/api\")\n\n# Right: timeout on every external call\nresponse = requests.get(\n    \"https://upstream.service/api\",\n    timeout=(3.0, 10.0)  # (connect timeout, read timeout)\n)\n```\n\n**PRR question**: \"What is the timeout on every downstream call in this service?\" If the answer is \"we use the default\" or \"I don't know,\" this is a blocker.\n\n### 5. AI infrastructure PRR specifics\n\n**For training jobs**:\n\n*Checkpoint validation*:\n- Does the training script checkpoint at regular intervals? (At minimum: every hour on a 24-hour job).\n- Has a checkpoint been restored successfully? (Not just \"checkpoints exist\" — \"we have run the restore and verified training resumed from the correct step.\")\n- What is the time to restore from the last checkpoint? (This determines the maximum compute-hours lost in a restart.)\n\n*Node failure recovery test*:\n- Deliberately kill one node mid-training using `kubectl delete pod --force`.\n- Does the job detect the failure and restart from checkpoint, or does it hang?\n- How long does recovery take?\n\n*Data pipeline throughput validation*:\n- Is the data loader fast enough that GPUs are never idle waiting for data?\n- Check: `nvidia-smi` GPU utilization during training should be > 85%. Sustained < 70% indicates a data pipeline bottleneck.\n\n**For inference services**:\n\n*KV cache sizing*:\n- KV cache requirement: `2 × num_layers × num_kv_heads × head_dim × bytes_per_element × max_context_tokens × max_concurrent_requests`.\n- Is the GPU memory allocation validated against this formula, or was it set by trial and error?\n- What happens when the KV cache is exhausted? (Graceful degradation: new requests are queued. Ungraceful: server OOMs and all in-flight requests fail.)\n\n*Latency under peak load*:\n- Load test at expected peak concurrent requests. Measure p50, p99, p99.9 latency.\n- Set the SLO based on this data, not on aspirational targets.\n\n### 6. PRR blockers vs observations\n\n**Blocker**: a finding that, if not addressed, makes it likely the service will cause an S1 or S2 incident within 90 days.\n- No rollback mechanism.\n- No monitoring (the team would not know if the service is broken).\n- A dependency with no timeout (cascading failure risk).\n- Capacity sizing that cannot handle current expected traffic.\n\n**Observation**: a finding that increases risk but does not represent an imminent threat.\n- Documentation incomplete.\n- Load tested to only 100% peak (not 150%).\n- Alert thresholds could be tightened.\n- Runbook is incomplete for one of five alerts.\n\nObservations should be addressed within 30 days post-launch. Blockers must be addressed before launch.\n\n## Operational Relevance\n\n- **PRRs are not checkboxes — they are conversations.** The value is in the discussion, not in the form being complete. A team that thoughtfully discusses failure modes for 2 hours and fills in no checklist has done more useful work than a team that fills in the checklist in 20 minutes without reflection.\n- **Rollback must be tested, not assumed.** \"We can roll back\" is not the same as \"we have rolled back and timed it.\" Untested rollback paths fail under incident pressure.\n- **PRRs create shared ownership.** A service that has been through a PRR has been reviewed by people who are not the original authors. This reduces the risk of \"only one person knows how this works.\"\n\n## Debugging / Failure Scenarios\n\n### Scenario: Load test passes but production fails at 60% of expected traffic\n\nThe load test environment does not match production. Common mismatches:\n1. **Database size**: the load test database has 10,000 rows; production has 100 million rows. Query plans are different.\n2. **Warm vs cold cache**: the load test ran after a warm-up period; production traffic started cold.\n3. **Network latency**: the load test ran within the same datacenter as the services; production routes through more network hops.\n4. **Traffic mix**: the load test sent uniform requests; production has a long tail of slow edge cases.\n\nFix: load tests should use production-representative data snapshots and run from the same network topology. The minimum is: \"explain why the load test environment is representative of production.\" If you cannot explain it, it is not.\n\n## Observability\n\n- **PRR completion rate**: fraction of services in production that have a completed PRR. Target: 100% of S1-path services.\n- **Blocker resolution time**: median days from PRR blocker identified to resolved. Alert if > 30 days.\n- **Post-launch incident rate for PRR'd services vs non-PRR'd services**: the most direct measure of PRR value. Expectation: services that went through a PRR have fewer S1/S2 incidents in their first 90 days.\n\n## References\n- Beyer et al. \"The Site Reliability Workbook\". Chapter 12 (production readiness review).\n- Squarespace Production Readiness Review checklist (publicly shared via talks).\n- Google \"Service Reliability Hierarchy\" (SRE Workbook chapter 1).\n- Chaos engineering: \"Chaos Engineering\" (Rosenthal, Jones). O'Reilly.\n\n## Labs\n- Hands-on lab: [production-readiness-review-lab.md](labs/production-readiness-review-lab.md)\n- Hands-on lab: [postmortem-writing-lab.md](labs/postmortem-writing-lab.md)\n- Incident drill: [fast-burn-rollout-drill.md](labs/fast-burn-rollout-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "prr-dimensions",
+      "title": "PRR dimensions",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-how-a-service-passes-the-prr-checklist-but-fails-at-80-load",
+      "title": "1. How a service passes the PRR checklist but fails at 80% load",
+      "level": 3
+    },
+    {
+      "id": "2-bridging-the-dependency-slo-gap",
+      "title": "2. Bridging the dependency SLO gap",
+      "level": 3
+    },
+    {
+      "id": "3-minimum-viable-prr-2-weeks-1-engineer",
+      "title": "3. Minimum viable PRR (2 weeks, 1 engineer)",
+      "level": 3
+    },
+    {
+      "id": "4-failure-mode-enumeration",
+      "title": "4. Failure mode enumeration",
+      "level": 3
+    },
+    {
+      "id": "5-ai-infrastructure-prr-specifics",
+      "title": "5. AI infrastructure PRR specifics",
+      "level": 3
+    },
+    {
+      "id": "6-prr-blockers-vs-observations",
+      "title": "6. PRR blockers vs observations",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-load-test-passes-but-production-fails-at-60-of-expected-traffic",
+      "title": "Scenario: Load test passes but production fails at 60% of expected traffic",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

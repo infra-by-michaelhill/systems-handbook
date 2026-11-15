@@ -1,0 +1,51 @@
+{
+  "id": "compute-platforms-foundations",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/foundations",
+  "pagePath": "compute-platforms/foundations.md",
+  "title": "Compute Platforms Foundations",
+  "estimatedDuration": "14m",
+  "script": "Here is the question that separates people who operate compute clusters from people who merely have access to one: a user reports that their 8-GPU job is pending, and sinfo shows 20 free GPUs across the fleet. Is the cluster full? The answer is almost certainly no, but the job still cannot run. Understanding why is the foundation of everything else in this section.\n\nThe mental model you need is that a compute cluster is a constrained optimization system with failure domains. The objective is not high utilization. The objective is maximizing delivered useful compute — GPU-hours that actually complete successfully. The constraints are resource shape, placement policy, and topology. And the decision loop that runs continuously inside every scheduler is a three-way tradeoff between utilization, fairness, and responsiveness. No policy optimizes all three simultaneously for all workloads. That impossibility is not a bug in any particular scheduler. It is the fundamental tension of shared compute.\n\nThink in three layers, because most operational confusion comes from mixing them. Layer one is resource inventory: what exists right now — free, allocated, drained, unhealthy. Layer two is placement policy: what should run next according to priority, fairness, quotas, and topology rules. Layer three is execution reality: what actually happens on nodes under failures, contention, and interference. Cluster design fails when operators optimize one layer and ignore the others. The classic example is high nominal utilization with poor job throughput. That almost always means placement policy or topology mismatch, not lack of hardware. The fleet is busy, but it is busy doing the wrong work, or doing work in the wrong shape.\n\nNow let me ground that in how scheduling actually works. A user submits a job with a resource vector: CPUs, memory, GPUs, walltime, constraints, and partition. The scheduler validates policy, computes priority, checks fit against current node and topology state, and either places the job or queues it. But here is what makes compute scheduling fundamentally different from, say, Kubernetes pod placement: the resource request is multidimensional. Scheduling is multidimensional bin packing, not single-resource queueing. A job that wants 8 GPUs on one node is not the same request as 8 GPUs across 8 nodes, even though both say 8 GPUs. Four GPUs across four nodes is not equivalent to four GPUs on one node for most training jobs, because the communication topology is completely different. That is why GPU count alone is almost never enough to reason about placement.\n\nThe 20-free-GPU puzzle from the opening makes sense now. Sixteen nodes each have one free GPU. That is 16 free GPUs aggregate. But an 8-GPU-per-node job cannot use any of them. The capacity exists. The shape does not. This is fragmentation, and it is the single most common reason that clusters with apparently free resources still have long queues. You cannot fix fragmentation by buying more hardware if the new hardware fragments the same way. You fix it by understanding request shapes, packing policy, and partition design.\n\nScheduler architectures differ in how they handle these tradeoffs. A monolithic scheduler like Slurm's controller owns all cluster state and makes all placement decisions centrally. That gives you global optimization and predictable policy enforcement, but it creates a central bottleneck and a single control-plane failure domain. A two-level scheduler like the Mesos model offers coarse resource bundles to framework schedulers, giving frameworks autonomy but weakening global packing and fairness. Shared-state schedulers let multiple schedulers race on shared state with optimistic concurrency — higher throughput but harder to reason about under contention. Federated schedulers treat independent clusters as separate domains with a routing layer on top, which buys fault containment and segmentation but sacrifices global optimality. You do not need to memorize these categories. You need to understand that every architecture is choosing where to put the complexity: in the central brain, in the framework, in the concurrency model, or in the routing layer.\n\nThe most important operational split is control plane versus data plane, and it matters because the incident response is completely different. The control plane is the scheduler, the submission API, the policy engine, and node state tracking. When it fails, running jobs usually continue but new placements and health transitions stall. The data plane is job processes, MPI and NCCL collectives, storage I/O, and network traffic. When it fails, jobs crash, collectives hang, or performance collapses. The first question in any cluster incident should always be: is this a placement and control issue, or an execution and data issue? If you skip that split, you will chase scheduler configuration when the problem is a bad NIC on one node, or you will restart daemons when the problem is a policy misconfiguration.\n\nCapacity math keeps this grounded. Utilization is allocated GPU time divided by total GPU time. A practical steady-state target for busy research clusters is roughly 80 to 90 percent. That number is not arbitrary. Below 80 percent, you are probably paying for hardware that is not earning its cost. Above 90 percent, you are probably starving urgent jobs, delaying maintenance, and creating queue tails that make the cluster feel unusable even though it is technically full. One hundred percent utilization is almost always a warning sign, not a success metric. It means there is no headroom for urgent work, no room for health maintenance, and no tolerance for demand spikes.\n\nQueue pressure tells a related story. Requested GPU-hours divided by available GPU-hours per time window tells you whether demand is outpacing supply. But the subtler metric is failure-adjusted delivery: allocated GPU-hours minus GPU-hours lost to failures. A cluster can show 85 percent utilization and still deliver poorly if 15 percent of allocated time is lost to node failures, storage timeouts, or collective hangs that force restarts. That gap between allocated and delivered is where the real cost hides.\n\nSo the foundation of compute platforms is this: a cluster is not a pool of interchangeable resources. It is a constrained system where shape, policy, and execution reality interact. Free capacity is not usable capacity unless the shape fits. High utilization is not high productivity unless delivered GPU-hours track allocated GPU-hours. And the scheduler is not just a queue — it is a policy engine that trades off utilization, fairness, and responsiveness every time it makes a placement decision. Once you see the cluster as a three-layer system — inventory, policy, execution — the debugging questions become much more precise, and the design decisions become much more intentional.",
+  "sections": [
+    {
+      "title": "The Constrained Optimization Model",
+      "text": "A compute cluster optimizes delivered useful compute under constraints of resource shape, placement policy, and topology — not just raw utilization.",
+      "startPercent": 0
+    },
+    {
+      "title": "Three Layers Of Cluster Behavior",
+      "text": "Resource inventory, placement policy, and execution reality are different operational surfaces. Mixing them is where most diagnostic confusion starts.",
+      "startPercent": 12
+    },
+    {
+      "title": "Multidimensional Bin Packing",
+      "text": "Scheduling is not single-resource queueing. GPU count, node shape, memory, and topology all constrain placement simultaneously.",
+      "startPercent": 24
+    },
+    {
+      "title": "Fragmentation Is The Shape Problem",
+      "text": "Free GPUs scattered across nodes do not help jobs that need them concentrated. Fragmentation is the most common reason clusters with free resources still have long queues.",
+      "startPercent": 38
+    },
+    {
+      "title": "Scheduler Architectures Choose Where Complexity Lives",
+      "text": "Monolithic, two-level, shared-state, and federated designs trade off global optimization, autonomy, throughput, and fault containment differently.",
+      "startPercent": 50
+    },
+    {
+      "title": "Control Plane Versus Data Plane",
+      "text": "Placement failures and execution failures need different incident responses. The first question in any cluster incident is which side you are on.",
+      "startPercent": 62
+    },
+    {
+      "title": "Capacity Math That Matters",
+      "text": "80 to 90 percent utilization is the practical target. 100 percent is a warning sign. And failure-adjusted delivery reveals the gap between busy and productive.",
+      "startPercent": 76
+    },
+    {
+      "title": "The Three-Layer Foundation",
+      "text": "Inventory, policy, and execution reality interact at every scheduling decision. Seeing the cluster as a three-layer system makes debugging precise and design intentional.",
+      "startPercent": 90
+    }
+  ]
+}

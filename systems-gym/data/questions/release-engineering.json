@@ -1,0 +1,738 @@
+{
+  "topic": "release-engineering",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "release-engineering-foundations-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/foundations",
+      "pagePath": "release-engineering/foundations.md",
+      "pageTitle": "Release Engineering Foundations",
+      "question": "What is the most important distinction in release engineering between a deployment and a release?",
+      "answer": "A deployment means the new software is running somewhere. A release means users are actually exposed to the new behavior. Feature flags make that distinction explicit by allowing code to be deployed everywhere while still releasing to 0% of users. That difference matters because a deployment problem is usually fixed with rollback, while a release problem may be fixed faster by disabling exposure.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "deployment",
+        "release",
+        "feature-flags",
+        "blast-radius"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/deployment-strategies.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Deployment vs release",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "deployment means code is running",
+        "release means users are exposed",
+        "the distinction changes the correct response path"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-foundations-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/foundations",
+      "pagePath": "release-engineering/foundations.md",
+      "pageTitle": "Release Engineering Foundations",
+      "question": "Why is a flaky CI pipeline a production reliability problem rather than just an annoying developer-experience issue?",
+      "answer": "Because the release system is itself part of production change control. High flake rates slow safe delivery, desensitize teams to failure signals, and turn real pipeline failures into background noise. A release pipeline that cannot be trusted increases both lead time and change risk.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "ci",
+        "flaky-tests",
+        "pipeline-reliability",
+        "release-velocity"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/ci-pipelines.md"
+      ],
+      "sourceSections": [
+        "CI/CD pipeline model",
+        "Operational Relevance",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "pipeline flakiness reduces trust in the signal",
+        "it slows and destabilizes release flow, not just developer convenience"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-foundations-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/foundations",
+      "pagePath": "release-engineering/foundations.md",
+      "pageTitle": "Release Engineering Foundations",
+      "question": "Why is rollback time one of the most important release-engineering design variables?",
+      "answer": "Because release survivability is governed by blast radius multiplied by detection time plus rollback time. A slow rollback keeps bad code live longer, increases user impact, and narrows the safe space for faster deployment. Fast rollback is one of the few controls that directly shrinks incident duration when the release is already bad.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "rollback",
+        "risk",
+        "mttr",
+        "release-design"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/deployment-strategies.md"
+      ],
+      "sourceSections": [
+        "Release risk model",
+        "Operational Relevance",
+        "Key Questions"
+      ],
+      "answerChecklist": [
+        "slow rollback directly extends user impact",
+        "rollback time is a core risk-control variable"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-foundations-q04",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/foundations",
+      "pagePath": "release-engineering/foundations.md",
+      "pageTitle": "Release Engineering Foundations",
+      "question": "Why does a staging environment that always passes still fail to prevent production incidents?",
+      "answer": "Because staging rarely reproduces real production traffic shape, data edge cases, dependency behavior, or scale. It validates that the artifact can run in a controlled environment, not that it is safe under real user conditions. Narrowing that gap requires shadow traffic, canaries, and production-aware validation rather than just more faith in staging.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "staging",
+        "production-gap",
+        "canaries",
+        "validation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/foundations.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "sourceSections": [
+        "Environment promotion pattern",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "staging differs in traffic, data, dependencies, and scale",
+        "production-aware checks are needed to close the gap"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-ci-pipelines-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/ci-pipelines",
+      "pagePath": "release-engineering/ci-pipelines.md",
+      "pageTitle": "CI Pipelines",
+      "question": "What is the real purpose of a CI pipeline for a serious engineering organization?",
+      "answer": "It is a reproducibility machine. Given the same source, it should produce the same build artifact and the same test result. Once it becomes environment-sensitive or timing-sensitive, it stops being a trustworthy quality gate and starts injecting noise into the release system.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "ci",
+        "reproducibility",
+        "hermetic-builds",
+        "quality-gates"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/ci-pipelines.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Hermetic builds",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "CI should make build and test outcomes reproducible",
+        "non-determinism turns pipeline signals into noise"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-ci-pipelines-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/ci-pipelines",
+      "pagePath": "release-engineering/ci-pipelines.md",
+      "pageTitle": "CI Pipelines",
+      "question": "Why is a hermetic build safer than a merely cached build?",
+      "answer": "Because caching only makes repeated builds faster, while hermeticity constrains the inputs so that the same source and declared dependencies always produce the same result. A cached build can still depend on undeclared network state, environment variables, or mutable dependencies. Hermeticity reduces invisible sources of drift; caching does not.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "hermetic-builds",
+        "caching",
+        "determinism",
+        "ci"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/ci-pipelines.md",
+        "release-engineering/artifact-management.md"
+      ],
+      "sourceSections": [
+        "Hermetic builds",
+        "Docker layer caching — why instruction order matters",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "hermetic builds constrain inputs for deterministic output",
+        "caching alone does not remove undeclared dependency drift"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-ci-pipelines-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/ci-pipelines",
+      "pagePath": "release-engineering/ci-pipelines.md",
+      "pageTitle": "CI Pipelines",
+      "question": "Why is retrying flaky tests usually a weak long-term fix?",
+      "answer": "Because it hides the instability instead of removing it. Retries make the pipeline greener at the cost of masking the flake rate, increasing CI time, and training engineers to distrust failing tests. Quarantine can be a temporary mitigation, but the real fix is to remove the nondeterminism.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "flaky-tests",
+        "retries",
+        "quarantine",
+        "ci"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/ci-pipelines.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Flaky tests",
+        "Quarantine process",
+        "Retry on failure hides flakiness"
+      ],
+      "answerChecklist": [
+        "retries conceal the failure signal",
+        "the long-term fix is eliminating the flake source"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-ci-pipelines-q04",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/ci-pipelines",
+      "pagePath": "release-engineering/ci-pipelines.md",
+      "pageTitle": "CI Pipelines",
+      "question": "Why is OIDC-based cloud credential issuance safer than static cloud keys in CI?",
+      "answer": "Because OIDC issues short-lived credentials at job runtime based on an attested CI identity instead of storing long-lived secrets in the pipeline configuration. That reduces blast radius, improves auditability, and removes the rotation burden of static credentials exposed to any code that runs in the job.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "security"
+      ],
+      "tags": [
+        "oidc",
+        "credentials",
+        "ci-security",
+        "cloud"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/ci-pipelines.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Secret handling",
+        "OIDC-based credential issuance",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "OIDC gives short-lived credentials at runtime",
+        "it reduces stored-secret exposure and simplifies rotation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-artifact-management-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/artifact-management",
+      "pagePath": "release-engineering/artifact-management.md",
+      "pageTitle": "Artifact Management",
+      "question": "Why must production deployments reference image digests instead of tags?",
+      "answer": "Because tags are mutable pointers, while digests identify one exact immutable artifact. If production is pinned to a tag and that tag is overwritten later, a pod restart or node replacement can pull different code than the rest of the fleet. Digest pinning is what makes deployed code identity stable over time.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "artifacts",
+        "digests",
+        "tags",
+        "immutability"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/artifact-management.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Tag mutability hazard",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "tags are mutable and digests are immutable",
+        "digest pinning prevents mixed-version restarts from tag overwrite"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-artifact-management-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/artifact-management",
+      "pagePath": "release-engineering/artifact-management.md",
+      "pageTitle": "Artifact Management",
+      "question": "What is the principle behind 'build once, promote many'?",
+      "answer": "The principle is that the exact same artifact digest should move across environments rather than being rebuilt for each one. Rebuilding introduces reproducibility drift and weakens the audit trail. Promotion copies trust and validation forward; rebuilding reopens uncertainty.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "promotion",
+        "artifacts",
+        "reproducibility",
+        "registries"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/artifact-management.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Artifact promotion",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "the same digest should cross environments unchanged",
+        "rebuilding reintroduces drift and weakens confidence"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-artifact-management-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/artifact-management",
+      "pagePath": "release-engineering/artifact-management.md",
+      "pageTitle": "Artifact Management",
+      "question": "Why is registry garbage-collection policy a production reliability concern rather than a storage-admin detail?",
+      "answer": "Because bad GC policy can delete artifacts or layers that a production rollback or restart still depends on. The failure then appears later, under pressure, when a node or pod needs to pull the supposedly available image. Artifact retention is therefore part of the rollback safety path, not just storage hygiene.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "registry-gc",
+        "rollback",
+        "artifact-retention",
+        "reliability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/artifact-management.md",
+        "release-engineering/deployment-strategies.md"
+      ],
+      "sourceSections": [
+        "Garbage collection and retention",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "GC can destroy rollback or restart paths if artifacts are still needed",
+        "retention policy is part of release survivability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-deployment-strategies-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/deployment-strategies",
+      "pagePath": "release-engineering/deployment-strategies.md",
+      "pageTitle": "Deployment Strategies",
+      "question": "What are the three variables every deployment strategy is trading off?",
+      "answer": "Blast radius, detection time, and rollback time. Every strategy changes how many users see the new version before confidence exists, how quickly bad behavior becomes visible, and how fast you can revert once you decide to do so. The strategy choice is really a risk-shaping choice across those three dimensions.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "deployment-strategies",
+        "blast-radius",
+        "detection",
+        "rollback"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/deployment-strategies.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Strategy comparison",
+        "Blast radius framework"
+      ],
+      "answerChecklist": [
+        "deployment strategies trade blast radius, detection time, and rollback time",
+        "none of them eliminate risk completely"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-deployment-strategies-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/deployment-strategies",
+      "pagePath": "release-engineering/deployment-strategies.md",
+      "pageTitle": "Deployment Strategies",
+      "question": "Why does blue-green rollback feel instant for stateless services but remain risky for stateful ones?",
+      "answer": "Because switching traffic back to blue is fast, but any writes that already hit green-backed state remain real. The traffic path can roll back in seconds while the data path cannot. For stateful systems, release rollback and data rollback are different problems with very different safety properties.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "data-systems"
+      ],
+      "tags": [
+        "blue-green",
+        "stateful-systems",
+        "rollback",
+        "data"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/deployment-strategies.md",
+        "release-engineering/schema-and-data-migrations.md"
+      ],
+      "sourceSections": [
+        "Blue/green deployment",
+        "Stateful application considerations",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "traffic rollback is fast",
+        "state written during green remains and makes rollback asymmetric"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-deployment-strategies-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/deployment-strategies",
+      "pagePath": "release-engineering/deployment-strategies.md",
+      "pageTitle": "Deployment Strategies",
+      "question": "Why should readiness probe behavior be treated as a rollout-speed and rollout-safety control, not just a pod-health detail?",
+      "answer": "Because readiness decides when new instances are allowed into traffic and when old ones can be removed. Slow or inaccurate readiness extends rollout time, delays rollback, and can either stall a safe rollout or let a bad one serve users too early. It is one of the main timing controls in rolling deployment behavior.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "readiness-probes",
+        "rollouts",
+        "kubernetes",
+        "deployment-speed"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/deployment-strategies.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "sourceSections": [
+        "Rolling deployment",
+        "Readiness probe as a safety mechanism",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "readiness gates when traffic and replica turnover are allowed",
+        "bad readiness settings distort rollout speed and safety"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-progressive-delivery-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/progressive-delivery",
+      "pagePath": "release-engineering/progressive-delivery.md",
+      "pageTitle": "Progressive Delivery",
+      "question": "What makes progressive delivery meaningfully different from a basic manual canary?",
+      "answer": "Progressive delivery makes promotion policy declarative and automated. Instead of a human watching dashboards and deciding ad hoc, the system evaluates explicit analysis rules and promotes or aborts based on them. That shifts risk from operator vigilance to analysis-template correctness.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "progressive-delivery",
+        "canaries",
+        "automation",
+        "analysis"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/progressive-delivery.md",
+        "release-engineering/deployment-strategies.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Argo Rollouts component model",
+        "Step progression"
+      ],
+      "answerChecklist": [
+        "promotion becomes declarative and automated",
+        "analysis policy correctness becomes part of release safety"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-progressive-delivery-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/progressive-delivery",
+      "pagePath": "release-engineering/progressive-delivery.md",
+      "pageTitle": "Progressive Delivery",
+      "question": "Why are baseline-relative canary thresholds usually safer than absolute thresholds?",
+      "answer": "Because they compare the canary to the currently healthy stable version under the same traffic conditions. Absolute thresholds can either fail healthy canaries on unusually bad days or pass unhealthy canaries on unusually good days. Relative thresholds usually map better to the actual question: is the new version worse than what is already serving?",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "canary-analysis",
+        "thresholds",
+        "baselines",
+        "progressive-delivery"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/progressive-delivery.md",
+        "observability/metrics.md"
+      ],
+      "sourceSections": [
+        "AnalysisTemplate design",
+        "Common traffic splitting misconfiguration",
+        "AnalysisRun failure modes"
+      ],
+      "answerChecklist": [
+        "baseline-relative thresholds compare the new version to real current behavior",
+        "absolute thresholds are more brittle under changing traffic conditions"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-progressive-delivery-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/progressive-delivery",
+      "pagePath": "release-engineering/progressive-delivery.md",
+      "pageTitle": "Progressive Delivery",
+      "question": "Why do `Inconclusive` canary analyses often point to an observability design problem rather than a rollout-engine bug?",
+      "answer": "Because they usually mean the analysis lacked enough real signal: too little canary traffic, missing labels, wrong query selectors, or NaN-producing measurements. The rollout engine is often doing exactly what it should when the metric evidence is ambiguous. The real fix is usually to improve the analysis inputs or rollout step design.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "inconclusive",
+        "argo-rollouts",
+        "metrics",
+        "analysisrun"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "release-engineering/progressive-delivery.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "AnalysisRun failure modes",
+        "AnalysisTemplate design",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "inconclusive often means insufficient or malformed signal",
+        "fix the analysis inputs or rollout design before blaming the controller"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "release-engineering-gitops-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/gitops",
+      "pagePath": "release-engineering/gitops.md",
+      "pageTitle": "GitOps",
+      "question": "What is the main operational promise of GitOps compared with imperative deployment?",
+      "answer": "GitOps makes Git the declared source of truth, so drift can be detected and rollback becomes a version-controlled state change instead of an ad hoc command sequence. That improves auditability, disaster recovery, and recovery consistency. The cluster is continuously reconciled toward declared intent rather than whatever someone last applied manually.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gitops",
+        "drift",
+        "audit",
+        "reconciliation"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/gitops.md",
+        "orchestration/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "Git holds declarative intended state",
+        "drift detection and rollback become systematic rather than ad hoc"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-schema-and-data-migrations-q01",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/schema-and-data-migrations",
+      "pagePath": "release-engineering/schema-and-data-migrations.md",
+      "pageTitle": "Schema and Data Migrations",
+      "question": "Why are schema and data migrations often riskier than ordinary code deploys?",
+      "answer": "Because they change persisted state semantics, and persisted state cannot usually be rolled back as quickly or symmetrically as code. Old binaries may no longer understand newly written data, partial backfills may create mixed state, and rollback safety becomes a compatibility problem rather than just a deployment problem. Code can revert quickly; data rarely can.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "data-systems",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "migrations",
+        "schema",
+        "rollback",
+        "compatibility"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "release-engineering/schema-and-data-migrations.md",
+        "release-engineering/deployment-strategies.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Rollback semantics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "migrations change persisted state, not just executable code",
+        "rollback is asymmetric because data may already have changed"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-schema-and-data-migrations-q02",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/schema-and-data-migrations",
+      "pagePath": "release-engineering/schema-and-data-migrations.md",
+      "pageTitle": "Schema and Data Migrations",
+      "question": "What does the expand-and-contract pattern actually protect against?",
+      "answer": "It protects against mixed-version fleets and rollback asymmetry by ensuring old and new readers or writers can coexist through an intermediate compatibility phase. You expand the schema or format first, move the fleet, backfill if needed, then contract only after the old assumptions are gone. Skipping the middle compatibility phase is what makes rollback unsafe.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "data-systems"
+      ],
+      "tags": [
+        "expand-and-contract",
+        "compatibility",
+        "migrations",
+        "mixed-fleets"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/schema-and-data-migrations.md",
+        "release-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Safe migration path",
+        "Expand and contract",
+        "Rollback semantics"
+      ],
+      "answerChecklist": [
+        "it protects compatibility during mixed-version operation",
+        "it makes pause and rollback safer before destructive cleanup"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "release-engineering-schema-and-data-migrations-q03",
+      "topic": "release-engineering",
+      "pageId": "release-engineering/schema-and-data-migrations",
+      "pagePath": "release-engineering/schema-and-data-migrations.md",
+      "pageTitle": "Schema and Data Migrations",
+      "question": "Why should a large backfill be treated like a production workload rather than a side task on the migration path?",
+      "answer": "Because it competes with real production traffic for database, storage, or network capacity and can silently become a load test against a critical system. A backfill needs rate limits, observability, resumability, and an explicit capacity budget. Treating it as 'just data cleanup' is how teams saturate primaries during a release.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "data-systems",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "backfills",
+        "capacity",
+        "migrations",
+        "rate-limits"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "release-engineering/schema-and-data-migrations.md",
+        "data-systems/operational-patterns.md"
+      ],
+      "sourceSections": [
+        "Backfill strategy",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "backfills consume real production resources",
+        "they need rate control, resumability, and dedicated observability"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

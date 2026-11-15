@@ -1,0 +1,117 @@
+{
+  "id": "service-architecture/sharding-discovery-and-config",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/sharding-discovery-and-config",
+  "pagePath": "service-architecture/sharding-discovery-and-config.md",
+  "title": "Sharding, Discovery, and Config",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "distributed-systems/consistency-models.md"
+  ],
+  "keyQuestions": [
+    "When should state be partitioned by hash, range, tenant, or topology?",
+    "How do shard maps, service discovery, and config distribution become hidden control planes?",
+    "What is the operational difference between moving traffic and moving ownership?",
+    "Why do discovery and config outages often manifest as application latency incidents first?",
+    "How do you rotate shard ownership safely without duplicate writers or black holes?",
+    "Which config changes require versioning, rollout, and rollback discipline equal to code changes?",
+    "How do you prevent one bad config push from becoming a fleet-wide outage?",
+    "What signals show skewed shard hot spots before they become pager noise?"
+  ],
+  "rawMarkdown": "# Sharding, Discovery, and Config\n\n## Key Questions\n1. When should state be partitioned by hash, range, tenant, or topology?\n2. How do shard maps, service discovery, and config distribution become hidden control planes?\n3. What is the operational difference between moving traffic and moving ownership?\n4. Why do discovery and config outages often manifest as application latency incidents first?\n5. How do you rotate shard ownership safely without duplicate writers or black holes?\n6. Which config changes require versioning, rollout, and rollback discipline equal to code changes?\n7. How do you prevent one bad config push from becoming a fleet-wide outage?\n8. What signals show skewed shard hot spots before they become pager noise?\n\n## Mental Model\nOnce a system grows beyond one owner or one node, it needs a map: where data lives, where services are reachable, and which configuration is authoritative. Sharding, discovery, and config are all mapping systems. They look like metadata, but operationally they are control planes. When these maps are stale, inconsistent, or rolled out unsafely, the data plane continues to run with the wrong assumptions and fails in confusing ways.\n\n## Control Flow / Architecture\nTypical control flow:\n\n1. Client or service resolves destination:\n   - shard map\n   - service discovery entry\n   - config bundle or feature policy\n2. Request is routed to an owner or replica set.\n3. Ownership or config may change:\n   - resharding\n   - rollout\n   - failover\n4. Clients refresh and converge over time.\n\nOperational distinctions:\n- **Routing** moves traffic.\n- **Ownership** moves authority.\n- **Config** changes behavior.\n\nIncidents happen when those three move on different timelines.\n\n## Internal Mechanics\n### Sharding\nCommon schemes:\n- hash sharding\n- range sharding\n- tenant sharding\n- topology-aware placement\n\nTradeoffs:\n- hash spreads load but makes range scans expensive\n- range preserves locality but creates hot keys and rebalance events\n- tenant shards isolate noisy neighbors but can waste capacity\n\n### Discovery\nDiscovery mechanisms usually provide:\n- endpoint set\n- health or readiness state\n- sometimes locality or zone hints\n\nFailure patterns:\n- stale endpoints after rollout\n- control-plane lag during rapid churn\n- health checks that mark gray-failing nodes healthy\n\n### Config distribution\nConfig can be:\n- baked into deploy artifact\n- pulled dynamically from control plane\n- watched and applied live\n\nLive config is powerful but dangerous. It needs:\n- schema validation\n- change review\n- staged rollout\n- rollback path\n- observability on applied version, not only intended version\n\n### Ownership transfer\nSafe ownership movement needs:\n- fencing or lease transfer\n- replay/catch-up semantics\n- read/write serving rules during transition\n- explicit convergence checks\n\nWithout those, resharding and failover become split-brain incidents wearing different names.\n\n### Hot spotting and skew\nShards rarely fail uniformly. Watch for:\n- key skew\n- tenant concentration\n- topology concentration\n- configuration causing sticky routing to a subset of backends\n\n## Operational Relevance\n- Metadata systems are often the first thing to harden in mature platforms because they silently bound every other service.\n- Discovery and config rollouts deserve the same discipline as application rollouts.\n- AI and HPC systems depend heavily on metadata correctness for model routing, cluster membership, queue ownership, and topology-aware placement.\n- Resharding plans should be judged by recovery and rollback mechanics, not only steady-state balance.\n\n## Debugging / Failure Scenarios\n### Scenario: only some clients fail after rollout\n- Likely stale discovery or partial config convergence.\n- Check:\n  - applied config version by instance\n  - client cache TTL\n  - endpoint set differences by zone\n\n### Scenario: one shard saturates while average load looks fine\n- Hot-key or placement skew.\n- Inspect:\n  - per-shard traffic and latency\n  - tenant distribution\n  - recent config or routing changes\n\n### Scenario: resharding caused duplicates and misses\n- Ownership transfer lacked fencing or transition rules.\n- Validate:\n  - shard-map version changes\n  - dual-writer windows\n  - replay or catch-up completion\n\n## Observability\n- per-shard traffic, latency, and error rate\n- shard skew and hottest key or tenant concentration\n- discovery update lag and endpoint set size\n- intended config version versus applied config version\n- ownership transition duration and failure count\n- cache TTL hit rate for discovery/config clients\n\nHigh-signal views:\n- shard heat map\n- config rollout convergence over time\n- endpoint churn versus request failure rate\n\n## References\n- [service-architecture/foundations.md](foundations.md)\n- [distributed-systems/consistency-models.md](../distributed-systems/consistency-models.md)\n- [distributed-systems/replication.md](../distributed-systems/replication.md)\n- [cloud-infrastructure/aws-core.md](../cloud-infrastructure/aws-core.md)\n- [orchestration/kubernetes-control-plane.md](../orchestration/kubernetes-control-plane.md)\n\n## Labs\n- Hands-on extension: add a static shard map to [deadline-budget-lab.md](labs/deadline-budget-lab.md) and force one shard to be slow; measure how quickly you can detect skew.\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Design prompt: document one config or discovery source in your environment that currently has production blast radius and describe the rollback path in exact steps.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "sharding",
+      "title": "Sharding",
+      "level": 3
+    },
+    {
+      "id": "discovery",
+      "title": "Discovery",
+      "level": 3
+    },
+    {
+      "id": "config-distribution",
+      "title": "Config distribution",
+      "level": 3
+    },
+    {
+      "id": "ownership-transfer",
+      "title": "Ownership transfer",
+      "level": 3
+    },
+    {
+      "id": "hot-spotting-and-skew",
+      "title": "Hot spotting and skew",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-only-some-clients-fail-after-rollout",
+      "title": "Scenario: only some clients fail after rollout",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-shard-saturates-while-average-load-looks-fine",
+      "title": "Scenario: one shard saturates while average load looks fine",
+      "level": 3
+    },
+    {
+      "id": "scenario-resharding-caused-duplicates-and-misses",
+      "title": "Scenario: resharding caused duplicates and misses",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

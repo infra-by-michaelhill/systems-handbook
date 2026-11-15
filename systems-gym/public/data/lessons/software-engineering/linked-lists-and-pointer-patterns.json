@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-linked-lists-and-pointer-patterns",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/linked-lists-and-pointer-patterns",
+  "pagePath": "software-engineering/linked-lists-and-pointer-patterns.md",
+  "title": "Linked Lists and Pointer Patterns",
+  "estimatedDuration": "7m",
+  "script": "Linked lists matter less because production Python uses them directly and more because they teach disciplined state rewrites. The useful questions are always the same: which node do I hold now, which node do I need next, and what links have I already changed.\n\nThat makes linked-list exercises a compact way to practice aliasing, local invariants, and safe in-place updates. Dummy nodes remove special-case head logic. Slow and fast pointers generalize to many problems beyond linked lists. Saving the next pointer before rewriting the current one is not trivia. It is the entire difference between preserving the remainder and losing it.\n\nIn real tooling, many of these problems should eventually be rewritten with ordinary Python containers. But the reasoning discipline carries over directly to mutable state machines and data-structure code everywhere else.",
+  "sections": [
+    {
+      "title": "Pointer State Discipline",
+      "text": "Linked-list work is mainly about tracking current, next, and already-rewritten state without losing the remainder of the structure.",
+      "startPercent": 0
+    },
+    {
+      "title": "Reusable Patterns",
+      "text": "Dummy nodes, slow and fast scans, and save-then-rewrite discipline make in-place manipulation much less error prone.",
+      "startPercent": 38
+    },
+    {
+      "title": "Reasoning Transfers Beyond Lists",
+      "text": "Even when production code uses different containers, the same aliasing and local-invariant habits still apply.",
+      "startPercent": 74
+    }
+  ]
+}

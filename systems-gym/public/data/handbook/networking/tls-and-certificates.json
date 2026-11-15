@@ -1,0 +1,143 @@
+{
+  "id": "networking/tls-and-certificates",
+  "topic": "networking",
+  "pageId": "networking/tls-and-certificates",
+  "pagePath": "networking/tls-and-certificates.md",
+  "title": "TLS and Certificates",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "After deploying a new internal CA, certs look installed but mTLS still fails. Is the problem trust distribution, EKU mismatch, SAN mismatch, or chain construction?",
+    "Why does enabling TLS 1.3 reduce handshake latency but still leave high CPU at peak connection rates?",
+    "Which parts of the TLS 1.3 handshake are still 1-RTT, and what exactly changes when 0-RTT is enabled?",
+    "Why does a cert chain work in browsers but fail in `curl`/Java clients?",
+    "How do session ticket key rollout mistakes create sudden CPU spikes across a load-balanced fleet?",
+    "When should you terminate TLS at the edge and forward plaintext internally versus re-encrypt hop-by-hop?",
+    "Why can ALPN misconfiguration break HTTP/2 or gRPC even when certificates validate correctly?",
+    "How do you design cert rotation that is frequent (short-lived certs/SVIDs) without creating availability risk?",
+    "Which TLS telemetry proves the bottleneck is handshake pressure, not backend business logic?",
+    "How do you triage OCSP stapling, time skew, and trust-store drift failures quickly in production?"
+  ],
+  "rawMarkdown": "# TLS and Certificates\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. After deploying a new internal CA, certs look installed but mTLS still fails. Is the problem trust distribution, EKU mismatch, SAN mismatch, or chain construction?\n2. Why does enabling TLS 1.3 reduce handshake latency but still leave high CPU at peak connection rates?\n3. Which parts of the TLS 1.3 handshake are still 1-RTT, and what exactly changes when 0-RTT is enabled?\n4. Why does a cert chain work in browsers but fail in `curl`/Java clients?\n5. How do session ticket key rollout mistakes create sudden CPU spikes across a load-balanced fleet?\n6. When should you terminate TLS at the edge and forward plaintext internally versus re-encrypt hop-by-hop?\n7. Why can ALPN misconfiguration break HTTP/2 or gRPC even when certificates validate correctly?\n8. How do you design cert rotation that is frequent (short-lived certs/SVIDs) without creating availability risk?\n9. Which TLS telemetry proves the bottleneck is handshake pressure, not backend business logic?\n10. How do you triage OCSP stapling, time skew, and trust-store drift failures quickly in production?\n\n## Mental Model\nTLS provides three properties:\n\n1. Confidentiality: encrypted channel between endpoints.\n2. Integrity: tamper detection for records in transit.\n3. Authentication: identity binding via X.509 certificates and trust anchors.\n\nAt scale, TLS is not only crypto. It is a distributed operational system:\n\n- certificate issuance and rotation\n- trust-store management\n- policy enforcement (protocol versions, ciphers, ALPN, mTLS)\n- failure handling under partial rollout\n\n## Control Flow / Architecture\nTypical server-side TLS path:\n\n1. Client opens transport connection to server/LB.\n2. TLS handshake negotiates version, key exchange, cipher suite, and ALPN.\n3. Server cert chain is validated by client trust store.\n4. Session keys derived; encrypted application data starts.\n5. Session may later resume using ticket/session identifier.\n\nWhere state lives:\n\n- cert/private key: endpoint or termination proxy\n- trust anchors/intermediates: client trust stores + server chain bundle\n- resumption state: ticket keys (stateless tickets) or shared session cache\n\nCommon deployment patterns:\n\n- edge TLS termination at LB/proxy\n- re-encryption to backend (mTLS or one-way TLS)\n- service mesh sidecars (Envoy) handling transparent mTLS\n\n## Internal Mechanics\n### 1) TLS 1.3 handshake mechanics\nMajor changes vs TLS 1.2:\n\n- RSA key exchange removed; (EC)DHE provides forward secrecy by default.\n- full handshake reduced to 1-RTT in normal case (versus typical 2-RTT class in TLS 1.2).\n- integrated 0-RTT resumption path.\n- reduced/simplified cipher suite space; many handshake messages encrypted earlier.\n\nNominal TLS 1.3 full 1-RTT exchange:\n\n1. `ClientHello` (versions, cipher suites, key share, ALPN, extensions).\n2. `ServerHello` (chosen parameters, key share).\n3. Server encrypted flight: `{EncryptedExtensions, Certificate, CertificateVerify, Finished}`.\n4. Client sends `{Finished}`.\n5. Application data can flow encrypted.\n\nKey derivation:\n\n- ECDHE produces shared secret.\n- HKDF expands secret into handshake/application traffic keys.\n- Forward secrecy means compromise of long-term certificate key does not decrypt old captures.\n\n0-RTT resumption:\n\n- client sends early data using PSK/session ticket context before full handshake completion.\n- server can decrypt early data without waiting for an extra round trip.\n- saves RTT for eligible requests.\n- replay risk exists; treat 0-RTT requests as replayable and restrict to idempotent operations.\n\n### 2) Certificate chains and PKI\nX.509 fields that matter operationally:\n\n- subject / issuer\n- public key\n- validity (`notBefore`, `notAfter`)\n- SAN extension (hostname/IP identities)\n- key usage / extended key usage\n- signature algorithm and signature\n\nChain of trust:\n\n- leaf cert (service identity) -> intermediate CA(s) -> root CA.\n- intermediates isolate root key exposure; compromised intermediate can be revoked without replacing global root trust.\n\nVerification checks:\n\n1. signature chain builds to trusted root.\n2. validity window includes current time.\n3. SAN/CN matches target identity (SAN is authoritative in modern validation).\n4. revocation/policy checks pass (CRL/OCSP, policy engine dependent).\n\nOCSP stapling note:\n\n- stapling lets the server present recent OCSP status during the handshake, avoiding a separate client-side revocation fetch and reducing both latency and soft-fail ambiguity.\n\nTrust stores:\n\n- OS (`ca-certificates`, `/etc/ssl/certs`)\n- NSS/Firefox\n- Java keystore\n- platform drift between stores is a frequent fleet issue.\n\nPrivate PKI:\n\n- internal CA stacks (Vault PKI, CFSSL, cert-manager + private issuer).\n- internal root/intermediate must be distributed to every client that validates mTLS peers.\n\n### 3) mTLS (Mutual TLS)\nWhat mTLS adds:\n\n- server authenticates to client (standard TLS).\n- client also presents certificate; server validates client identity against trusted CA/policy.\n\nUse cases:\n\n- service-to-service auth in meshes (for example Istio and Linkerd), zero-trust networks\n- privileged API clients\n- East/West traffic identity enforcement\n\nOperational requirements:\n\n- both sides need valid certs from trusted chain.\n- EKU and policy must match purpose (client auth vs server auth).\n- coordinated rotation is required to avoid partial-trust outages.\n\nService mesh model:\n\n- sidecar proxies (commonly Envoy) terminate and originate TLS for workload transparently.\n- SPIFFE/SPIRE provide workload identities (`spiffe://...`) and SVID certificates.\n\n### 4) Certificate lifecycle management\nValidity periods:\n\n- historical public-web certs were commonly 2-year class.\n- modern browser ecosystem reduced this to roughly 1-year class (about 398 days in current policy).\n- Let's Encrypt commonly issues 90-day certs.\n- internal systems may use even shorter-lived certs for risk reduction.\n\nACME automation:\n\n- protocol for automated issuance/renewal.\n- challenge types: `HTTP-01`, `DNS-01` (and others depending CA).\n- Kubernetes integration commonly via cert-manager controllers.\n\nRotation mechanics:\n\n- new cert must be loaded before old expiration.\n- graceful reload avoids dropping active TLS sessions.\n- existing resumed sessions may continue briefly with prior ticket context while new handshakes use new cert chain.\n- SPIFFE SVID lifetimes can be very short (hour-scale), requiring robust automation and clock hygiene.\n\ncert-manager operational objects:\n\n- `Certificate`\n- `Issuer` / `ClusterIssuer`\n- supports public ACME issuers and private PKI backends (e.g., Vault).\n\n### 5) TLS session resumption\nSession tickets (stateless on server farm):\n\n- server issues encrypted ticket to client.\n- client presents ticket on reconnect; server recovers session context.\n- ticket encryption key consistency/rotation across fleet is critical.\n\nSession IDs (stateful):\n\n- server stores session state indexed by ID.\n- across multi-node pool, requires shared cache (for example Redis) or sticky routing to preserve hit rate.\n\nPerformance impact:\n\n- resumption avoids expensive full handshake path.\n- 0-RTT (where safe) further cuts latency for reconnect-heavy traffic.\n\n### 6) Cipher suites and ALPN\nTLS 1.3 suites:\n\n- reduced to five standardized suites:\n  - `TLS_AES_128_GCM_SHA256`\n  - `TLS_AES_256_GCM_SHA384`\n  - `TLS_CHACHA20_POLY1305_SHA256`\n  - `TLS_AES_128_CCM_SHA256`\n  - `TLS_AES_128_CCM_8_SHA256`\n- datacenter deployments most often use the first three.\n- key exchange/signature negotiation moved to dedicated extensions (not encoded in suite name like older TLS).\n\nALPN:\n\n- negotiated in ClientHello/ServerHello extension path.\n- selects app protocol such as `h2`, `http/1.1`, `h3`.\n- gRPC over TLS typically depends on `h2`; wrong ALPN often appears as app/proxy failure, not cert failure.\n\nTLS 1.2 risks in legacy estates:\n\n- weak/obsolete suites may remain enabled (RC4, export-era compatibility issues, NULL cipher class in misconfigured stacks).\n- client/server cipher preference order changes observed behavior and interoperability.\n\n### 7) TLS performance at scale\nHandshake cost:\n\n- asymmetric cryptography dominates setup path.\n- rough order-of-magnitude figures are workload/hardware dependent (e.g., RSA 2048 ~1 ms, ECDSA P-256 ~0.1 ms, plus shared ECDH cost).\n\nConnection-rate dynamics:\n\n- high new-connection rate can saturate CPU even when steady-state throughput appears moderate.\n- keep-alive, pooling, and resumption are critical controls.\n\nOffload options:\n\n- dedicated hardware/SmartNIC/ASIC TLS offload.\n- kTLS moves record data path into kernel/NIC while handshake/control often remain userspace.\n\nTermination topology:\n\n- edge termination + plaintext backend can reduce cost but expands trust boundary.\n- re-encryption to backend improves defense-in-depth at CPU/latency cost.\n- double encryption may be justified for tenant isolation/compliance.\n\n### 8) Common TLS failure modes\n- Certificate expired: handshake fails; clock skew can make \"valid\" cert appear expired/not-yet-valid.\n- Hostname mismatch: SAN does not include requested name.\n- Incomplete chain: server omits required intermediate; browsers may auto-fetch via AIA while strict clients fail.\n- Untrusted root: internal CA not installed in client trust store.\n- Session ticket key mismatch: resumption miss spikes after uneven rollout; CPU rises due to full handshakes.\n- Version negotiation failure: client/server protocol constraints incompatible (TLS 1.2 vs 1.3 policy mismatch).\n- OCSP stapling failure: missing/expired staple can fail strict clients, especially with must-staple semantics.\n\n## Operational Relevance\n- TLS correctness is a hard dependency for every request path in modern service stacks.\n- Most outages are policy/distribution problems (trust stores, rotation sequencing, version/cipher mismatch), not crypto primitive failures.\n- mTLS raises security posture but increases coordination complexity between identity, issuance, rollout, and observability systems.\n- Performance depends on connection reuse/resumption strategy as much as raw CPU capacity.\n\n## Debugging / Failure Scenarios\n### 1) New internal CA deployed, mTLS still failing\n1. Verify clients trust the issuing root/intermediate actually used by peer certs.\n2. Check SAN/EKU policy (`clientAuth`/`serverAuth`) on both sides.\n3. Confirm full chain presentation by server/sidecar.\n4. Validate system clocks and cert validity windows.\n\n### 2) Sudden handshake CPU spike after deployment\n1. Check session resumption hit rate before/after rollout.\n2. Verify ticket key synchronization/rotation across fleet.\n3. Confirm keep-alive and upstream connection pooling behavior.\n4. Inspect whether protocol downgrade/ALPN mismatch disabled reuse.\n\n### 3) Browser works, CLI/Java fails\n1. Test with `openssl s_client -showcerts` to inspect served chain.\n2. Compare client trust stores (OS vs Java vs NSS).\n3. Check AIA-fetch assumptions and missing intermediates.\n4. Validate hostname/SAN and SNI behavior.\n\n### 4) gRPC handshake succeeds but calls fail\n1. Check ALPN negotiated protocol is `h2`.\n2. Confirm proxy upstream/downstream TLS settings align.\n3. Inspect mTLS authorization policy (SPIFFE ID trust domain, SAN matching).\n4. Correlate with stream reset/error codes at proxy layer.\n\n### 5) Intermittent expiry errors across fleet\n1. Identify skewed node clocks/NTP drift.\n2. Compare cert versions and rollout status by instance.\n3. Verify reload hooks actually applied new cert/key.\n4. Check overlapping validity windows during rotation.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# Inspect handshake, ALPN, and certificate chain\nopenssl s_client -connect api.example.com:443 -servername api.example.com -showcerts -alpn h2\nopenssl s_client -connect api.example.com:443 -tls1_3\n\n# Parse cert fields quickly\nopenssl x509 -in cert.pem -noout -text\nopenssl x509 -in cert.pem -noout -dates -issuer -subject -ext subjectAltName\nopenssl x509 -in cert.pem -noout -enddate\n\n# OCSP stapling visibility\nopenssl s_client -connect api.example.com:443 -servername api.example.com -status\n\n# Runtime socket view\nss -tnp state established '( sport = :443 or dport = :443 )'\n\n# Fast client-side negotiation check\ncurl -vI https://api.example.com\n```\n\nMetrics to track:\n\n1. Handshake rate and handshake latency percentile.\n2. Full-handshake vs resumed-session ratio.\n3. TLS version and cipher distribution.\n4. ALPN negotiation distribution (`h2` vs `http/1.1`).\n5. Certificate expiry horizon and issuance/renewal failure counts.\n6. mTLS auth failure reason codes (trust, SAN/EKU, policy).\n\n## References\n- RFC 8446 (TLS 1.3): https://www.rfc-editor.org/rfc/rfc8446\n- RFC 5280 (X.509 PKI): https://www.rfc-editor.org/rfc/rfc5280\n- RFC 7301 (ALPN): https://www.rfc-editor.org/rfc/rfc7301\n- RFC 8555 (ACME): https://www.rfc-editor.org/rfc/rfc8555\n- SPIFFE/SPIRE specifications: https://spiffe.io/docs/latest/spiffe-about/overview/\n- cert-manager documentation: https://cert-manager.io/docs/\n- OpenSSL `s_client` reference: https://www.openssl.org/docs/manmaster/man1/openssl-s_client.html\n- Let's Encrypt documentation: https://letsencrypt.org/docs/\n- Cloudflare TLS 1.3 overview: https://blog.cloudflare.com/rfc-8446-aka-tls-1-3/\n- Brendan Gregg TLS/performance analysis resources (including Systems Performance): https://www.brendangregg.com/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from TLS and Certificates on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where TLS and Certificates is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where TLS and Certificates is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-tls-13-handshake-mechanics",
+      "title": "1) TLS 1.3 handshake mechanics",
+      "level": 3
+    },
+    {
+      "id": "2-certificate-chains-and-pki",
+      "title": "2) Certificate chains and PKI",
+      "level": 3
+    },
+    {
+      "id": "3-mtls-mutual-tls",
+      "title": "3) mTLS (Mutual TLS)",
+      "level": 3
+    },
+    {
+      "id": "4-certificate-lifecycle-management",
+      "title": "4) Certificate lifecycle management",
+      "level": 3
+    },
+    {
+      "id": "5-tls-session-resumption",
+      "title": "5) TLS session resumption",
+      "level": 3
+    },
+    {
+      "id": "6-cipher-suites-and-alpn",
+      "title": "6) Cipher suites and ALPN",
+      "level": 3
+    },
+    {
+      "id": "7-tls-performance-at-scale",
+      "title": "7) TLS performance at scale",
+      "level": 3
+    },
+    {
+      "id": "8-common-tls-failure-modes",
+      "title": "8) Common TLS failure modes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-new-internal-ca-deployed-mtls-still-failing",
+      "title": "1) New internal CA deployed, mTLS still failing",
+      "level": 3
+    },
+    {
+      "id": "2-sudden-handshake-cpu-spike-after-deployment",
+      "title": "2) Sudden handshake CPU spike after deployment",
+      "level": 3
+    },
+    {
+      "id": "3-browser-works-clijava-fails",
+      "title": "3) Browser works, CLI/Java fails",
+      "level": 3
+    },
+    {
+      "id": "4-grpc-handshake-succeeds-but-calls-fail",
+      "title": "4) gRPC handshake succeeds but calls fail",
+      "level": 3
+    },
+    {
+      "id": "5-intermittent-expiry-errors-across-fleet",
+      "title": "5) Intermittent expiry errors across fleet",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

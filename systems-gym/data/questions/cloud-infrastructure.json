@@ -1,0 +1,527 @@
+{
+  "topic": "cloud-infrastructure",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "cloud-infrastructure-foundations-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/foundations",
+      "pagePath": "cloud-infrastructure/foundations.md",
+      "pageTitle": "Cloud Infrastructure Foundations",
+      "question": "Why is an Availability Zone failure mostly an architecture test rather than a generic 'cloud outage' test?",
+      "answer": "Because AZ survival depends on what you actually placed across AZ boundaries before the failure. If subnets, node groups, load balancer targets, NAT paths, and stateful tiers were only ever single-AZ in practice, the cloud did not remove that blast radius for you. An AZ failure mainly reveals whether you designed for multi-AZ steady state instead of only assuming it from the VPC diagram.\n\nThe useful first split is which tiers truly span AZs and which were only named as if they did.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "availability-zones",
+        "resilience",
+        "failure-domains"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "multi-AZ only works if critical tiers actually span AZs",
+        "steady-state placement determines failover behavior"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-foundations-q02",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/foundations",
+      "pagePath": "cloud-infrastructure/foundations.md",
+      "pageTitle": "Cloud Infrastructure Foundations",
+      "question": "Why is a public subnet not the same thing as a publicly reachable service?",
+      "answer": "Because subnet type only describes routing capability, not whether a workload is exposed end to end. Public reachability still depends on route tables, internet-facing load balancers, security groups, NACLs, target registration, and application-level exposure. A workload can live behind a public ingress path while remaining in a private subnet, and that is usually the safer design.\n\nThe operational point is that reachability is a graph of controls, not a single subnet label.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "networking",
+        "subnets",
+        "reachability"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/aws-core.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "subnet type is routing capability, not exposure policy",
+        "public reachability depends on multiple network and security controls"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-foundations-q03",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/foundations",
+      "pagePath": "cloud-infrastructure/foundations.md",
+      "pageTitle": "Cloud Infrastructure Foundations",
+      "question": "A team says a managed service is too expensive because its hourly bill is higher than the EC2 alternative. What is the correct engineering response?",
+      "answer": "Compare total operating cost, not only the service line item. Managed services often buy down toil, patching, failover automation, backups, and replacement during hardware faults. If the self-managed option requires significant operator time or carries more failure risk, the cheaper hourly number can still be the more expensive operating model.\n\nThe correct question is what cost and reliability shift you get at the responsibility boundary, not which SKU has the lowest sticker price.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "managed-services",
+        "toil",
+        "cost"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/cost-engineering.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "compare total operating cost rather than raw hourly price",
+        "include toil and failure automation in the decision"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-foundations-q04",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/foundations",
+      "pagePath": "cloud-infrastructure/foundations.md",
+      "pageTitle": "Cloud Infrastructure Foundations",
+      "question": "Your cloud bill triples in 60 days. What is the right first-pass investigation order before digging into single resources?",
+      "answer": "Start top-down with spend shape. Check cost by service, then by account and environment, then by tags such as team or project, then by usage dimensions like hours, requests, and data transfer, and only then inspect individual resources. This sequence tells you whether the spike is compute growth, network transfer, request amplification, forgotten environments, or something else entirely.\n\nIf you start with isolated resources first, you usually lose the actual pattern that explains the bill.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cost",
+        "billing",
+        "triage"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/cost-engineering.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "inspect cost by service first",
+        "then account, environment, and tag dimensions",
+        "use usage-shape before resource-level digging"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "cloud-infrastructure-aws-core-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/aws-core",
+      "pagePath": "cloud-infrastructure/aws-core.md",
+      "pageTitle": "AWS Core",
+      "question": "An EC2 instance cannot reach S3. What is the fastest useful order to debug the path?",
+      "answer": "First confirm the intended path and name resolution: is the instance supposed to use a gateway endpoint, interface endpoint, or NAT path. Then check route tables for the source subnet, then security-group egress, then NACLs only if subnet policy is actually in play, then verify the instance role credentials with STS, and finally inspect bucket and endpoint policy. This order separates path failures from identity failures quickly.\n\nMixing IAM, routes, and bucket policy all at once usually hides the real break.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "aws",
+        "s3",
+        "routing",
+        "iam"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/aws-core.md",
+        "cloud-infrastructure/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "establish whether the path is endpoint or NAT based",
+        "check routes and security groups before deep NACL work",
+        "separate network-path failure from IAM or bucket-policy failure"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "cloud-infrastructure-aws-core-q02",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/aws-core",
+      "pagePath": "cloud-infrastructure/aws-core.md",
+      "pageTitle": "AWS Core",
+      "question": "What security problem does IMDSv2 primarily address, and what commonly breaks when it is enforced?",
+      "answer": "IMDSv2 primarily reduces metadata abuse through SSRF-style and poorly isolated process paths by requiring a session token before metadata access. The older patterns that often break are bootstrap scripts or agents that curl metadata directly without first requesting a token, older SDKs, and container flows with incorrect hop-limit or metadata-proxy assumptions.\n\nOperationally, IMDSv2 is a security hardening step that often reveals outdated bootstrapping logic.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "imdsv2",
+        "metadata",
+        "security"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/aws-core.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "IMDSv2 reduces metadata abuse and SSRF-style exposure",
+        "older tokenless bootstrap or SDK patterns commonly break"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-aws-core-q03",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/aws-core",
+      "pagePath": "cloud-infrastructure/aws-core.md",
+      "pageTitle": "AWS Core",
+      "question": "A pod in EKS needs to write to S3. What pieces have to line up for that to work securely?",
+      "answer": "You need a least-privilege IAM policy, a role trusted by the cluster identity path such as IRSA or EKS Pod Identity, a Kubernetes service account bound to the workload, and a valid network path to S3 through endpoints or NAT. Identity success without network reachability still fails, and network reachability without the right role trust still fails.\n\nThe useful mental model is identity plane plus network plane plus workload binding, all three together.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "eks",
+        "irsa",
+        "s3",
+        "iam"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/aws-core.md",
+        "security/identity-and-access.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "least-privilege IAM role and trust relationship",
+        "service account bound to the workload",
+        "working network path to S3"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "cloud-infrastructure-aws-core-q04",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/aws-core",
+      "pagePath": "cloud-infrastructure/aws-core.md",
+      "pageTitle": "AWS Core",
+      "question": "Why does `iam:PassRole` cause so many deployment failures even when an engineer can create the target resource?",
+      "answer": "Because creating a resource and attaching the role that resource will assume are separate permissions. A deployer may be allowed to create an EC2 instance, node group, or managed service, but still fail because it cannot pass the execution role into that service. The failure is not the service creation itself; it is the authorization boundary around delegated identity.\n\nThis is why many 'mysterious AWS deploy failures' are actually identity-graph failures.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "iam",
+        "passrole",
+        "deployments"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/aws-core.md",
+        "security/identity-and-access.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "resource creation and delegated role attachment are separate permissions",
+        "many deployment failures are really identity-graph failures"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-iac-and-terraform-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/iac-and-terraform",
+      "pagePath": "cloud-infrastructure/iac-and-terraform.md",
+      "pageTitle": "IaC and Terraform",
+      "question": "A Terraform plan wants to destroy and recreate a resource. What should you prove before merging?",
+      "answer": "Read the exact attribute causing replacement and prove whether the destroy or recreate comes from an immutable argument change, a resource-address change from `count`, `for_each`, or refactor, or a provider-behavior change. Until you know which of those is true, you do not know whether this is intended change, refactor damage, or provider surprise.\n\nThe point of plan review is not merely noticing replacement. It is understanding why Terraform believes identity must change.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "terraform",
+        "replacement",
+        "state"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/iac-and-terraform.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "identify the exact replace-causing attribute",
+        "separate immutable-change, address-change, and provider-change causes"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "cloud-infrastructure-iac-and-terraform-q02",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/iac-and-terraform",
+      "pagePath": "cloud-infrastructure/iac-and-terraform.md",
+      "pageTitle": "IaC and Terraform",
+      "question": "Why is Terraform state the most dangerous file in the estate?",
+      "answer": "Because state is the live mapping between configuration and real provider objects. If it is lost, corrupted, or modified casually, Terraform no longer knows which real resources belong to which addresses. That can turn normal applies into accidental replacement, drift, or an internally inconsistent view of reality.\n\nConfiguration without valid state is incomplete control. State without reviewed configuration is also unsafe. The danger is in the mismatch between the two.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "terraform",
+        "state",
+        "drift"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/iac-and-terraform.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "state maps code to real cloud objects",
+        "bad state breaks Terraform's understanding of identity and drift"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-kubernetes-at-scale-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/kubernetes-at-scale",
+      "pagePath": "cloud-infrastructure/kubernetes-at-scale.md",
+      "pageTitle": "Kubernetes at Scale",
+      "question": "Pending pods are not triggering scale-up. What is the fastest useful question to ask first?",
+      "answer": "Ask whether the pod is unschedulable because additional capacity could fix it, or because the pod describes a node that does not exist in any allowed pool. If no node group or provisioner matches the selectors, tolerations, resource shape, and extended-resource requirements, autoscaling is behaving correctly. The workload has asked for an impossible node.\n\nThat is the key split before you blame Cluster Autoscaler or Karpenter.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "autoscaling",
+        "pending-pods"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/kubernetes-at-scale.md",
+        "orchestration/kubernetes-scheduling.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "separate capacity-fixable pending pods from impossible scheduling constraints",
+        "check whether any provisioner or node pool can satisfy the pod shape"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "cloud-infrastructure-kubernetes-at-scale-q02",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/kubernetes-at-scale",
+      "pagePath": "cloud-infrastructure/kubernetes-at-scale.md",
+      "pageTitle": "Kubernetes at Scale",
+      "question": "Why do PodDisruptionBudgets not make a 48-hour training job interruption-safe during upgrades?",
+      "answer": "Because PDBs only govern voluntary disruption paths such as drain or controlled rollout. They do not protect against node crashes, hard terminations, or any job semantics beyond eviction decisions. For long-running training, interruption safety depends on how the workload checkpoints and resumes, or whether you leave the old nodes running until jobs finish.\n\nKubernetes cannot turn a non-checkpointable job into an interruption-safe one through PDBs alone.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "pdb",
+        "training-jobs",
+        "upgrades"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "cloud-infrastructure/kubernetes-at-scale.md",
+        "orchestration/cluster-upgrades-and-node-lifecycle.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "PDBs cover voluntary disruption only",
+        "job checkpointability or node preservation determines real interruption safety"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-cost-engineering-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/cost-engineering",
+      "pagePath": "cloud-infrastructure/cost-engineering.md",
+      "pageTitle": "Cost Engineering",
+      "question": "Why can a lower hourly price still yield a higher cost per successful training run?",
+      "answer": "Because effective training cost depends on both price and success probability. Spot or cheaper capacity is only actually cheaper if the workload can checkpoint and resume without too much recompute. If interruptions increase restart risk or lost work enough, the cost per successful completion can rise even while hourly sticker price falls.\n\nThe right metric is cost per successful outcome, not cost per hour in isolation.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "spot",
+        "training",
+        "unit-economics"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/cost-engineering.md",
+        "cloud-infrastructure/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "include interruption and recompute cost in the calculation",
+        "optimize for cost per successful run rather than hourly rate alone"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cloud-infrastructure-cost-engineering-q02",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/cost-engineering",
+      "pagePath": "cloud-infrastructure/cost-engineering.md",
+      "pageTitle": "Cost Engineering",
+      "question": "You have 80% stable inference demand and 20% bursty training demand. How should that shape commitment strategy?",
+      "answer": "Commit near the durable inference floor after rightsizing, and keep bursty training mostly flexible. Savings Plans and reserved capacity should buy down stable serving demand, not temporary peaks or workloads you expect to move, shrink, or place on Spot. Overcommitting against the blended average usually locks in the wrong capacity shape.\n\nThe correct commitment boundary follows demand stability, not simple historical total spend.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "savings-plans",
+        "commitments",
+        "inference",
+        "training"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "cloud-infrastructure/cost-engineering.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "commit against the durable serving baseline",
+        "leave bursty training demand flexible",
+        "avoid committing to temporary peaks"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "cloud-infrastructure-hybrid-and-bare-metal-q01",
+      "topic": "cloud-infrastructure",
+      "pageId": "cloud-infrastructure/hybrid-and-bare-metal",
+      "pagePath": "cloud-infrastructure/hybrid-and-bare-metal.md",
+      "pageTitle": "Hybrid and Bare Metal",
+      "question": "What is the hardest part of hybrid infrastructure: deploying to two places or keeping one operating model across them?",
+      "answer": "The hard part is keeping one operating model across different control boundaries. Cloud and bare metal can each work independently, but hybrid becomes painful when identity, config, rollout, discovery, and observability mean different things in each environment. That creates two platforms rather than one coherent operating model.\n\nThe right goal is consistency of decision model and control-plane semantics, not identical tooling everywhere.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "hybrid",
+        "bare-metal",
+        "platform-consistency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "cloud-infrastructure/hybrid-and-bare-metal.md",
+        "release-engineering/gitops.md",
+        "security/identity-and-access.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "hybrid failure is usually inconsistency of identity, config, rollout, or observability semantics",
+        "coherent operating model matters more than identical tools"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

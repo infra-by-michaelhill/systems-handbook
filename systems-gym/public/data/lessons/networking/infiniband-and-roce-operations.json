@@ -1,0 +1,31 @@
+{
+  "id": "networking-infiniband-and-roce-operations",
+  "topic": "networking",
+  "pageId": "networking/infiniband-and-roce-operations",
+  "pagePath": "networking/infiniband-and-roce-operations.md",
+  "title": "InfiniBand and RoCE Operations",
+  "estimatedDuration": "9m",
+  "script": "InfiniBand and RoCE are often grouped together because both provide RDMA semantics, but operators should not treat them as the same problem. The key mental model is that InfiniBand gives you a fabric-native RDMA environment, while RoCE gives you RDMA behavior on top of Ethernet. That means the operational burden is different. InfiniBand tends to expose problems through explicit fabric state and port health. RoCE depends much more on the Ethernet network staying disciplined enough under load that RDMA traffic still behaves predictably.\n\nThe shared truth is that RDMA only works well when the fabric remains predictable under pressure. Applications post work assuming low-latency, loss-sensitive transport behavior. If congestion, queueing, or path health drift outside that model, the visible symptom is rarely a clean network-down event. More often it shows up as slow collectives, GPU stragglers, or jobs that appear to hang while the links still report up. That is why simple link-state monitoring is not enough.\n\nRoCE makes this especially clear. Because it runs over Ethernet, operators have to care about QoS, ECN, CNP, and PFC as active parts of correctness, not just tuning knobs. ECN is supposed to signal congestion early enough for senders to back off. CNP carries that congestion signal back to the sender. PFC is supposed to be the safety net, not the main control loop. If pause behavior dominates, the fabric is already living in a fragile regime where localized congestion can freeze broad sections of traffic. In practice, that is how a network can remain technically up while many jobs degrade together.\n\nInfiniBand usually fails in a more explicit way, but that does not mean it is simpler at scale. Port state, width, speed, link recovery, and subnet behavior still have to be interpreted in the context of the workload. A bad optic, unstable cable, or sick switch port can create a single slow path that punishes many collective jobs at once. Because RDMA workloads synchronize tightly, the slowest path often defines the whole experience.\n\nThat is why counter families matter more than any single metric. You want counters that tell you whether the issue looks physical, congestion-driven, host-local, or path-specific. Symbol errors and link-recovery events point you toward physical health. CNP, ECN, and pause behavior tell you whether congestion control is healthy or whether the network is surviving by pausing traffic. Per-port discards and bandwidth baselines help separate one bad path from a cluster-wide policy problem.\n\nThe practical workflow is to move from host to path to fabric. First ask whether the affected hosts see the right device state, firmware, and active speed or width. Then ask whether the path between particular hosts is degraded. Then ask whether multiple failing pairs share a switch, rack, or policy domain. That progression is what keeps operators from blaming the application when the real problem is shared network behavior.\n\nThe staff-level lesson is that RDMA operations are about progress, not just link status. A healthy light does not prove healthy completion behavior. Your job is to decide whether the host, the HCA, or the fabric is breaking the assumptions that RDMA workloads depend on, and to do it fast enough that collective-heavy jobs do not waste the rest of the cluster.",
+  "sections": [
+    {
+      "title": "Rdma Depends On Predictable Fabric Behavior",
+      "text": "Both InfiniBand and RoCE work well only when congestion and path behavior remain stable under real cluster load.",
+      "startPercent": 0
+    },
+    {
+      "title": "RoCE Makes Ethernet Policy Part Of Correctness",
+      "text": "Because RoCE rides on Ethernet, ECN, CNP, PFC, and QoS policy become operator-owned parts of both performance and stability.",
+      "startPercent": 28
+    },
+    {
+      "title": "Counter Families Explain Failure Modes",
+      "text": "The right counters tell you whether the problem is physical, congestion-driven, host-local, or path-specific before you start guessing.",
+      "startPercent": 56
+    },
+    {
+      "title": "Debug Progress, Not Just Link State",
+      "text": "RDMA incidents often surface as stalled or slow completions, so the workflow has to move from host state to path behavior to shared fabric domains.",
+      "startPercent": 82
+    }
+  ]
+}

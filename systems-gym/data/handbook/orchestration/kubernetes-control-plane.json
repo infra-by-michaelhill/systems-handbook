@@ -1,0 +1,151 @@
+{
+  "id": "orchestration/kubernetes-control-plane",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-control-plane",
+  "pagePath": "orchestration/kubernetes-control-plane.md",
+  "title": "kubernetes-control-plane",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "What is the exact request path through API server from credential presentation to etcd write, and where can a request be rejected?",
+    "A mutating webhook times out during a deployment surge. How do `failurePolicy: Ignore` vs `Fail` change blast radius?",
+    "API latency spikes cluster-wide when operators run broad `LIST` queries. How does APF prevent control-plane starvation?",
+    "etcd p99 fsync rises to 50 ms. Which Kubernetes symptoms appear first: watch lag, scheduling delay, controller backlog, or kubelet failures?",
+    "How does service account token validation differ between legacy secret-backed tokens and projected bound tokens?",
+    "Controller-manager leader election flaps. What control loops are delayed, and what consistency risks exist?",
+    "During etcd restore, what data and identity caveats can create split-brain or stale-node behavior?",
+    "Which cloud-controller-manager functions are in the critical path for node readiness, service load balancers, and volume attach lifecycle?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. What is the exact request path through API server from credential presentation to etcd write, and where can a request be rejected?\n2. A mutating webhook times out during a deployment surge. How do `failurePolicy: Ignore` vs `Fail` change blast radius?\n3. API latency spikes cluster-wide when operators run broad `LIST` queries. How does APF prevent control-plane starvation?\n4. etcd p99 fsync rises to 50 ms. Which Kubernetes symptoms appear first: watch lag, scheduling delay, controller backlog, or kubelet failures?\n5. How does service account token validation differ between legacy secret-backed tokens and projected bound tokens?\n6. Controller-manager leader election flaps. What control loops are delayed, and what consistency risks exist?\n7. During etcd restore, what data and identity caveats can create split-brain or stale-node behavior?\n8. Which cloud-controller-manager functions are in the critical path for node readiness, service load balancers, and volume attach lifecycle?\n\n## Mental Model\nThe control plane is a chain of independent but coupled subsystems.\n\n- API server: policy-enforced state transition gateway.\n- etcd: linearizable persistence and watch source.\n- Scheduler/controller-manager: asynchronous reconcilers over observed state.\n- cloud-controller-manager: cloud-specific reconciliation adapters.\n\nFailures are usually queueing and latency failures before hard outages.\n\n- Slow etcd disk -> slow API writes -> controller/scheduler backlog.\n- Admission/webhook latency -> API queue growth -> watch lag.\n- Leader-election instability -> reconcile gaps and delayed convergence.\n\nOperate the control plane as a low-latency transactional system with strict SLOs on storage and request path.\n\n## Control Flow / Architecture\n### API request lifecycle\n1. Authentication:\n   - x509 client certs, bearer tokens (service account/JWT), OIDC, webhook authn.\n2. Authorization:\n   - RBAC and other authorizers evaluate requested verb/resource/scope.\n3. Admission:\n   - Mutating admission chain (built-ins + mutating webhooks).\n   - Validating admission chain (built-ins + validating webhooks).\n4. Persistence:\n   - Object validation/defaulting/field management.\n   - Storage operation via etcd-backed storage layer.\n5. Fan-out:\n   - Watch clients observe resulting object changes.\n\n### Control-plane components and responsibilities\n- kube-apiserver:\n  - Stateless frontend; scales horizontally.\n  - Centralizes authn/authz/admission and watch multiplexing.\n  - In healthy production clusters, a single API server commonly sustains on the order of `~500-2000` requests/sec depending on watch mix, admission cost, and object size.\n- etcd:\n  - Raft-based consensus, MVCC KV storage.\n- kube-controller-manager:\n  - Runs core controllers; typically active-passive via leader election.\n- kube-scheduler:\n  - Reads pending pods, writes bindings.\n- cloud-controller-manager:\n  - Node cloud metadata, route/node CIDR integration, external LBs, cloud volumes.\n\n## Internal Mechanics\n### Authentication chain details\nAPI server can enable multiple authenticators simultaneously.\n\n- Evaluated in configured order until one succeeds.\n- Failure to authenticate means request is anonymous or rejected depending config.\n\nCommon modes:\n\n- Client cert auth:\n  - Maps cert subject/group to Kubernetes user info.\n- Service account bearer tokens:\n  - JWT signed by cluster issuer key; validated issuer/audience/signature.\n- OIDC:\n  - External IdP JWT validation and claim mapping.\n- Webhook:\n  - Delegated authn decision to external service.\n\nLegacy vs bound service account tokens:\n\n- Legacy:\n  - Long-lived secret-backed tokens, static unless rotated manually.\n- Bound tokens:\n  - Projected, audience-scoped, time-bounded, pod-bound identity semantics.\n\n### Authorization and RBAC evaluation\nRBAC authorizer checks whether subject has rule granting verb on resource/subresource/namespace.\n\n- Default deny: no matching allow rule means forbidden.\n- Aggregated ClusterRoles combine rules via labels into higher-level role definitions.\n\nOperational trap: control-plane add-ons often fail silently after RBAC changes because they lose required list/watch/update verbs.\n\n### Admission chain mechanics\nOrder matters:\n\n1. Mutating admission plugins/webhooks run first.\n2. Object is re-validated after mutation.\n3. Validating admission plugins/webhooks run on final object.\n\nWebhook failure behavior:\n\n- `failurePolicy: Fail`:\n  - API request rejected on timeout/error.\n  - Safer for strict policy, riskier for availability.\n- `failurePolicy: Ignore`:\n  - Request continues when webhook unavailable.\n  - Better availability, weaker policy guarantees during outage.\n- Timeout budgets matter: the webhook timeout ceiling is `10s`, which is already long enough to stall deploys and controller loops if a popular webhook goes unhealthy.\n\nBuilt-ins to reason about explicitly:\n\n- `LimitRanger`\n- `ResourceQuota`\n- Pod security admission modes.\n\n### API Priority and Fairness (APF)\nAPF classifies requests into flows using FlowSchema and PriorityLevelConfiguration.\n\n- Concurrency shares allocate processing seats.\n- Queues isolate traffic classes.\n- Long-running and expensive requests can still consume seats and create tail latency.\n- Watch traffic is a first-class workload: a `~1000`-node cluster often carries `10K+` active watches once kubelets, controllers, operators, and human tooling are included.\n\nOperational tuning targets:\n\n- Protect watch and control traffic from bulk admin queries.\n- Separate system controllers from user batch API traffic.\n- Limit abusive clients via APF + API server rate limiting.\n\n### etcd internals for Kubernetes operators\nRelevant storage layout pattern:\n\n- `/registry/<resource>/<namespace>/<name>` for most namespaced resources.\n\nOperationally critical mechanics:\n\n- MVCC revisions drive `resourceVersion` and watches.\n- Compaction removes old revisions; stale watchers must relist.\n- Defragmentation reclaims backend space after heavy churn.\n- Disk fsync latency directly impacts write path and watch freshness.\n- Raft election sensitivity to network partitions and latency spikes.\n- Treat etcd write latency as a hard control-plane SLO: sustained write or WAL fsync latency under `~10 ms` is a healthy target, while `>50 ms` is usually already visible as scheduling and reconciliation lag.\n\nFailure pattern:\n\n- High fsync latency -> write commit delay -> API latency increase -> controller queue growth.\n\n### etcd backup and restore\nSnapshot process:\n\n1. Capture point-in-time snapshot from healthy member/API-compatible command path.\n2. Verify snapshot integrity.\n3. Restore into new data dirs with fresh cluster metadata/token where required.\n4. Repoint control-plane components to restored cluster.\n\nCaveats:\n\n- Restored cluster identity and member config must be coherent.\n- Stale node/controller state may require reconciliation churn after restore.\n- Secrets and cert validity windows still apply; restore does not fix expired PKI.\n\n### Controller manager leader election\nLeader election uses Lease objects.\n\n- One active leader runs reconcile loops.\n- Followers observe and stand by.\n- On leader loss or lease expiry, failover occurs.\n\nFailure modes:\n\n- Slow API server can cause false lease loss and leadership flapping.\n- Prolonged no-leader windows delay deployment rollout, endpoint updates, node lifecycle handling.\n\n### cloud-controller-manager mechanics\nKey loops:\n\n- Node initialization from cloud metadata/provider IDs.\n- Route/node CIDR and networking integration depending cloud model.\n- Service type `LoadBalancer` provisioning.\n- Cloud volume attach/detach reconciliation.\n\nIf CCM is unhealthy:\n\n- New load balancers remain pending.\n- Node cloud-specific fields/taints may not resolve.\n- Volume lifecycle operations can stall.\n\n## Operational Relevance\n- Control-plane performance is the upper bound on cluster convergence speed.\n- API admission and APF policy choices determine whether the cluster fails closed or degrades gracefully under pressure.\n- etcd disk and network quality are non-negotiable; control plane reliability cannot exceed etcd reliability.\n- Leader-election stability is as important as binary process uptime.\n\nBaseline operator commands:\n\n```bash\nkubectl get --raw /readyz?verbose\nkubectl get --raw /metrics | head\nkubectl auth can-i --as=system:serviceaccount:ns:sa get pods -n ns\nkubectl get apf,flowschemas,prioritylevelconfigurations\nETCDCTL_API=3 etcdctl endpoint status -w table\nETCDCTL_API=3 etcdctl endpoint health\n```\n\n## Debugging / Failure Scenarios\n### Scenario: admission path outage\nSymptoms:\n\n- API requests timing out or failing only for resources covered by webhooks.\n- Mutating/validating webhook timeout events.\n\nActions:\n\n1. Identify failing webhook configurations and timeout settings.\n2. Decide temporary fail-open/fail-closed posture by risk class.\n3. Isolate webhook service/network/DNS failures.\n4. Reduce webhook latency and scope.\n\n### Scenario: API starvation during large cluster events\nSymptoms:\n\n- Watch lag, controller reconcile delay, scheduler latency growth.\n- Heavy `LIST`/`WATCH` consumers competing for seats.\n\nActions:\n\n1. Inspect APF queue metrics and rejected/queued requests.\n2. Reclassify noisy flows and adjust seat shares.\n3. Limit bulk administrative query patterns.\n\n### Scenario: etcd high latency and frequent leader changes\nActions:\n\n1. Verify disk IOPS/fsync latency on all members.\n2. Check inter-member RTT and packet loss.\n3. Ensure members are odd-count quorum set and not overloaded.\n4. Trigger compaction/defrag if backend bloat is significant.\n\n### Scenario: controller-manager leader flapping\nActions:\n\n1. Check Lease renewal timing and API server latency.\n2. Confirm clock sync and network path stability.\n3. Tune election timings cautiously after root cause understood.\n\n### Scenario: LoadBalancer services pending indefinitely\nLikely causes:\n\n- cloud-controller-manager down or underprivileged.\n- Cloud API quota/permission errors.\n- Provider integration misconfiguration.\n\n## Observability\nControl-plane observability should be partitioned by request stage and reconciler stage.\n\n- API server:\n  - Request rate/latency/error by verb/resource/subresource.\n  - Admission webhook latency/failure by webhook.\n  - APF queue depth, seat utilization, dispatch latency.\n- etcd:\n  - Fsync latency, backend size, compaction/defrag cadence.\n  - Leader changes and quorum health.\n  - Watch progress and slow watcher counts.\n- Controller manager:\n  - Workqueue depth, retries, reconcile durations.\n  - Leader election transitions.\n- Cloud controller manager:\n  - LB provision latency/error rates.\n  - Volume attach/detach operation durations.\n  - Node initialization loop lag.\n\nSLI examples:\n\n- P99 mutating request latency.\n- Time from Deployment spec change to all new pods ready.\n- Endpoint update propagation latency.\n\n## References\n- Kubernetes API access control docs: authn/authz/admission.\n- Kubernetes APF docs and KEP-1040.\n- etcd operations and disaster recovery docs: https://etcd.io/docs/\n- Kubernetes controller manager and leader election docs.\n- Kubernetes cloud-controller-manager docs.\n- API Machinery SIG design discussions and KEPs.\n- Hausenblas, Schimanski. \"Programming Kubernetes\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Kubernetes Control Plane on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Kubernetes Control Plane is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Kubernetes Control Plane is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "api-request-lifecycle",
+      "title": "API request lifecycle",
+      "level": 3
+    },
+    {
+      "id": "control-plane-components-and-responsibilities",
+      "title": "Control-plane components and responsibilities",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "authentication-chain-details",
+      "title": "Authentication chain details",
+      "level": 3
+    },
+    {
+      "id": "authorization-and-rbac-evaluation",
+      "title": "Authorization and RBAC evaluation",
+      "level": 3
+    },
+    {
+      "id": "admission-chain-mechanics",
+      "title": "Admission chain mechanics",
+      "level": 3
+    },
+    {
+      "id": "api-priority-and-fairness-apf",
+      "title": "API Priority and Fairness (APF)",
+      "level": 3
+    },
+    {
+      "id": "etcd-internals-for-kubernetes-operators",
+      "title": "etcd internals for Kubernetes operators",
+      "level": 3
+    },
+    {
+      "id": "etcd-backup-and-restore",
+      "title": "etcd backup and restore",
+      "level": 3
+    },
+    {
+      "id": "controller-manager-leader-election",
+      "title": "Controller manager leader election",
+      "level": 3
+    },
+    {
+      "id": "cloud-controller-manager-mechanics",
+      "title": "cloud-controller-manager mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-admission-path-outage",
+      "title": "Scenario: admission path outage",
+      "level": 3
+    },
+    {
+      "id": "scenario-api-starvation-during-large-cluster-events",
+      "title": "Scenario: API starvation during large cluster events",
+      "level": 3
+    },
+    {
+      "id": "scenario-etcd-high-latency-and-frequent-leader-changes",
+      "title": "Scenario: etcd high latency and frequent leader changes",
+      "level": 3
+    },
+    {
+      "id": "scenario-controller-manager-leader-flapping",
+      "title": "Scenario: controller-manager leader flapping",
+      "level": 3
+    },
+    {
+      "id": "scenario-loadbalancer-services-pending-indefinitely",
+      "title": "Scenario: LoadBalancer services pending indefinitely",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

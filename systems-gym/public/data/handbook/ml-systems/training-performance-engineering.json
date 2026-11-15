@@ -1,0 +1,121 @@
+{
+  "id": "ml-systems/training-performance-engineering",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/training-performance-engineering",
+  "pagePath": "ml-systems/training-performance-engineering.md",
+  "title": "Training Performance Engineering",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/foundations.md",
+    "ml-systems/training-at-scale.md"
+  ],
+  "keyQuestions": [
+    "How do you break training step time into compute, communication, and input-pipeline components?",
+    "When does MFU mislead because the real bottleneck is outside model FLOPs?",
+    "Why does adding more GPUs often reduce efficiency faster than expected?",
+    "How do pipeline bubbles, stragglers, and overlap failures show up in traces?",
+    "What is the fastest way to distinguish memory-bound, communication-bound, and input-bound runs?",
+    "Why can good average step time still hide poor cluster economics?",
+    "Which metrics are most useful when a large training run \"feels slow\"?",
+    "When should you optimize batch shape instead of kernel config?"
+  ],
+  "rawMarkdown": "# Training Performance Engineering\n\n## Key Questions\n1. How do you break training step time into compute, communication, and input-pipeline components?\n2. When does MFU mislead because the real bottleneck is outside model FLOPs?\n3. Why does adding more GPUs often reduce efficiency faster than expected?\n4. How do pipeline bubbles, stragglers, and overlap failures show up in traces?\n5. What is the fastest way to distinguish memory-bound, communication-bound, and input-bound runs?\n6. Why can good average step time still hide poor cluster economics?\n7. Which metrics are most useful when a large training run \"feels slow\"?\n8. When should you optimize batch shape instead of kernel config?\n\n## Mental Model\nTraining performance is throughput of useful steps, not just high device activity.\n\nThe main budget is:\n\n- compute time\n- communication time\n- input wait time\n- restart or checkpoint overhead\n\nPerformance work starts by asking which fraction of the step belongs to which bucket. Everything else is tuning without a model.\n\nHealthy first-pass decomposition for a large, well-tuned run is often roughly:\n\n- compute: `~65%`\n- communication: `~20%`\n- input pipeline: `~10%`\n- checkpointing and misc overhead: `~5%`\n\nTreat that as a diagnostic anchor, not a law. The point is to notice when one bucket has become obviously too large.\n\n## Control Flow / Architecture\n### Step-time decomposition\n1. Input pipeline prepares the batch.\n2. Forward and backward kernels execute.\n3. Gradients synchronize.\n4. Optimizer and housekeeping complete.\n5. Optional checkpoint or logging work occurs.\n\nMFU anchor:\n\n- for large LLM training, sustained MFU in the `40-60%` range is already strong\n- much lower values do not automatically mean kernels are bad; they often mean communication, input, or restart loss is dominating delivered throughput\n\n### Performance loop\n1. Measure one representative trace.\n2. Classify the dominant bottleneck.\n3. Change one parameter or topology assumption.\n4. Re-measure useful step throughput and cost.\n\nFirst diagnostic moves:\n\n```bash\nnsys profile --trace=cuda,nvtx,osrt -o train_trace python train.py\n```\n\nand inside the training code:\n\n```python\nstart = torch.cuda.Event(enable_timing=True)\nend = torch.cuda.Event(enable_timing=True)\n```\n\nfor per-phase timing when a full profiler run is too heavy.\n\n## Internal Mechanics\n### MFU versus delivered throughput\nMFU is useful, but it does not capture:\n\n- input starvation\n- checkpoint pauses\n- restart loss\n- queueing for cluster resources\n\nUse MFU alongside delivered tokens or steps per unit time.\n\n### Communication overlap\nGood overlap means communication kernels run while useful compute is still happening. Bad overlap means whole parts of the step are serialized behind collectives.\n\nThe higher the scale, the more these details dominate economics.\n\n### Pipeline bubbles and imbalance\nAt larger scale, one slow rank, one slow stage, or one skewed micro-batch can waste many other devices. This is why histograms and rank-level breakdowns matter more than one global average.\n\nUseful rule: one rank that is `10%` slower than the median wastes about `10%` of every other rank's time in a synchronous job. That is why \"only one weak host\" is still a cluster-wide economics problem.\n\n### Batch-shape engineering\nChanging:\n\n- sequence length\n- micro-batch size\n- accumulation steps\n- parallelism strategy\n\noften has bigger impact than changing a low-level kernel flag because it changes memory pressure and communication frequency together.\n\nDecision boundary:\n\n- if compute dominates, optimize kernels or batch shape\n- if communication dominates, revisit topology, overlap, and parallelism degree\n- if input wait dominates, stop touching kernels and fix the data path first\n\n## Operational Relevance\n- Training-performance work is cost work.\n- Trace-driven decomposition prevents teams from optimizing the wrong layer.\n- Rank-level imbalance matters more as cluster size grows.\n\n## Debugging / Failure Scenarios\n### Scenario: step time regressed after scale-up\nCheck whether communication or load imbalance grew faster than compute shrank. PyTorch Profiler or Nsight Systems should show whether NCCL bars got wider, overlap disappeared, or input gaps opened.\n\n### Scenario: GPU utilization looks high but run economics are poor\nCheck checkpoint overhead, restart rate, and useful tokens per dollar instead of utilization alone.\n\n### Scenario: one rank is consistently late\nCheck for data skew, network issues, PCIe or NUMA mismatch, or host-side jitter.\n\n## Observability\n- step time breakdown\n- MFU and delivered tokens/sec\n- communication fraction of step time\n- rank-level barrier or sync skew\n- checkpoint overhead fraction\n- restart count and lost-work estimate\n\n## References\n- PyTorch profiler recipe: https://docs.pytorch.org/tutorials/recipes/recipes/profiler_recipe.html\n- PyTorch profiler integration docs: https://docs.pytorch.org/docs/main/accelerator/profiler.html\n- NVIDIA Transformer Engine docs: https://docs.nvidia.com/deeplearning/transformer-engine/user-guide/index.html\n\n## Labs\n- [mfu-roofline-lab.md](labs/mfu-roofline-lab.md)\n- [ddp-fsdp-memory-lab.md](labs/ddp-fsdp-memory-lab.md)\n- [data-loader-starvation-drill.md](labs/data-loader-starvation-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "step-time-decomposition",
+      "title": "Step-time decomposition",
+      "level": 3
+    },
+    {
+      "id": "performance-loop",
+      "title": "Performance loop",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "mfu-versus-delivered-throughput",
+      "title": "MFU versus delivered throughput",
+      "level": 3
+    },
+    {
+      "id": "communication-overlap",
+      "title": "Communication overlap",
+      "level": 3
+    },
+    {
+      "id": "pipeline-bubbles-and-imbalance",
+      "title": "Pipeline bubbles and imbalance",
+      "level": 3
+    },
+    {
+      "id": "batch-shape-engineering",
+      "title": "Batch-shape engineering",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-step-time-regressed-after-scale-up",
+      "title": "Scenario: step time regressed after scale-up",
+      "level": 3
+    },
+    {
+      "id": "scenario-gpu-utilization-looks-high-but-run-economics-are-poor",
+      "title": "Scenario: GPU utilization looks high but run economics are poor",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-rank-is-consistently-late",
+      "title": "Scenario: one rank is consistently late",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

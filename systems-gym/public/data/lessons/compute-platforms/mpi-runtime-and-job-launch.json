@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-mpi-runtime-and-job-launch",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/mpi-runtime-and-job-launch",
+  "pagePath": "compute-platforms/mpi-runtime-and-job-launch.md",
+  "title": "MPI Runtime and Job Launch",
+  "estimatedDuration": "7m",
+  "script": "This lesson explains MPI launch as a coordinated runtime event. What matters is not only that processes exist, but that the runtime, environment, and communication setup converge consistently across every participating node.\n\nThe key operator split is launch-path failure versus application failure after launch. Many jobs never become real application work because the bootstrap path is broken first. Host lists, PMI wiring, library paths, environment propagation, and node readiness all sit in that path.\n\nLaunch behavior also amplifies small inconsistencies. One node with a slower startup path or different environment can make the entire distributed job look hung. That is why job launch cannot be debugged only from the application side.\n\nTreat launch as a first-class runtime system. When users say the allocation exists but nothing is progressing, start with the bootstrap chain before moving deeper into application logic.",
+  "sections": [
+    {
+      "title": "Distributed Launch Is A Runtime System",
+      "text": "MPI startup depends on coordinated environment, bootstrap, and communication state across all participants.",
+      "startPercent": 0
+    },
+    {
+      "title": "Small Inconsistencies Scale Badly",
+      "text": "One slow or mismatched node can stall the whole job launch, which is why startup needs its own debugging path.",
+      "startPercent": 39
+    },
+    {
+      "title": "Bootstrap Before Blame",
+      "text": "When a job has an allocation but no progress, the launch chain is usually the fastest place to inspect first.",
+      "startPercent": 75
+    }
+  ]
+}

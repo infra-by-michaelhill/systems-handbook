@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-gpu-clusters",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-clusters",
+  "pagePath": "compute-platforms/gpu-clusters.md",
+  "title": "GPU Clusters",
+  "estimatedDuration": "16m",
+  "script": "A 512-GPU training run shows 85 percent GPU utilization. That sounds healthy. But MFU — model FLOPS utilization, the fraction of peak compute actually producing useful work — is 38 percent. More than half the theoretical compute capacity is being wasted, and the GPUs look busy the entire time. That gap between utilization and efficiency is the central problem of GPU clusters, and understanding why it exists is the foundation of everything in this lesson.\n\nDistributed training throughput is the minimum of three coupled pipelines: compute on each GPU, communication across the topology, and data or checkpoint I/O around the job. The slowest of those three sets iteration time. That is the mental model that prevents the classic mistake of treating low throughput as a pure GPU problem. At cluster scale, communication and checkpointing often dominate wall-clock cost long before the tensor cores are truly saturated. The 512-GPU run has high GPU utilization because the GPUs are busy — but much of that busyness may be waiting at collective barriers, stalling on data loader latency, or sitting through checkpoint writes.\n\nThe topology numbers explain why communication dominates at scale. Modern training pods typically start around 32 to 256 nodes. Inside each node, NVLink on H100-class NVSwitch systems provides roughly 900 GB/s bidirectional. Between nodes, InfiniBand runs at 200 to 400 Gbps — 25 to 50 GB/s per port. That is roughly 20x less bandwidth across the node boundary. A 1:1 or near-full-bisection fabric is the safe default for collective-heavy training. A 2:1 oversubscribed fabric can be fine for lighter inference or less communication-intensive jobs, but it is also where the cluster is healthy and the 64-node job is 20 percent slower than expected can both be true simultaneously. Inside each node, GPU-to-NIC locality matters too. If the GPU and NIC are on different PCIe root complexes, GPUDirect RDMA path quality degrades.\n\nThe first diagnostic move is to prove which pipeline is slow, because the fix is completely different depending on the answer. Start with ibstat, perfquery, and nvidia-smi topo -m to confirm fabric state and locality. Then compare job telemetry. If GPU utilization is high but MFU is low and collective time fraction is rising, communication is probably the limiter. If step time jitter aligns with checkpoint windows or data loader wait spikes, the I/O pipeline is setting the pace. This is why delivered GPU-hours — GPU time that actually produced completed, useful work — is a better fleet metric than allocated GPU-hours. A busy cluster can still waste enormous money on jobs stalled by collectives, thermals, or storage.\n\nParallelism strategy determines how workload shape maps onto physical topology. Data parallelism is the easiest outer scaling dimension — replicate the model, synchronize gradients with AllReduce each step. It works well up to medium cluster sizes and is where most teams start. Tensor parallelism splits layers across ranks with heavy fine-grained communication and strict topology needs — tensor-parallel groups should stay inside one NVLink domain whenever possible. Pipeline parallelism splits model stages across groups, trading bubble management and scheduling complexity for memory and communication balance. 3D parallelism combines all three, and mapping rank groups to physical locality becomes mandatory. ZeRO-family optimizations reduce per-rank memory by sharding optimizer state, gradients, and parameters, but they increase communication volume and sensitivity to network quality. The decision boundary is not which parallelism is best in the abstract. It is how the parallelism maps to the physical topology and where the communication boundaries fall.\n\nFault tolerance is not an afterthought — it is part of cluster architecture. Long training jobs will encounter failures. The question is how much work gets lost. Full checkpoints are simple and reliable but create large burst I/O pressure. Incremental and sharded checkpoints reduce write amplification with higher complexity. Elastic recovery lets the runtime adjust workers and resume from checkpoint, but only if the framework and training graph support it. The checkpoint interval should be tuned against mean time between interruption at job scale, checkpoint write duration, and tolerable recompute budget. A 48-hour training job on a cluster where one node fails every 6 hours needs very different checkpoint strategy than the same job on a fleet where failures happen weekly.\n\nNode health and error taxonomy tie back to the three-pipeline model. XID signals — repeated severe codes like bus or offline class failures — indicate replacement candidates. Rising ECC correctable error trends predict future hard failures. NVLink path degradation can silently reduce collective performance without any hard fault. These signals must be collected per node and acted on through automated health gating. Draining marginal nodes early avoids the expensive straggler pattern where one weak node degrades every synchronous job it participates in.\n\nWhen 64-node jobs regress while 32-node jobs remain fine, the investigation follows a specific path. Compare ibstat and perfquery output across the suspect cohort. Check step-time spread by rack — if one rack consistently shows higher variance, that rack or its uplink is the problem. Verify that the scheduler is keeping locality-sensitive jobs inside the intended placement domain. The common causes are oversubscription at the rack boundary, poor placement, or new nodes with weaker NIC, PCIe, or thermal behavior joining the communicator. Suspect the fleet before rewriting the model stack.\n\nThe staff-level insight is that training efficiency is cost efficiency. A 10 percent step-time improvement on a large cluster translates to major GPU-hour savings. Poor restart and checkpoint design causes lost days of compute. Topology-aware scheduling is not optional — wrong placement wastes premium network and accelerator investment. And health gating preserves cluster-wide productivity by preventing marginal nodes from becoming expensive synchronization anchors. The 512-GPU run from the opening needs its three pipelines measured separately: compute profiled for occupancy and memory boundedness, communication benchmarked with all_reduce_perf against known baselines, and I/O checked for data loader stalls and checkpoint duration. One of those pipelines is setting the pace, and that is where the fix lives.",
+  "sections": [
+    {
+      "title": "Three Pipelines, One Iteration Time",
+      "text": "Training throughput is the minimum of compute, communication, and I/O. High GPU utilization does not mean high efficiency — the gap between utilization and MFU reveals where time is actually lost.",
+      "startPercent": 0
+    },
+    {
+      "title": "The 20x Node Boundary",
+      "text": "NVLink at 900 GB/s versus InfiniBand at 25-50 GB/s creates a topology cliff at the node boundary. Fabric design and GPU-to-NIC locality become direct performance decisions at 32+ nodes.",
+      "startPercent": 12
+    },
+    {
+      "title": "Prove Which Pipeline Is Slow",
+      "text": "Rising collective time fraction points to communication. Step-time jitter aligned with checkpoints or data loading points to I/O. The diagnostic determines whether the fix is topology, storage, or code.",
+      "startPercent": 24
+    },
+    {
+      "title": "Map Parallelism To Physical Topology",
+      "text": "Data, tensor, pipeline, and ZeRO parallelism each have different communication patterns. The decision is where communication boundaries fall relative to NVLink and InfiniBand.",
+      "startPercent": 38
+    },
+    {
+      "title": "Checkpoint Design Is Cluster Architecture",
+      "text": "Checkpoint interval depends on failure rate, write duration, and recompute budget. A 48-hour job on a failure-prone cluster needs very different strategy than the same job on a stable fleet.",
+      "startPercent": 54
+    },
+    {
+      "title": "Health Gating Prevents Straggler Amplification",
+      "text": "XID errors, ECC trends, and NVLink degradation must be acted on through automated drain. One marginal node degrades every synchronous job it touches.",
+      "startPercent": 68
+    },
+    {
+      "title": "When Large Jobs Regress, Suspect The Fleet",
+      "text": "64-node jobs slower than 32-node jobs usually point to oversubscription, rack placement, or weak node cohorts — not model code. Check ibstat, step-time by rack, and placement policy.",
+      "startPercent": 82
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "id": "orchestration/gpu-operator-and-device-plugins",
+  "topic": "orchestration",
+  "pageId": "orchestration/gpu-operator-and-device-plugins",
+  "pagePath": "orchestration/gpu-operator-and-device-plugins.md",
+  "title": "gpu-operator-and-device-plugins",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "A pod requests `nvidia.com/gpu: 8` and remains `Pending` even though a node reports 8 allocatable GPUs. Which scheduler, topology, plugin, or node-health failures can still block placement?",
+    "What is the operational difference between Kubernetes device plugins and the NVIDIA GPU Operator?",
+    "Why do device plugins advertise extended resources as integers, and what does that prevent Kubernetes from doing natively?",
+    "How do MIG and CUDA time-slicing differ in memory isolation, fault isolation, and scheduling semantics?",
+    "Why can a device-plugin DaemonSet restart without killing existing GPU workloads, yet still block new scheduling?",
+    "What does the container runtime actually do to make `/dev/nvidia*` devices and CUDA libraries visible inside a pod?",
+    "How do topology alignment and NVLink locality affect distributed training performance even when GPU count looks correct?",
+    "When should a cluster use MIG, when should it use time-slicing, and when should it expose full GPUs only?",
+    "What is the expected node bring-up sequence after a driver upgrade on a GPU Operator-managed node?",
+    "How do DCGM metrics and XID errors map back to a specific workload and node lifecycle decision?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A pod requests `nvidia.com/gpu: 8` and remains `Pending` even though a node reports 8 allocatable GPUs. Which scheduler, topology, plugin, or node-health failures can still block placement?\n2. What is the operational difference between Kubernetes device plugins and the NVIDIA GPU Operator?\n3. Why do device plugins advertise extended resources as integers, and what does that prevent Kubernetes from doing natively?\n4. How do MIG and CUDA time-slicing differ in memory isolation, fault isolation, and scheduling semantics?\n5. Why can a device-plugin DaemonSet restart without killing existing GPU workloads, yet still block new scheduling?\n6. What does the container runtime actually do to make `/dev/nvidia*` devices and CUDA libraries visible inside a pod?\n7. How do topology alignment and NVLink locality affect distributed training performance even when GPU count looks correct?\n8. When should a cluster use MIG, when should it use time-slicing, and when should it expose full GPUs only?\n9. What is the expected node bring-up sequence after a driver upgrade on a GPU Operator-managed node?\n10. How do DCGM metrics and XID errors map back to a specific workload and node lifecycle decision?\n\n## Mental Model\nKubernetes does not understand GPUs directly. It understands opaque integer resources advertised by node-local agents.\n\nThe GPU control stack is layered:\n\n- device plugin:\n  - tells kubelet what GPU resources exist and allocates them to containers\n- container runtime integration:\n  - injects device nodes and libraries into the container\n- GPU Operator:\n  - manages the node software bundle required for all of that to work\n- scheduler and topology policy:\n  - decide whether the allocated GPUs are a good fit for the workload\n\nMost GPU-cluster failures are boundary failures between those layers, not \"the GPU is missing.\"\n\n## Control Flow / Architecture\n### GPU resource flow in Kubernetes\n1. Node boots and GPU driver/runtime stack becomes available.\n2. NVIDIA device plugin runs as a DaemonSet and registers with kubelet.\n3. Kubelet learns extended resources such as `nvidia.com/gpu` or MIG-specific resource names.\n4. Scheduler places pods based on integer GPU resource availability plus node labels, taints, and topology policy.\n5. Kubelet asks the device plugin to allocate concrete devices.\n6. Container runtime exposes device files and supporting libraries into the workload container.\n\n### Operator-managed GPU node flow\nWith the NVIDIA GPU Operator, node bring-up is usually:\n\n1. node joins cluster\n2. driver component reconciles host GPU driver state\n3. container toolkit or CDI configuration is installed\n4. device plugin, MIG manager, and DCGM exporter become ready\n5. node advertises allocatable GPU resources\n6. scheduler can place GPU workloads\n\nThe operator simplifies dependency management, but it does not solve workload-level placement policy or topology-aware scheduling decisions.\n\n## Internal Mechanics\n### Kubernetes device plugin framework\nThe Kubernetes device plugin framework lets vendors expose hardware to kubelet through a gRPC API.\n\nCore mechanics:\n\n- plugin advertises resources via `ListAndWatch`\n- kubelet publishes those as extended resources on the node\n- on container startup, kubelet calls `Allocate` to get device assignments and runtime instructions\n\nImportant constraints:\n\n- extended resources are integer quantities\n- scheduler treats them as opaque capacities\n- there is no native fractional `nvidia.com/gpu: 0.5`\n\nOperational implications:\n\n- fractional sharing requires a different abstraction such as MIG or time-slicing\n- if the device plugin crashes, kubelet may stop receiving health updates or new allocations even if running pods keep their already-open devices\n\n### Why device plugins run as DaemonSets\nThe plugin needs direct node-local access to:\n\n- hardware inventory\n- driver state\n- kubelet registration socket paths\n\nThat makes DaemonSet deployment the natural model:\n\n- one plugin pod per GPU-capable node\n- restart and reconciliation tied to node lifecycle\n\nIf a plugin pod is absent on one node, that node may remain in the cluster but stop advertising or updating GPU resources correctly.\n\n### NVIDIA GPU Operator\nThe GPU Operator is a node software lifecycle manager for the GPU stack.\n\nIt commonly manages:\n\n- NVIDIA driver deployment\n- container toolkit / runtime integration\n- device plugin\n- DCGM exporter\n- MIG manager\n- optional supporting components for GPU nodes\n\nWhat it does not do:\n\n- choose which workload should land on which GPU topology\n- guarantee training-job placement quality\n- replace scheduler policy, quotas, or tenant isolation\n\n### Container runtime, NVIDIA runtime hooks, and CDI\nHistorically, NVIDIA GPU containers commonly relied on `nvidia-container-runtime` and environment-variable-based hooks such as `NVIDIA_VISIBLE_DEVICES`.\n\nThe modern direction is CDI:\n\n- Container Device Interface describes device injection in a runtime-agnostic way\n- runtimes consume CDI specs instead of vendor-specific ad hoc hooks\n\nOperationally, the runtime must still provide:\n\n- device nodes\n- driver libraries\n- environment and mount configuration needed by the workload\n\nThis is privileged hardware access by another name. A GPU workload is not \"just another container\" from the kernel's point of view.\n\n### MIG\nMIG partitions a supported GPU into multiple isolated GPU instances with defined memory and compute slices.\n\nUseful properties:\n\n- stronger isolation than time-slicing\n- separate schedulable resources exposed by the device plugin\n- good fit for multi-tenant inference or small-job fragmentation control\n\nCosts:\n\n- partitioning is static until reconfigured\n- reconfiguration is operationally disruptive\n- profile availability depends on GPU model and current partition layout\n\nMIG is a resource-shaping mechanism, not a dynamic fairness system.\n\n### CUDA time-slicing\nTime-slicing lets multiple processes share a GPU via context switching.\n\nWhat it provides:\n\n- higher apparent resource density for low-priority or bursty work\n\nWhat it does not provide:\n\n- dedicated memory isolation\n- strong fault isolation\n- deterministic training performance\n\nTime-slicing is reasonable for:\n\n- dev/test clusters\n- light inference\n- opportunistic workloads\n\nIt is usually a bad default for tightly coupled production training.\n\n### Topology-aware GPU scheduling\nGPU count alone is insufficient for multi-GPU jobs.\n\nRelevant locality dimensions:\n\n- PCIe root complex\n- NUMA boundary\n- NVLink / NVSwitch connectivity\n- NIC proximity for RDMA-heavy training\n\nKubernetes components that matter:\n\n- node labels describing GPU type or topology\n- Topology Manager policy\n- CPU Manager and NUMA alignment for mixed CPU/GPU jobs\n\nFailure pattern:\n\n- pod gets the requested GPU count\n- collective performance is still poor because allocated devices cross unfavorable locality boundaries\n\n### GPU requests and limits\nFor native GPU resources, request and limit are effectively the same operationally:\n\n- integer-only allocation\n- no overcommit in the normal `nvidia.com/gpu` model\n\nAnti-patterns:\n\n- pretending GPUs behave like CPU millicores\n- expecting fractional requests without MIG/time-slicing support\n- omitting CPU and memory sizing while focusing only on GPUs\n\nA pod can remain pending even when the GPU number is technically available if:\n\n- no node fits the CPU or memory side constraints\n- node taints or affinity block placement\n- topology policy rejects the candidate\n- plugin or node health is degraded\n\n### Observability and node health\nKey GPU telemetry usually comes from DCGM exporter and device-plugin/node events.\n\nHigh-signal indicators:\n\n- SM and memory utilization\n- NVLink bandwidth or errors\n- ECC counters\n- XID errors\n- plugin pod restarts\n\nExample:\n\n- XID 79 (\"fallen off the bus\") is a node-health event first and a workload symptom second\n\nWhen XID-class errors appear, treat the node as suspect until the hardware and driver stack are proven healthy.\n\n## Operational Relevance\n- GPU scheduling quality depends on plugin health, operator reconciliation, and topology policy together.\n- MIG improves isolation and packing, but increases operational complexity around profile management.\n- Time-slicing increases utilization opportunistically, but weakens workload isolation and predictability.\n- GPU nodes need stricter lifecycle policy than generic CPU nodes:\n  - drain, quarantine, and deeper validation after driver or XID-related faults.\n\nUseful commands:\n\n```bash\nkubectl get nodes -o wide\nkubectl describe node <gpu-node>\nkubectl -n gpu-operator get pods -o wide\nkubectl -n gpu-operator logs ds/nvidia-device-plugin-daemonset\nkubectl -n gpu-operator logs ds/nvidia-dcgm-exporter\nnvidia-smi -L\nnvidia-smi topo -m\n```\n\n## Debugging / Failure Scenarios\n### Scenario: pod requests 8 GPUs and stays pending\nCheck in order:\n\n1. does any single node actually advertise 8 allocatable GPUs of the required resource name?\n2. are CPU, memory, taints, or node affinity constraints also satisfiable?\n3. is the device plugin healthy on that node?\n4. is the node in a partially initialized state after driver or operator reconciliation?\n5. is topology or NUMA policy preventing the kubelet from admitting the workload cleanly?\n\nGPU count in `describe node` is necessary but not sufficient.\n\n### Scenario: device plugin pod crashes\nFor running pods:\n\n- already-allocated devices commonly remain usable until the workload exits or the node state degrades further\n\nFor new scheduling:\n\n- resource advertisement and allocation can become stale or unavailable\n- new pods may remain pending or fail during container start\n\nTreat plugin crashes as control-plane health issues for GPU admission.\n\n### Scenario: 8-GPU single-node training is slow\nCheck:\n\n1. `nvidia-smi topo -m`\n2. whether all GPUs share the intended NVLink / NVSwitch domain\n3. CPU/NIC locality for the process\n4. DCGM or Nsight evidence of communication bottlenecks\n\nThis is often a topology-quality problem, not a missing-GPU problem.\n\n### Scenario: node reboots after driver upgrade\nExpected sequence:\n\n1. node returns\n2. operator components reconcile driver/runtime/toolkit state\n3. device plugin and MIG manager restart\n4. node advertises GPU resources again\n5. scheduler can place new GPU pods\n\nIf the node is Ready but has no GPU allocatable resources, the GPU stack is not actually ready yet.\n\n### Scenario: XID 79 on active training node\nResponse sequence:\n\n1. mark node suspect and stop placing new work there\n2. gather GPU and kernel logs\n3. assess whether the running job is hung or degraded\n4. drain or quarantine node after preserving the right diagnostics\n5. require validation before returning node to service\n\n## Observability\n- Control-plane health:\n  - device-plugin pod readiness and restart count\n  - GPU Operator reconciliation failures\n  - node allocatable GPU resource changes\n- Device health:\n  - XID and ECC events\n  - DCGM utilization, memory, clocks, temperatures, power\n  - MIG inventory and profile exposure\n- Placement quality:\n  - pending GPU pods by reason\n  - requested vs allocatable GPU resources by node and profile\n  - topology-related performance anomalies\n- Workload correlation:\n  - map pod to node, GPU UUID, and XID timeline\n\nHigh-signal derived indicators:\n\n- unhealthy admission risk:\n  - nodes Ready but missing expected GPU allocatable resources\n- isolation mismatch:\n  - workloads using time-slicing where dedicated or MIG isolation was expected\n- topology inefficiency:\n  - low collective throughput despite full logical allocation\n\n## References\n- Kubernetes device plugins: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/\n- NVIDIA GPU Operator overview: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/overview.html\n- NVIDIA MIG User Guide: https://docs.nvidia.com/datacenter/tesla/mig-user-guide/\n- Container Device Interface spec: https://github.com/cncf-tags/container-device-interface/blob/main/SPEC.md\n- NVIDIA DCGM documentation: https://docs.nvidia.com/datacenter/dcgm/\n- Kubernetes Topology Manager: https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/\n\n## Labs\n**Hands-on Lab**\nConfigure MIG resources or a mock equivalent, deploy the NVIDIA device plugin, and schedule pods requesting distinct GPU resource names. Verify that the node advertises the expected resources and that a request for a nonexistent profile stays pending.\n\nValidation criteria:\n- You can show the exact resource names on the node before and after MIG or mock configuration.\n- You can prove that a pending pod is blocked by resource shape, not just generic cluster failure.\n\n**Incident Drill**\nSimulate a device-plugin outage on one GPU node and compare behavior for running GPU pods versus newly scheduled GPU pods. Determine which signals tell you admission is broken before users report it.\n\n**Design Prompt**\nDesign a multi-tenant Kubernetes GPU platform for mixed training and inference workloads. Decide where to use full GPUs, MIG, and time-slicing; explain operator lifecycle management, topology policy, and node quarantine rules.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "gpu-resource-flow-in-kubernetes",
+      "title": "GPU resource flow in Kubernetes",
+      "level": 3
+    },
+    {
+      "id": "operator-managed-gpu-node-flow",
+      "title": "Operator-managed GPU node flow",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "kubernetes-device-plugin-framework",
+      "title": "Kubernetes device plugin framework",
+      "level": 3
+    },
+    {
+      "id": "why-device-plugins-run-as-daemonsets",
+      "title": "Why device plugins run as DaemonSets",
+      "level": 3
+    },
+    {
+      "id": "nvidia-gpu-operator",
+      "title": "NVIDIA GPU Operator",
+      "level": 3
+    },
+    {
+      "id": "container-runtime-nvidia-runtime-hooks-and-cdi",
+      "title": "Container runtime, NVIDIA runtime hooks, and CDI",
+      "level": 3
+    },
+    {
+      "id": "mig",
+      "title": "MIG",
+      "level": 3
+    },
+    {
+      "id": "cuda-time-slicing",
+      "title": "CUDA time-slicing",
+      "level": 3
+    },
+    {
+      "id": "topology-aware-gpu-scheduling",
+      "title": "Topology-aware GPU scheduling",
+      "level": 3
+    },
+    {
+      "id": "gpu-requests-and-limits",
+      "title": "GPU requests and limits",
+      "level": 3
+    },
+    {
+      "id": "observability-and-node-health",
+      "title": "Observability and node health",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pod-requests-8-gpus-and-stays-pending",
+      "title": "Scenario: pod requests 8 GPUs and stays pending",
+      "level": 3
+    },
+    {
+      "id": "scenario-device-plugin-pod-crashes",
+      "title": "Scenario: device plugin pod crashes",
+      "level": 3
+    },
+    {
+      "id": "scenario-8-gpu-single-node-training-is-slow",
+      "title": "Scenario: 8-GPU single-node training is slow",
+      "level": 3
+    },
+    {
+      "id": "scenario-node-reboots-after-driver-upgrade",
+      "title": "Scenario: node reboots after driver upgrade",
+      "level": 3
+    },
+    {
+      "id": "scenario-xid-79-on-active-training-node",
+      "title": "Scenario: XID 79 on active training node",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

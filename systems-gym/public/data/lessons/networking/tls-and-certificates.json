@@ -1,0 +1,26 @@
+{
+  "id": "networking-tls-and-certificates",
+  "topic": "networking",
+  "pageId": "networking/tls-and-certificates",
+  "pagePath": "networking/tls-and-certificates.md",
+  "title": "Tls and Certificates",
+  "estimatedDuration": "7m",
+  "script": "TLS is not only cryptography. At fleet scale it is also a distributed operational system for trust, key material, rotation, policy, and failure handling.\n\nThe protocol gives confidentiality, integrity, and authentication, but those guarantees depend on the entire certificate and trust-store lifecycle working correctly. A leaf certificate can be present and still fail because SANs do not match, EKU is wrong, intermediates are missing, clocks are skewed, or trust stores have drifted. Handshake cost and session-ticket behavior then add another operational dimension when connection rates are high.\n\nTLS one point three simplifies and speeds handshakes, but it does not remove rollout complexity. ALPN policy, mTLS trust distribution, and ticket-key management still determine whether a fleet behaves smoothly during change. The most dangerous outages come from partial rollout where some parts of the system accept a trust or protocol shape and others do not.\n\nOperationally, strong TLS posture means treating cert issuance, chain construction, time discipline, and rotation automation as reliability concerns, not just security concerns.",
+  "sections": [
+    {
+      "title": "Tls Is A Trust Distribution System",
+      "text": "Crypto only works operationally when certificates, intermediates, trust stores, and time all line up across the fleet.",
+      "startPercent": 0
+    },
+    {
+      "title": "Partial Rollouts Cause Many Failures",
+      "text": "Most production TLS incidents come from mismatched trust, ALPN, chain, or ticket-key state rather than from broken encryption math.",
+      "startPercent": 36
+    },
+    {
+      "title": "Security Operations Are Reliability Operations",
+      "text": "Certificate rotation, trust-store management, and handshake cost need the same production discipline as any other critical control plane.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "linux-memory-management",
+  "topic": "linux",
+  "pageId": "linux/memory-management",
+  "pagePath": "linux/memory-management.md",
+  "title": "Memory Management",
+  "estimatedDuration": "8m",
+  "script": "Linux memory management is about address translation, allocation, reclamation, and isolation. Applications think in virtual memory, but the kernel has to turn that into real pages while balancing caches, anonymous memory, swap, huge pages, and cgroup policy.\n\nA memory incident is usually one of a few classes: reclaim pressure, page-fault cost, fragmentation, bad working-set shape, or cgroup and OOM policy. The same high RSS graph can mean very different things depending on whether the memory is anonymous, page cache, mapped file data, or kernel-side overhead.\n\nThis is why page faults, reclaim activity, slab growth, and memory-stat composition matter more than simplistic free-memory views. Linux will use spare memory aggressively for cache, so low free memory alone is not a bug. The important question is whether the kernel is being forced into expensive reclaim, swap, compaction, or kill behavior.\n\nOperationally, the memory manager is one of the most consequential parts of Linux because it decides what stays resident, what gets evicted, and when the system turns pressure into latency or availability loss.",
+  "sections": [
+    {
+      "title": "Virtual Memory Needs Real Policy",
+      "text": "Linux has to translate virtual address spaces into physical pages while balancing cache, anonymous memory, and isolation rules.",
+      "startPercent": 0
+    },
+    {
+      "title": "Pressure Has Several Shapes",
+      "text": "Reclaim, fragmentation, page faults, slab growth, and cgroup limits create different incident patterns even when a dashboard only says memory is high.",
+      "startPercent": 36
+    },
+    {
+      "title": "Ask What The Kernel Is Being Forced To Do",
+      "text": "Memory debugging becomes clearer once you focus on reclaim, compaction, swap, and kill decisions rather than on free memory alone.",
+      "startPercent": 72
+    }
+  ]
+}

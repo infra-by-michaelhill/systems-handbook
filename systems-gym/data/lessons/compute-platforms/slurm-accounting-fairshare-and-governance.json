@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-slurm-accounting-fairshare-and-governance",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-accounting-fairshare-and-governance",
+  "pagePath": "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+  "title": "Slurm Accounting, Fairshare, and Governance",
+  "estimatedDuration": "14m",
+  "script": "A job is pending on Priority. The nodes are healthy. GPUs are free. And the user is furious because they can see the idle capacity in sinfo. Here is the thing that is hard to explain but essential to understand: this is the scheduler working correctly. It is enforcing a policy contract about who should consume shared capacity next, and that contract says this user has consumed more than their entitlement recently. The cluster has hardware and still feels broken. That is a governance outcome, not a compute failure.\n\nSlurm accounting is the mechanism that makes resource governance real in shared clusters. Without it, the cluster degrades into a contest of submission timing, user aggression, and informal exception handling. The most useful mental model is that governance sits on top of the hardware pool as layered policy. Associations define who belongs where in the account tree and what limits apply. Fairshare translates recent historical consumption into future priority pressure. QOS and reservations add explicit exceptions — urgent lanes, protected capacity, and premium access. Users experience all of that as the queue. Operators need to reason about it as a stack of interacting limiters and weights.\n\nLet me walk through the layers in order, because the debugging skill is knowing which layer is saying no. Associations are the foundation. They define the account tree — cluster, account, user — and enforce limits like jobs-per-user, resource caps, and account permissions. slurmdbd and the accounting database hold the state needed for historical usage, fairshare inputs, association membership, and reporting. When a job fails admission because of an association limit, the pending reason will point to QOSMaxJobsPerUser or a similar cap. That is a governance boundary, and the fix is either adjusting the policy or explaining why the policy is correct.\n\nMultifactor priority is where governance becomes visible as queue position. The priority plugin composes terms: fairshare, age, job size, partition, QOS, and site factor. The practical outcome depends on the weights and normalization, not just the raw values. Here is the operator habit to build: do not memorize every formula. Learn to ask which term dominates right now. sprio is the fastest answer. If fairshare is dominating and a team's jobs are stuck, that is one kind of conversation. If QOS priority is masking fairshare intent, that is a different problem. If age is being drowned out by other weights, long-waiting jobs never catch up, which creates starvation.\n\nFairshare itself is the mechanism that confuses users most reliably, and the confusion is predictable. Fairshare compares recent consumed resources against entitlement. Heavy recent usage reduces near-term priority. Lighter recent usage improves position. Decay settings determine how quickly old usage stops mattering. The critical mental model is time. Fairshare is not a promise that every user gets an equal turn right now. It is a mechanism that operates on a historical clock. A team that used heavily last week has lower priority this week even if nobody from that team is currently running anything. If teams do not understand that time dimension, they interpret perfectly healthy policy behavior as randomness or favoritism.\n\nQOS and reservations complicate the picture further because they encode exceptions. Urgent jobs, premium lanes, debug access, burst windows, preemption eligibility, and caps and throttles are all legitimate tools. But every exception also makes the policy surface harder to explain. A cluster with too many overlapping QOS privileges can become impossible to reason about, even when every individual rule once made sense. That is policy debt. It looks like chronic queue confusion, and the fix is not more documentation. It is policy simplification.\n\nReservations create a specific kind of confusion because they intentionally create idle-looking capacity. From the scheduler's perspective, those nodes are not free — they are being preserved for a promised future use. From the user's perspective, the cluster looks irrational. When users report free nodes but no starts, check reservations before assuming the scheduler is broken. The operational requirement is that reservation policy must be legible enough that operators can explain when idle capacity is an intentional contract and when it is really a sign of over-rigid governance.\n\nPriority inversion in Slurm is usually a policy-shape problem, not a bug. Too much weight on one factor. QOS priorities masking fairshare intent. Reservations or partition fences creating fragmented islands. Inaccurate walltimes reducing backfill usefulness. When the queue feels irrational, the answer is usually accumulated policy complexity rather than one bad job.\n\nThe staff-level lesson is that governance must optimize legibility as well as utilization. A policy that is technically defensible but impossible to explain will create escalation, local workarounds, and long-term mistrust. Good Slurm governance makes cluster behavior explainable enough that operators can defend it and users can adapt to it. The fastest way to reduce queue friction is often policy cleanup, not hardware spend. And explaining a pending job clearly — walking through sprio, sshare, and scontrol to show exactly which factor is dominant — is itself an operator skill that builds trust in the platform.",
+  "sections": [
+    {
+      "title": "Pending On Priority Is Correct Behavior",
+      "text": "A job waiting while GPUs are free means the scheduler is enforcing a policy contract about who should consume shared capacity next. That is governance, not failure.",
+      "startPercent": 0
+    },
+    {
+      "title": "Layered Policy Over Shared Hardware",
+      "text": "Associations, fairshare, QOS, and reservations are a stack of interacting limiters. Debugging means knowing which layer is saying no.",
+      "startPercent": 12
+    },
+    {
+      "title": "Multifactor Priority And Which Term Dominates",
+      "text": "Priority is a weighted composition of fairshare, age, QOS, and other terms. The operator skill is asking which term is dominant right now, not memorizing formulas.",
+      "startPercent": 24
+    },
+    {
+      "title": "Fairshare Operates On A Historical Clock",
+      "text": "Fairshare compares recent usage against entitlement with decay. Teams that used heavily recently have lower priority even with no current running jobs. That surprises users who only see the present.",
+      "startPercent": 38
+    },
+    {
+      "title": "QOS Exceptions Become Policy Debt",
+      "text": "Every QOS privilege and special lane makes the policy surface harder to explain. Too many overlapping exceptions create chronic queue confusion that policy simplification fixes better than documentation.",
+      "startPercent": 54
+    },
+    {
+      "title": "Reservations Create Intentional Idle Capacity",
+      "text": "Nodes held for future use look free to users but are not available to the scheduler. Operators must be able to explain when idle capacity is a contract versus over-rigid governance.",
+      "startPercent": 68
+    },
+    {
+      "title": "Governance Must Optimize Legibility",
+      "text": "Technically defensible policy that nobody can explain creates escalation and workarounds. The fastest way to reduce queue friction is often policy cleanup, not hardware spend.",
+      "startPercent": 84
+    }
+  ]
+}

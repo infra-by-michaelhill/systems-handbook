@@ -1,0 +1,665 @@
+{
+  "topic": "software-engineering",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "software-engineering-scenario-01",
+      "topic": "software-engineering",
+      "title": "Simple Python Utility Slows Dramatically on Real Input Sizes",
+      "context": "A Python utility that felt fine on small test data becomes painfully slow in production-like runs. CPU rises, memory churn is visible, and the slowdown scales much faster than the input size increase would suggest to the team. The code still looks straightforward. You need to determine whether the real issue is interpreter overhead, a hidden quadratic path, or the wrong container choices.",
+      "relatedPages": [
+        "software-engineering/foundations.md",
+        "software-engineering/runtime-analysis-and-complexity.md",
+        "software-engineering/arrays-hashing.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "python",
+        "complexity",
+        "containers",
+        "performance"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-01-f1",
+          "question": "What is the first useful diagnosis frame when a Python tool slows down much faster than the input seems to grow?",
+          "answer": "Start by looking for a bad solution shape before arguing about micro-optimizations. Name the input size, find the repeated operation, and inspect whether the code hides nested scans, repeated membership checks against lists, front-pops on lists, repeated copying, or rebuilding indexes in loops. Python interpreter overhead matters, but the biggest wins usually come from fixing the algorithm or data structure first. The key question is whether the runtime curve is fundamentally wrong for the problem size.",
+          "hint": "If the shape is wrong, faster syntax will not save it.",
+          "answerChecklist": [
+            "name the input size and dominant repeated operation",
+            "check for hidden nested work and wrong container costs",
+            "treat algorithm shape before micro-optimization"
+          ],
+          "expectedSignals": [
+            "membership checks against lists inside loops",
+            "front pops on lists or repeated copying",
+            "runtime growth that looks quadratic rather than near-linear"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-01-f2",
+          "question": "Why is 'Python is just slow' a weak answer here?",
+          "answer": "Because Python overhead is real, but it does not explain why a previously acceptable tool collapses only when input grows. That pattern usually means the implementation is doing the wrong amount of work, not merely doing the right work in an interpreted language. Good Python code with the right container and complexity choices handles much larger inputs than bad Python code that accidentally turns one pass into many.",
+          "answerChecklist": [
+            "interpreter overhead is secondary to algorithm and data-structure mistakes in this pattern",
+            "growth-shape problems matter more than language-speed stereotypes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-02",
+      "topic": "software-engineering",
+      "title": "Worker Pool Boosts Throughput Until Latency and Memory Explode",
+      "context": "A Python control-plane tool was parallelized to improve throughput. Initial results look better, but under sustained load queue depth grows, cancellation becomes unreliable, and memory rises until the process becomes hard to recover. Some engineers want even more workers. You need to decide whether the real issue is the concurrency model, missing bounds, or both.",
+      "relatedPages": [
+        "software-engineering/concurrency-and-parallelism.md",
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "software-engineering/failure-aware-python.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "concurrency",
+        "worker-pool",
+        "backpressure",
+        "python"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-02-f1",
+          "question": "What do you inspect first when adding workers improved throughput briefly but then queue depth and memory ran away?",
+          "answer": "Check whether the system has any real bound on outstanding work. Worker count alone is not enough. You need to know whether producers can outpace consumers indefinitely, whether queues are bounded, whether cancellation is tied to deadlines, and whether results are drained as fast as work is submitted. The likely failure is that concurrency increased the number of in-flight objects without adding backpressure, turning the pool into a memory amplifier instead of a control surface.",
+          "hint": "More workers without bounded work is often just faster overload.",
+          "answerChecklist": [
+            "inspect queue bounds and outstanding task limits",
+            "check whether producers can outrun consumers indefinitely",
+            "treat cancellation and draining behavior as part of the concurrency design"
+          ],
+          "expectedSignals": [
+            "unbounded queue growth",
+            "futures or tasks created faster than they are completed or observed",
+            "timeouts or cancellations that do not stop work promptly"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-02-f2",
+          "question": "Why is 'just add more workers' usually the wrong instinct once latency is already worsening?",
+          "answer": "Because worsening latency often means the system is already spending time waiting behind too much in-flight work or on a bottleneck that more parallelism does not remove. Additional workers can increase contention, queue growth, memory usage, and duplicate load on dependencies. The goal of a worker pool is not maximum fan-out. It is bounded useful work under partial failure and burst conditions.",
+          "answerChecklist": [
+            "more workers can magnify contention and backlog instead of increasing useful throughput",
+            "worker pools are reliability controls, not only throughput knobs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-03",
+      "topic": "software-engineering",
+      "title": "Fixed-Size Buffer Hides Drops Until Operators Discover Missing Events",
+      "context": "A Python agent uses a bounded queue or ring-buffer pattern to keep memory stable under bursty load. The process now stays alive, but downstream systems show unexplained data gaps and operators are unsure whether the problem is producer loss, overwrite behavior, or flush timing. The team thought bounded memory made the tool safer. You need to determine what contract actually exists when the buffer fills.",
+      "relatedPages": [
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "software-engineering/foundations.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ring-buffer",
+        "batching",
+        "drops",
+        "observability"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-03-f1",
+          "question": "What is the first useful diagnosis frame when a bounded buffer kept the process alive but data is now missing?",
+          "answer": "Ask what the full-buffer policy really is and whether the implementation exposes it. A bounded queue or ring buffer is only safe if the loss or blocking behavior is intentional and observable. You need to know whether new items are dropped, old items are overwritten, producers block, or batches flush too slowly under burst conditions. Missing data is often not a random bug here; it is the hidden operational meaning of 'full.'",
+          "hint": "Bounded memory always spends something: latency, throughput, or data.",
+          "answerChecklist": [
+            "identify the exact full-buffer policy",
+            "check whether drops or overwrites are observable",
+            "inspect flush thresholds and drain rate under burst"
+          ],
+          "expectedSignals": [
+            "drop or overwrite counters absent or rising",
+            "oldest buffered item age increasing",
+            "batch flush conditions too large or too slow for burst shape"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-03-f2",
+          "question": "Why is bounded memory not enough evidence that the tool is now operationally correct?",
+          "answer": "Because bounded memory only proves one failure mode was contained. It does not tell you whether the agent now blocks producers, silently drops work, overwrites important events, or introduces unacceptable delay before flush. A safer agent needs explicit semantics and telemetry for what happens at capacity, not just a cap on in-process memory growth.",
+          "answerChecklist": [
+            "memory stability does not define correctness by itself",
+            "capacity semantics must be explicit and observable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-04",
+      "topic": "software-engineering",
+      "title": "Subprocess Wrapper Works in a Shell but Hangs or Loses Output in Production",
+      "context": "A Python wrapper around system tools behaves correctly in a terminal but hangs or emits incomplete output when run unattended in automation. Some commands run long, some stream large stderr output, and occasional timeouts leave child processes behind. The team is unsure whether the issue is shell differences, pipe handling, or supervision design. You need to determine where the wrapper contract is broken.",
+      "relatedPages": [
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "software-engineering/failure-aware-python.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "subprocess",
+        "supervision",
+        "streams",
+        "timeouts"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-04-f1",
+          "question": "What do you check first when a subprocess wrapper works interactively but hangs or truncates output in automation?",
+          "answer": "Start with the process contract: how stdout and stderr are handled, whether the child expects stdin, what timeout exists, and whether the parent drains pipes correctly. Interactive success often hides assumptions about environment, working directory, PATH, or terminal behavior. In unattended runs, pipe backpressure and missing supervision logic are common culprits. The first split is command-environment mismatch versus parent-child lifecycle bug.",
+          "hint": "A process that can write forever to an unread pipe can deadlock without either side being 'crashed.'",
+          "answerChecklist": [
+            "inspect stdout and stderr drain behavior",
+            "check environment, working directory, and PATH assumptions",
+            "verify timeout and child-termination handling"
+          ],
+          "expectedSignals": [
+            "large stderr output with parent not draining both pipes",
+            "missing timeout or orphaned child processes",
+            "different PATH or cwd between shell and automation"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-04-f2",
+          "question": "Why is a successful shell command not proof that the Python supervisor is correct?",
+          "answer": "Because the Python wrapper owns more than the command string. It owns argument safety, environment setup, stream handling, timeout policy, and exit-status interpretation. A command can be valid in a shell while the supervising code still mishandles pipes, hides stderr, or fails to kill hung children. The operational contract is in the supervisor, not just in the executable.",
+          "answerChecklist": [
+            "subprocess correctness includes supervision behavior, not only the command itself",
+            "interactive execution hides lifecycle and environment assumptions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-05",
+      "topic": "software-engineering",
+      "title": "Retry Logic Makes a Python Tool Less Safe to Rerun",
+      "context": "A Python automation tool was hardened with retries after intermittent failures, but operators now find that reruns can make state worse instead of better. Some resources are created twice, partial files remain on disk, and progress tracking is inconsistent after interruption. The team assumed retries were the resilience feature. You need to determine whether the missing piece is idempotence, staged state, or both.",
+      "relatedPages": [
+        "software-engineering/failure-aware-python.md",
+        "service-architecture/timeouts-retries-idempotency.md",
+        "software-engineering/cli-scripting.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "idempotency",
+        "retries",
+        "checkpointing",
+        "python"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-05-f1",
+          "question": "What is the first diagnosis frame when retries improved apparent robustness but reruns now duplicate or corrupt work?",
+          "answer": "Treat retries as suspect until the action boundaries are proven safe to repeat. The key questions are: what side effects happen before success is recorded, what stable identity exists for repeated operations, and what checkpoint actually means 'completed' rather than 'attempted.' Retries are not a recovery plan by themselves. Without idempotence and explicit stage transitions, they simply replay partial failure into duplicate work.",
+          "hint": "A retry budget cannot fix an unsafe state machine.",
+          "answerChecklist": [
+            "verify whether side effects are idempotent before allowing retries",
+            "check whether checkpoints represent completed durable boundaries",
+            "separate planning from effectful execution stages"
+          ],
+          "expectedSignals": [
+            "duplicate creates or writes after timeout boundaries",
+            "checkpoint files updated before durable success",
+            "lack of unique operation identity or existence checks"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-05-f2",
+          "question": "Why is 'we added retries' not the same as 'the tool is now resilient'?",
+          "answer": "Because resilience depends on safe replay, bounded budgets, and cleanup, not on repeating the same action blindly. A failure-aware tool validates input early, separates phases, records durable progress at stable points, and makes side effects atomic or deduplicated where possible. Retries only help after those contracts exist.",
+          "answerChecklist": [
+            "resilience requires safe replay and explicit state boundaries",
+            "retries without idempotence and cleanup merely hide failure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-06",
+      "topic": "software-engineering",
+      "title": "Test Suite Is Green but the CLI Fails on Real Workloads",
+      "context": "A Python CLI tool has a passing unit test suite and decent coverage numbers, yet operators keep hitting failures on malformed input, path edge cases, and long-running real commands. The team suspects the issue is just more production complexity than tests can reasonably cover. You need to determine whether the real gap is lack of integration coverage, poor test boundaries, or both.",
+      "relatedPages": [
+        "software-engineering/testing-and-tooling.md",
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "software-engineering/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "testing",
+        "cli",
+        "integration",
+        "tooling"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-06-f1",
+          "question": "What is the first useful split when coverage is high but the real CLI still fails in production-like use?",
+          "answer": "Check whether the test suite validates the actual operational contract or only the internal helper functions. For CLI and systems tooling, the important boundaries are real files, real temp directories, real command invocation shape, stdout or stderr behavior, exit codes, malformed inputs, and negative paths. High unit coverage can still miss the only behaviors users experience if the boundary itself is mostly mocked away.",
+          "hint": "A tested helper library is not the same thing as a tested CLI contract.",
+          "answerChecklist": [
+            "compare internal-function coverage with real CLI boundary coverage",
+            "check exit codes, stderr behavior, malformed input, and temp-directory paths",
+            "treat mocks cautiously when they replace the most failure-prone boundaries"
+          ],
+          "expectedSignals": [
+            "few or no end-to-end CLI tests",
+            "heavy mocking around filesystem or subprocess boundaries",
+            "missing negative-path cases for malformed input or partial failure"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-06-f2",
+          "question": "Why is 'real workloads are just more complicated than tests' the wrong conclusion here?",
+          "answer": "Because the goal is not to simulate every production input. It is to design tests that prove the behaviors most likely to hurt operators: exit-code contracts, malformed input handling, rerun safety, path handling, and a few real integration paths. When production keeps finding the same classes of failure, that usually means the suite is proving the wrong things rather than that production is inherently untestable.",
+          "answerChecklist": [
+            "tests should target failure classes that matter operationally, not only happy-path internals",
+            "repeated production misses usually point to weak test boundaries, not an impossible testing problem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-07",
+      "topic": "software-engineering",
+      "title": "In-Place List Rewrite Drops Work Items During a Queue Maintenance Path",
+      "context": "A Python service keeps a linked structure for a small in-memory queue or retry list. A recent change to remove and reorder items in place appears to work on happy-path tests, but under load some work items silently disappear and the queue occasionally truncates. Engineers are arguing over whether this is just a linked-list bug or evidence that the whole maintenance path is too mutation-heavy. You need to determine whether the failure is pointer-discipline, invariant design, or both.",
+      "relatedPages": [
+        "software-engineering/linked-lists-and-pointer-patterns.md",
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "debugging/methodology.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "linked-lists",
+        "pointers",
+        "queues",
+        "mutation"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-07-f1",
+          "question": "What is the first useful diagnosis frame when an in-place list rewrite starts silently dropping items?",
+          "answer": "Treat it as an invariant failure before treating it as random corruption. The first question is whether the rewrite always preserves a path to the unprocessed remainder before changing links. If that discipline is missing, truncation is the natural outcome, not a mysterious edge case. Then check whether the code is also carrying unnecessary head special-casing that makes the invariant harder to maintain.",
+          "hint": "Silent truncation usually means the algorithm lost the remainder, not that Python forgot it existed.",
+          "answerChecklist": [
+            "check whether the remainder is saved before link mutation",
+            "frame the bug as an invariant failure, not a random edge case",
+            "look for head-specific branching that complicates the write path"
+          ],
+          "expectedSignals": [
+            "items disappear after pointer rewrites rather than after dequeue logic",
+            "the algorithm mutates `next` before preserving the remainder",
+            "special handling for the first node diverges from later-node handling"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-07-f2",
+          "question": "Why might the right long-term fix be a different data shape rather than just a corrected linked-list implementation?",
+          "answer": "Because the bug may be revealing that the code is paying high cognitive cost for mutation without any operational benefit. If the workload does not need pointer-level in-place behavior, a deque, list rebuild, or clearer queue abstraction may make the invariants cheaper to prove and easier to test. The right engineering question is not only 'can we fix the pointer bug?' It is 'should this code own pointer complexity at all?'",
+          "answerChecklist": [
+            "fixing the bug does not automatically justify keeping pointer-heavy design",
+            "prefer simpler containers when in-place pointer logic adds more risk than value"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-08",
+      "topic": "software-engineering",
+      "title": "Refactor Turns a Useful Tool Into a Hard-to-Trace Object Graph",
+      "context": "A previously straightforward Python tool was refactored into a deeper class hierarchy to make it 'more maintainable.' Afterward, it became harder to test, harder to trace in production, and small behavior changes now require touching several parent and child classes. The team wants to know whether the issue is implementation quality or whether the design shape itself is wrong. You need to determine whether inheritance, hidden side effects, or misplaced boundaries are causing the pain.",
+      "relatedPages": [
+        "software-engineering/object-oriented-design.md",
+        "software-engineering/testing-and-tooling.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "object-oriented-design",
+        "inheritance",
+        "composition",
+        "refactoring"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-08-f1",
+          "question": "What is the first useful split when a refactor makes behavior harder to trace even though the code is now 'more structured'?",
+          "answer": "Separate explicit structure from hidden behavior. A codebase can gain classes while losing clarity if ownership of side effects, state, and control flow becomes implicit in parent-child relationships. The first question is whether dependencies and boundaries are now more explicit than before or whether they were merely moved into constructors, base classes, and overrides that hide where work actually happens. If the latter is true, the design shape is the problem, not just a few rough edges.",
+          "hint": "More classes are not the same thing as better boundaries.",
+          "answerChecklist": [
+            "check whether state ownership and side effects became more or less explicit",
+            "distinguish useful structure from hidden inheritance coupling",
+            "treat traceability loss as a design symptom, not only an implementation bug"
+          ],
+          "expectedSignals": [
+            "behavior spread across base classes and overrides",
+            "tests requiring complex object construction or heavy mocking",
+            "logs and failure points no longer mapping cleanly to boundary operations"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-08-f2",
+          "question": "Why is composition often the safer recovery path for this kind of refactor regression?",
+          "answer": "Because composition lets the tool reintroduce explicit boundaries and smaller responsibilities without relying on parent-class behavior staying stable. Dependencies can be passed in directly, side effects can live behind narrow adapters, and changing one piece does not require understanding an inheritance tree. That usually restores traceability and testability faster than trying to 'fix' a brittle class hierarchy from inside the hierarchy itself.",
+          "answerChecklist": [
+            "composition restores explicit dependencies and narrower responsibilities",
+            "it reduces hidden coupling compared with inheritance-heavy recovery attempts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-09",
+      "topic": "software-engineering",
+      "title": "Planner Cache Keeps a Deployment Tool Fast Until One More Constraint Blows Up Runtime",
+      "context": "A deployment-planning tool computes the cheapest valid rollout plan across regions, maintenance windows, and dependency rules. It worked acceptably with a smaller rule set, but after one more placement constraint was added the planner now takes minutes and sometimes exhausts memory during incident-time replans. Engineers are debating whether to add more caching, switch to a greedy shortcut, or precompute more state. You need to determine whether the real issue is bad state definition, a missing recurrence boundary, or using dynamic programming where the state space no longer stays tractable.",
+      "relatedPages": [
+        "software-engineering/dynamic-programming.md",
+        "software-engineering/runtime-analysis-and-complexity.md",
+        "service-architecture/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dynamic-programming",
+        "planning",
+        "state-space",
+        "complexity"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-09-f1",
+          "question": "What is the first diagnosis frame when a cached planner becomes unusably slow after one more constraint is added?",
+          "answer": "Treat it as a state explosion problem before treating it as a language-speed problem. Inspect whether the new constraint increased the number of distinct subproblems, widened the transition fan-out, or forced hidden context into the state key. Dynamic programming only helps when repeated subproblems still collapse to a manageable state space. If the cache key now carries too much history, memoization becomes an expensive way to brute-force the search.",
+          "hint": "A cache only saves you when many paths converge to the same subproblem.",
+          "answerChecklist": [
+            "check whether the new rule enlarged the effective state space",
+            "inspect whether transitions now depend on more history than before",
+            "separate real DP reuse from cached brute force"
+          ],
+          "expectedSignals": [
+            "cache size grows nearly with full search-tree size",
+            "low cache-hit ratio after adding the new constraint",
+            "state keys now include extra placement or history metadata"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-09-f2",
+          "question": "Why is switching immediately to a greedy shortcut risky in this situation?",
+          "answer": "Because the performance failure does not prove that local choices preserve global validity or cost. If the planner has hard dependency and maintenance-window constraints, a greedy shortcut can make incident-time recommendations faster but systematically wrong. The safer next step is to simplify the state model, prune impossible branches earlier, or narrow the optimization goal before replacing a provable method with a heuristic.",
+          "answerChecklist": [
+            "performance pain does not justify an unproven greedy rule by itself",
+            "first check whether the state model or pruning strategy is the real problem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-10",
+      "topic": "software-engineering",
+      "title": "Retry Heap Starts Serving Expired Work Out of Order During a Backlog Event",
+      "context": "A control-plane service keeps retries in a Python priority queue keyed by next-attempt time. During a dependency outage the retry backlog grows sharply, and once recovery begins operators notice some old requests being retried long after fresher work while others appear to starve. The team recently changed the queue item structure to include mutable metadata and per-tenant priorities. You need to determine whether the problem is stale heap entries, missing tie-breaks, or a queue contract that no longer matches the scheduler's needs.",
+      "relatedPages": [
+        "software-engineering/heaps-stacks.md",
+        "service-architecture/caching-queues-and-backpressure.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "heap",
+        "priority-queue",
+        "retries",
+        "scheduler"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-10-f1",
+          "question": "What is the first useful split when a retry heap starts producing surprising order during backlog recovery?",
+          "answer": "Separate ordering bugs from stale-state bugs. First verify whether equal-priority items still have a deterministic tie-breaker and whether tenant priority changed the heap key in a way that no longer matches the intended fairness rule. Then check whether updated retries are being reinserted while old heap entries remain live, because a heap with stale entries can look like random starvation even when `heapq` itself is working correctly.",
+          "hint": "Priority queues often fail because the queue contains old truth, not because pop is broken.",
+          "answerChecklist": [
+            "check deterministic ordering for equal-priority items",
+            "inspect whether stale heap entries survive after updates",
+            "compare the heap key to the actual scheduling policy"
+          ],
+          "expectedSignals": [
+            "multiple entries for the same logical work item",
+            "no invalidation or generation check on pop",
+            "equal-priority retries reordered unpredictably under load"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-10-f2",
+          "question": "Why can a sorted batch rebuild be safer than maintaining the heap online in this failure mode?",
+          "answer": "Because if the queue is repeatedly rekeyed by new metadata, online heap maintenance may keep accumulating stale or policy-inconsistent state. Rebuilding from the authoritative retry set at a batch boundary can restore one clear ordering contract and eliminate dead entries. That can be operationally safer than trying to mutate heap items in place, especially when fairness and starvation behavior matter more than theoretical push-pop efficiency.",
+          "answerChecklist": [
+            "rebuilds can reestablish a single authoritative ordering contract",
+            "online heaps are fragile when keys change or stale entries accumulate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-11",
+      "topic": "software-engineering",
+      "title": "Recursive Config Expansion Works in Staging but Crashes on a Real Dependency Chain",
+      "context": "A Python tool expands nested configuration references and validates dependency reachability before rollout. It worked on shallow staging inputs, but a production tenant introduced a deeply chained reference tree and the validator now either crashes with recursion depth errors or runs for a very long time after engineers increased the limit. The team is split between raising the recursion limit again and leaving the algorithm alone, or rewriting the expansion path. You need to determine whether the problem is depth, missing cycle controls, or the wrong search form for production-shaped inputs.",
+      "relatedPages": [
+        "software-engineering/recursion-search.md",
+        "software-engineering/failure-aware-python.md",
+        "service-architecture/sharding-discovery-and-config.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "recursion",
+        "search",
+        "config",
+        "validation"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-11-f1",
+          "question": "What is the first diagnosis frame when a recursive validator fails only on production-shaped dependency chains?",
+          "answer": "Assume the input shape invalidated the execution form, not necessarily the algorithmic idea. Check whether depth is unbounded enough that Python call-stack limits are now part of the system contract, and then verify whether the traversal also lacks explicit seen-state or cycle detection. If either is true, raising the recursion limit only delays failure and makes the real shape problem harder to observe.",
+          "hint": "A correct traversal idea can still be the wrong operational implementation.",
+          "answerChecklist": [
+            "separate traversal logic from Python call-stack limitations",
+            "check visited-state and cycle handling explicitly",
+            "treat recursion-limit increases as temporary diagnosis aid, not final fix"
+          ],
+          "expectedSignals": [
+            "very deep but valid chains in production inputs",
+            "cycle detection missing or delayed until after recursive descent",
+            "runtime worsens sharply when recursion limit is raised"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-11-f2",
+          "question": "Why is an explicit stack or queue usually the safer recovery than another recursion-limit increase?",
+          "answer": "Because it moves traversal depth into a structure the program can observe, bound, and instrument. With an explicit stack or queue, the tool can expose pending depth, detect runaway growth, and fail more predictably under abnormal inputs. A higher recursion limit just pushes the same hidden state deeper into the interpreter and makes failure less controlled.",
+          "answerChecklist": [
+            "explicit frontiers make depth visible and controllable",
+            "raising recursion limits hides rather than fixes operational depth risk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-12",
+      "topic": "software-engineering",
+      "title": "Maintenance Window Picker Leaves Capacity Fragmented After a Greedy Rewrite",
+      "context": "A deployment coordinator chooses maintenance windows for tenant upgrades across shared clusters. A recent rewrite replaced a slower planner with a sort-and-scan greedy pass. The new version is faster, but after several days operators find that high-priority changes are frequently blocked even though total free window capacity still exists. The team suspects either the sort key or the greedy rule is too simplistic. You need to determine whether the rewrite preserved the actual objective or only optimized the easy local choice.",
+      "relatedPages": [
+        "software-engineering/sorting-intervals-and-greedy.md",
+        "software-engineering/runtime-analysis-and-complexity.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "greedy",
+        "intervals",
+        "scheduling",
+        "capacity"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-12-f1",
+          "question": "What is the first useful split when a greedy scheduling rewrite is faster but leaves the system harder to operate?",
+          "answer": "Separate runtime improvement from objective preservation. First identify the actual goal: minimizing conflicts, maximizing accepted upgrades, protecting high-priority slots, or preserving future flexibility. Then ask whether the chosen sort key and local acceptance rule provably support that goal. If not, the rewrite may be correctly implementing the wrong policy, which explains why aggregate free capacity can remain high while useful capacity collapses.",
+          "hint": "Fast local choices are only useful if they preserve the real objective.",
+          "answerChecklist": [
+            "state the real optimization target before judging the greedy rule",
+            "check whether the sort key aligns with future-flexibility needs",
+            "treat fragmented remaining capacity as evidence of policy mismatch"
+          ],
+          "expectedSignals": [
+            "high total free capacity but low fit for urgent windows",
+            "sort key based only on earliest start or largest job without proof",
+            "blocked high-priority work after earlier locally valid placements"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-12-f2",
+          "question": "Why is 'the old planner was too slow' not enough to justify keeping the greedy rewrite?",
+          "answer": "Because operational scheduling quality is part of correctness. If the faster algorithm systematically creates fragmentation or priority inversions, it may reduce real throughput even while reducing CPU time. The right next move is to prove the greedy invariant for the actual objective, or reintroduce a more global method only where the simplified rule demonstrably fails.",
+          "answerChecklist": [
+            "scheduler quality and policy correctness matter as much as raw planner speed",
+            "a greedy rewrite needs a defensible invariant, not just faster execution"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "software-engineering-scenario-13",
+      "topic": "software-engineering",
+      "title": "Dependency Rollout Analyzer Loops and Overcounts Blast Radius After a Topology Change",
+      "context": "A service-dependency analyzer is used during incidents to estimate blast radius and rollout order. After a topology data-model change, the tool starts revisiting nodes, inflating impact counts, and occasionally producing only partial rollout plans. Small test graphs still pass. You need to determine whether the problem is graph representation drift, visited-state timing, or a topological-order path that no longer handles cycles and disconnected components correctly.",
+      "relatedPages": [
+        "software-engineering/trees-graphs.md",
+        "service-architecture/sharding-discovery-and-config.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "graphs",
+        "topology",
+        "blast-radius",
+        "traversal"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "software-engineering-scenario-13-f1",
+          "question": "What is the first diagnosis frame when a dependency analyzer both overcounts impact and emits incomplete rollout plans?",
+          "answer": "Treat it as a representation-plus-invariant problem. Confirm whether the topology change altered edge direction, introduced duplicate edges, or mixed dependency and membership relationships into the same graph. Then inspect traversal bookkeeping: in BFS or DFS, visited-state timing controls duplicate work, while in topological sorting incomplete output often means either a real cycle or nodes missing from indegree initialization. The symptoms point to graph semantics drifting faster than the traversal logic.",
+          "hint": "If the graph meaning changed, an old traversal can be faithfully wrong.",
+          "answerChecklist": [
+            "verify edge direction and graph representation after the model change",
+            "check visited-state timing for duplicate enqueues or revisits",
+            "treat partial topo output as a cycle or initialization signal"
+          ],
+          "expectedSignals": [
+            "duplicate nodes in traversal frontiers",
+            "indegree maps missing some nodes or components",
+            "mixed edge semantics after the topology schema change"
+          ]
+        },
+        {
+          "id": "software-engineering-scenario-13-f2",
+          "question": "Why is 'just add more cycle checks' usually too narrow a fix here?",
+          "answer": "Because cycle checks only address one failure class. If the graph representation itself changed, the tool may still overcount, miss disconnected components, or traverse the wrong relationship even after cycles are flagged. The durable fix is to restate the graph model, choose the traversal for that model explicitly, and instrument node and edge counts so topology drift becomes visible before incident-time decisions depend on it.",
+          "answerChecklist": [
+            "cycle detection alone does not repair a mismodeled graph",
+            "the fix should reestablish explicit graph semantics and traversal choice"
+          ]
+        }
+      ]
+    }
+  ]
+}

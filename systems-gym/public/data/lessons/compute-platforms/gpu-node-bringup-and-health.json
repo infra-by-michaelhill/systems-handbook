@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-gpu-node-bringup-and-health",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-node-bringup-and-health",
+  "pagePath": "compute-platforms/gpu-node-bringup-and-health.md",
+  "title": "GPU Node Bringup and Health",
+  "estimatedDuration": "7m",
+  "script": "This lesson covers the difference between a node that is reachable and a node that is production-ready. GPU nodes can pass shallow checks while still failing the real workload because the important boundary is not boot success. It is validated end-to-end device health.\n\nBringup should be treated as a gated sequence: firmware and BIOS baseline, kernel and driver alignment, device discovery, thermal and power sanity, interconnect visibility, then real workload validation. The key point is that synthetic and hardware diagnostics are necessary but not sufficient. A node is not healthy until it can run the kind of job the platform depends on.\n\nHealth is also not binary. A flapping node, slow GPU, remapped memory pattern, or intermittent fabric path can be more dangerous than a dead node because it produces scheduler churn and expensive stragglers. That is why canary jobs and continuous health evidence matter.\n\nOperators should think in terms of admission gates. If a node is technically alive but fails the platform's health contract, it should stay drained until the reason is clear.",
+  "sections": [
+    {
+      "title": "Reachable Is Not Ready",
+      "text": "Production-ready GPU nodes must pass a full bringup and validation path, not merely boot and answer diagnostics.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Real Workloads As Gates",
+      "text": "Canary jobs catch runtime and topology failures that shallow hardware checks often miss.",
+      "startPercent": 39
+    },
+    {
+      "title": "Drain On Contract Violation",
+      "text": "Nodes that are alive but untrustworthy should be treated as out of service until their failure mode is understood.",
+      "startPercent": 74
+    }
+  ]
+}

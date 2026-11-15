@@ -1,0 +1,206 @@
+{
+  "topic": "foundational-texts",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "foundational-texts-scenario-01",
+      "topic": "foundational-texts",
+      "title": "Incident Timeline Looks Inconsistent Across Regions",
+      "context": "A multi-region outage produces logs that appear to disagree about event order. One region claims a dependency failed before traffic shifted, while another shows the shift happening first. Timestamps are all plausible, but there was known clock skew earlier in the day. You need to decide whether the timeline actually proves a causal story or whether the team is over-trusting wall-clock order.",
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/papers-distributed-systems.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "lamport",
+        "causality",
+        "incident-timeline",
+        "clock-skew"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "foundational-texts-scenario-01-f1",
+          "question": "What is the correct reasoning frame when wall-clock timestamps disagree but each node's local log looks self-consistent?",
+          "answer": "Treat wall-clock order as suggestive, not authoritative. The first question is whether you have causal edges such as request propagation, RPC send and receive pairs, lease terms, or consensus indices that establish happened-before. If not, the events may simply be concurrent or ambiguously ordered. This is the exact lesson from Lamport: global timestamps do not recover causality by themselves.\n\nThe operator move is to rebuild the incident from dependency edges and protocol metadata rather than from timestamp sorting alone.",
+          "hint": "Ask what proves causality, not what merely shares a timestamp ordering.",
+          "answerChecklist": [
+            "separate wall-clock order from happened-before order",
+            "look for protocol or message edges that prove causality",
+            "allow for concurrency instead of forcing a false total order"
+          ],
+          "expectedSignals": [
+            "request or trace propagation edges",
+            "consensus revision, term, or log index data",
+            "clock skew or uncertainty evidence"
+          ]
+        },
+        {
+          "id": "foundational-texts-scenario-01-f2",
+          "question": "Why is forcing a single total timeline too early risky during distributed incident analysis?",
+          "answer": "Because it encourages the team to confuse convenient ordering with true dependency. Once a false total order is accepted, remediation and blame often flow from it, even though the system may only justify a partial order. In distributed systems, many incidents are about ambiguous states under delay and skew. Overfitting them into a neat narrative can hide the real control-path bug.\n\nThe disciplined approach is to preserve ambiguity until causal evidence resolves it.",
+          "answerChecklist": [
+            "false total order can hide real distributed ambiguity",
+            "causal evidence should drive the timeline, not aesthetic neatness"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foundational-texts-scenario-02",
+      "topic": "foundational-texts",
+      "title": "Team Wants to 'Fix' a Partition by Letting Both Sides Keep Writing",
+      "context": "During a control-plane review, a proposal comes up to keep both sides of a partition writable so the service appears more available during network splits. The designers argue they can always merge later. You need to explain when that trade is legitimate and when it quietly changes the system from quorum-backed coordination into application-level conflict management.",
+      "relatedPages": [
+        "foundational-texts/reading-guide.md",
+        "foundational-texts/papers-distributed-systems.md",
+        "foundational-texts/books-systems.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cap",
+        "dynamo",
+        "consensus",
+        "partitions"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "foundational-texts-scenario-02-f1",
+          "question": "What is the right conceptual split when someone says 'just accept writes on both sides and reconcile later'?",
+          "answer": "Ask whether the workload semantics tolerate divergence and merge, or whether the system is actually a coordination system that depends on one authoritative order. Accepting writes on both sides of a partition is not a small availability tweak. It is a move from quorum-enforced correctness toward Dynamo-style eventual convergence with explicit conflict policy. That can be rational for carts, counters, or mergeable states, but it is unsafe for locks, leadership, uniqueness, or tightly coupled control metadata.\n\nThe proposal should therefore be evaluated as a semantic redesign, not a failover optimization.",
+          "answerChecklist": [
+            "distinguish merge-tolerant data from coordination-critical state",
+            "recognize dual-write partition behavior as a semantic policy change",
+            "frame the decision in terms of conflict and merge burden"
+          ]
+        },
+        {
+          "id": "foundational-texts-scenario-02-f2",
+          "question": "Why do CAP and Dynamo-style readings matter operationally here instead of only academically?",
+          "answer": "Because they describe the exact failure behavior the team is choosing. CAP clarifies that partitions force a trade between strict coordination semantics and availability. Dynamo clarifies what the 'available' path really costs: sloppy quorum, conflict tracking, reconciliation debt, and application merge logic. Without those models, teams talk about availability as if it were free. In reality, they are choosing which correctness burden to pay and where.\n\nThe papers matter because they turn a vague architecture argument into an explicit incident policy.",
+          "answerChecklist": [
+            "CAP defines the partition-time trade rather than abstract database branding",
+            "Dynamo shows the operational debt behind availability-first behavior"
+          ],
+          "expectedSignals": [
+            "state classes that cannot tolerate divergence",
+            "presence or absence of conflict-merge semantics",
+            "quorum versus availability goals under partition"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foundational-texts-scenario-03",
+      "topic": "foundational-texts",
+      "title": "Performance Team Is Arguing CPU Versus Memory Without a Model",
+      "context": "A high-cost service shows rising latency and lower throughput after a change in data layout. One engineer insists the code now needs SIMD work, another blames memory locality, and a third wants to add more cores. No one has quantified whether the workload is compute-bound or bandwidth-bound. You need to choose the next measurement direction before the team starts random optimization work.",
+      "relatedPages": [
+        "foundational-texts/papers-systems-performance.md",
+        "foundational-texts/reading-guide.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "roofline",
+        "amdahl",
+        "memory-wall",
+        "performance"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "foundational-texts-scenario-03-f1",
+          "question": "What do you establish first before choosing between SIMD work, locality work, or adding parallelism?",
+          "answer": "Establish what class of ceiling the workload is actually hitting. Use a Roofline-style frame to ask whether arithmetic intensity and observed bandwidth place the workload in a memory-bound or compute-bound regime, then use Amdahl-style reasoning to check whether the hot section is large enough to matter end-to-end. Without that model, optimization arguments devolve into taste and folklore.\n\nThe first move is not to optimize. It is to classify the bottleneck and the size of the serial fraction.",
+          "hint": "You need both a bottleneck class and an end-to-end impact bound.",
+          "answerChecklist": [
+            "classify memory-bound versus compute-bound behavior first",
+            "use arithmetic intensity or bandwidth evidence rather than intuition",
+            "check whether the hotspot is large enough to move total runtime"
+          ],
+          "expectedSignals": [
+            "observed bandwidth and utilization data",
+            "working-set or locality changes from the layout change",
+            "fraction of total time spent in the affected path"
+          ]
+        },
+        {
+          "id": "foundational-texts-scenario-03-f2",
+          "question": "Why can adding more cores or vectorization fail to matter even when a microbenchmark looks promising?",
+          "answer": "Because the true limit may be data movement or a serial coordination fraction rather than arithmetic throughput. The memory wall literature explains why moving bytes often dominates instruction cost, and Amdahl explains why a small serial or synchronization fraction caps strong-scaling gains. A microbenchmark can make local arithmetic look better while the end-to-end system remains limited by memory traffic, queues, or orchestration overhead.\n\nThis is why model-driven performance work beats isolated benchmark enthusiasm.",
+          "answerChecklist": [
+            "more cores do not fix memory-bound or serial bottlenecks",
+            "microbenchmark wins can miss end-to-end limits from data movement or synchronization"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foundational-texts-scenario-04",
+      "topic": "foundational-texts",
+      "title": "Storage Team Debates Compaction, Cleaning, and Small-Write Behavior",
+      "context": "A storage-heavy service starts suffering from write amplification, slower background maintenance, and degraded read tails. One team member keeps describing everything as 'just compaction,' while another says the workload now behaves more like a log-cleaning problem. You need to decide which mental model better explains the maintenance debt and what class of storage paper to revisit before changing the design.",
+      "relatedPages": [
+        "foundational-texts/papers-storage.md",
+        "foundational-texts/books-systems.md",
+        "foundational-texts/reading-guide.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "storage",
+        "lsm",
+        "log-structured",
+        "write-amplification"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "foundational-texts-scenario-04-f1",
+          "question": "What is the right reading-informed diagnosis frame when write amplification and maintenance cost are rising together?",
+          "answer": "Treat the problem as a data-layout and reclamation policy issue, not just as 'background work got slower.' The GFS, Bigtable, LFS, and later storage papers exist because storage engines make explicit tradeoffs between append efficiency, cleaning or compaction cost, metadata pressure, and read amplification. If the workload changed toward more small writes, wider fan-out, or different locality, the maintenance path may now be paying exactly the debt the original layout model predicts.\n\nThe right question is which storage-engine tradeoff the workload is now stressing, not what tuning flag might quiet the symptom.",
+          "answerChecklist": [
+            "frame the issue as a storage-layout and reclamation tradeoff",
+            "connect write amplification to the engine's intended maintenance model",
+            "look at workload-shape change rather than only maintenance throughput"
+          ]
+        },
+        {
+          "id": "foundational-texts-scenario-04-f2",
+          "question": "Why is it useful to revisit lineage papers like LFS, GFS, or Bigtable instead of jumping straight to product-specific tuning docs?",
+          "answer": "Because lineage papers explain the invariant tradeoffs beneath the product names: append friendliness versus cleaning debt, metadata concentration versus distribution, and log-structured write wins versus later merge cost. Product docs tell you which knob exists; the papers tell you why the pathology exists. When the team is confused about the class of problem, the mechanism-level source is higher leverage than vendor-specific tuning lists.\n\nThose references help you identify which knob matters before you start turning all of them.",
+          "answerChecklist": [
+            "source papers explain the mechanism behind the tuning surface",
+            "lineage papers help classify the problem before product-specific tuning"
+          ],
+          "expectedSignals": [
+            "changed write size or key distribution",
+            "compaction or cleaning backlog growth",
+            "metadata or read-amplification side effects"
+          ]
+        }
+      ]
+    }
+  ]
+}

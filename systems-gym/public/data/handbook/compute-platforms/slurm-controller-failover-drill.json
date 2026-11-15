@@ -1,0 +1,77 @@
+{
+  "id": "compute-platforms/labs/slurm-controller-failover-drill",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/labs/slurm-controller-failover-drill",
+  "pagePath": "compute-platforms/labs/slurm-controller-failover-drill.md",
+  "title": "Lab: Slurm Controller Failover Drill",
+  "type": "lab",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "compute-platforms/slurm.md",
+    "compute-platforms/slurm-control-plane-and-ha.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Slurm Controller Failover Drill\n\n**Type**: Incident Drill\n**Section**: compute-platforms/slurm-control-plane-and-ha.md\n**Difficulty**: Advanced\n**Time**: 45–75 min\n**Requirements**: Slurm admin access in a non-production environment or a tabletop exercise using real commands and saved outputs\n\n## Objective\n\nPractice the first 15 minutes of a Slurm controller incident. The scenario is that running jobs still exist, but new scheduling has stopped and operators need to determine whether failover happened correctly, whether state is intact, and whether the safest next action is failover, rollback, or state investigation.\n\n## Scenario\n\nAt 10:14, users report that new jobs are no longer starting. Existing jobs continue to run. Queue depth starts rising. Some admins suspect `slurmdbd`; others suspect the primary controller. A backup controller exists.\n\nYour task is to:\n\n- identify the active failure domain\n- prove whether the backup took over cleanly\n- check for stale or missing controller state\n- recommend the least-risk recovery action\n\n## Prerequisites\n\n### Prior Reading\n\n- [Slurm](../slurm.md)\n- [Slurm Control Plane and High Availability](../slurm-control-plane-and-ha.md)\n\n## Drill Steps\n\n### Step 1: Confirm the symptom\n\n```bash\nsqueue | head\nsinfo\nscontrol ping\n```\n\nQuestions:\n\n- are jobs running?\n- are submissions or queue updates failing?\n- which controllers answer `scontrol ping`?\n\n### Step 2: Check controller identity and health\n\nRun on the controller hosts:\n\n```bash\nsystemctl status slurmctld\njournalctl -u slurmctld -n 100 --no-pager\n```\n\nCheck for:\n\n- active versus standby controller role\n- takeover log messages\n- state read or write failures\n- lockups, RPC overload, or authentication failures\n\n### Step 3: Check state and database dependencies\n\n```bash\nls -lah <StateSaveLocation>\nsystemctl status slurmdbd\njournalctl -u slurmdbd -n 50 --no-pager\n```\n\nQuestions:\n\n- is shared controller state present and fresh?\n- does `slurmdbd` look degraded separately from `slurmctld`?\n- is the incident really database-first, controller-first, or shared-storage-first?\n\n### Step 4: Make the recovery recommendation\n\nPick one:\n\n- allow backup to continue as active controller\n- promote backup manually\n- restore primary and hand control back\n- stop and investigate state divergence before any promotion\n\nYour recommendation must explicitly justify why it is lower risk than the alternatives.\n\n## Validation\n\nYou are done when you can produce a short incident memo with:\n\n```text\nObserved impact:\nPrimary failure domain:\nEvidence:\nRunning-job risk:\nRecommended action:\nWhy the other obvious action is riskier:\n```\n\n## Discussion\n\nQuestions to answer:\n\n1. What evidence differentiated `slurmctld` failure from `slurmdbd` failure?\n2. How would bad `StateSaveLocation` access have changed the recommendation?\n3. What metric or alert should have fired earlier?\n4. What exact rehearsal would reduce risk in the next real failover?",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "drill-steps",
+      "title": "Drill Steps",
+      "level": 2
+    },
+    {
+      "id": "step-1-confirm-the-symptom",
+      "title": "Step 1: Confirm the symptom",
+      "level": 3
+    },
+    {
+      "id": "step-2-check-controller-identity-and-health",
+      "title": "Step 2: Check controller identity and health",
+      "level": 3
+    },
+    {
+      "id": "step-3-check-state-and-database-dependencies",
+      "title": "Step 3: Check state and database dependencies",
+      "level": 3
+    },
+    {
+      "id": "step-4-make-the-recovery-recommendation",
+      "title": "Step 4: Make the recovery recommendation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

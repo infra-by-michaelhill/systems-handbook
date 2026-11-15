@@ -1,0 +1,31 @@
+{
+  "id": "data-systems-batch-and-stream-processing",
+  "topic": "data-systems",
+  "pageId": "data-systems/batch-and-stream-processing",
+  "pagePath": "data-systems/batch-and-stream-processing.md",
+  "title": "Batch and Stream Processing",
+  "estimatedDuration": "9m",
+  "script": "Batch and stream systems are often framed as different technologies, but operationally they are the same kind of thing. Both are progress machines over ordered input. The real difference is what kind of input boundary they assume, how they track progress, and how safely they can replay work after failure.\n\nBatch systems start with a bounded input set. That gives them a big advantage in recovery. You can rediscover the same files or partitions and rerun work with relatively simple reasoning. Stream systems trade that simplicity for freshness. They keep long-lived state, advance offsets continuously, and have to make explicit decisions about windows, late arrivals, and what counts as finished. Neither model is inherently better. They optimize for different failure surfaces.\n\nThat leads to the most useful mental model for operators: separate source progress from sink correctness. A batch job can finish reading its input and still publish partial or duplicate output. A stream job can hold a checkpoint that looks clean while the downstream sink is still vulnerable to replay. This is why checkpoints and commits must be treated as different boundaries. A checkpoint tells the engine how to resume. A commit tells downstream consumers what is safe to trust. Many pipeline incidents happen because teams blurred those two ideas together.\n\nThis is also where exactly-once claims need skepticism. In practice, exactly once is rarely a property of one flag or one engine. It is a contract across the source, the processing state, and the sink. The source must be replayable. The engine must restore progress consistently. The sink must tolerate retries through idempotence, transactions, manifests, or deterministic overwrite behavior. If any one of those boundaries is weak, the operational burden moves somewhere else.\n\nPartitioning is another place where teams confuse throughput with correctness. More partitions can improve concurrency, but they also change retry granularity, metadata load, shuffle cost, and skew visibility. A partitioning strategy that helps ingestion may make downstream joins or compaction much worse. So the question is not \"how many partitions do we want?\" The question is \"what failure, replay, and load-balancing behavior do we want?\"\n\nLate data and watermark policy matter for the same reason. They are not just analytics-engine knobs. They are product and correctness decisions about when you are willing to declare output final, how much historical revision you allow, and what happens when stragglers arrive after the system has moved on. If a team cannot explain that policy in operational terms, it probably does not really understand its pipeline contract.\n\nThe staff-level habit is to debug pipelines by asking three questions in order. What is the replay boundary? What is the commit boundary? Where does idempotence actually live? Once those answers are clear, the choice between batch, stream, and hybrid patterns becomes much less ideological and much more practical.",
+  "sections": [
+    {
+      "title": "Batch And Stream Are Both Progress Systems",
+      "text": "The key distinction is not old versus modern. It is bounded input, durable progress, and how safely failure can be replayed.",
+      "startPercent": 0
+    },
+    {
+      "title": "Checkpoint And Commit Solve Different Problems",
+      "text": "Checkpoint state helps an engine resume, but downstream correctness still depends on the sink commit boundary and replay semantics.",
+      "startPercent": 28
+    },
+    {
+      "title": "Exactly Once Is A Cross-System Contract",
+      "text": "Replayable sources, restored state, and idempotent or transactional sinks all have to line up for exactly-once claims to be operationally real.",
+      "startPercent": 56
+    },
+    {
+      "title": "Debug The Boundary Not The Brand",
+      "text": "When incidents happen, inspect replay boundaries, commit semantics, and partition behavior before blaming whether the system is called batch or streaming.",
+      "startPercent": 83
+    }
+  ]
+}

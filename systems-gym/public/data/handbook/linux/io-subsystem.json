@@ -1,0 +1,163 @@
+{
+  "id": "linux/io-subsystem",
+  "topic": "linux",
+  "pageId": "linux/io-subsystem",
+  "pagePath": "linux/io-subsystem.md",
+  "title": "I/O Subsystem",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What happens between `write()` returning success and bytes becoming durable on storage?",
+    "Why can a host with low `MemFree` still serve file reads quickly due to page cache state?",
+    "When should you pick buffered I/O, `O_DIRECT`, or `mmap` I/O for a production data path?",
+    "Why can aggressive `fsync` usage collapse throughput even on fast NVMe arrays?",
+    "How do dirty page thresholds and writeback behavior create latency spikes under bursty writes?",
+    "How does `epoll` connect to VFS `poll` callbacks, and why does that matter for event-loop correctness?",
+    "How does `io_uring` reduce syscall overhead, and what tradeoffs come with SQPOLL/fixed buffers?",
+    "Why did `io_uring` supersede POSIX AIO and libaio for most new Linux async I/O designs?",
+    "When do `sendfile` and `splice` materially improve performance versus normal read/write loops?",
+    "Which metrics distinguish block-device saturation from page-cache effects and application-level stalls?"
+  ],
+  "rawMarkdown": "# I/O Subsystem\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. What happens between `write()` returning success and bytes becoming durable on storage?\n2. Why can a host with low `MemFree` still serve file reads quickly due to page cache state?\n3. When should you pick buffered I/O, `O_DIRECT`, or `mmap` I/O for a production data path?\n4. Why can aggressive `fsync` usage collapse throughput even on fast NVMe arrays?\n5. How do dirty page thresholds and writeback behavior create latency spikes under bursty writes?\n6. How does `epoll` connect to VFS `poll` callbacks, and why does that matter for event-loop correctness?\n7. How does `io_uring` reduce syscall overhead, and what tradeoffs come with SQPOLL/fixed buffers?\n8. Why did `io_uring` supersede POSIX AIO and libaio for most new Linux async I/O designs?\n9. When do `sendfile` and `splice` materially improve performance versus normal read/write loops?\n10. Which metrics distinguish block-device saturation from page-cache effects and application-level stalls?\n\n## Mental Model\nLinux I/O is a layered pipeline, not a single syscall operation:\n\n1. VFS provides a common object model and file-operation dispatch.\n2. Page cache absorbs reads/writes and decouples application I/O from media latency.\n3. Writeback and block layer scheduling determine when data reaches devices.\n4. Event/async interfaces (`epoll`, `io_uring`) shape submission/completion overhead.\n\nMost production incidents in storage-heavy systems come from mismatch between application assumptions and one of these layers.\n\n## Control Flow / Architecture\n1. Application calls I/O API (`read`, `write`, `mmap`, `sendfile`, etc.).\n2. VFS resolves file object and dispatches operation through filesystem methods.\n3. Buffered path:\n   - Reads/writes interact with page cache first.\n   - Dirty data is queued for asynchronous writeback.\n4. Direct path (`O_DIRECT`):\n   - I/O is issued to block layer with alignment/semantics constraints, largely bypassing page cache.\n5. Block layer:\n   - Requests pass through blk-mq queues and scheduler policy to device driver.\n6. Completion:\n   - Sync APIs block caller.\n   - Async/event APIs (`epoll`, `io_uring`) report readiness/completion.\n\n## Internal Mechanics\n### 1) VFS (Virtual Filesystem Switch)\nCore VFS objects:\n\n- `superblock`: filesystem instance metadata and operations.\n- `inode`: file metadata and inode operations.\n- `dentry`: directory-entry cache (`name -> inode` mapping).\n- `file`: open file instance (offset, flags, file operations pointer).\n\nWhy VFS matters:\n\n- Provides a uniform interface over ext4, XFS, tmpfs, procfs, and others.\n- Application code can call `open/read/write` without filesystem-specific logic.\n\nOpen path (simplified):\n\n1. Path lookup resolves dentries.\n2. Dentry resolves to inode.\n3. Kernel allocates `file` object with selected file operations.\n\n### 2) Page cache\nDefault Linux file I/O is page-cache mediated.\n\nRead path (buffered):\n\n1. Lookup page in cache.\n2. Cache hit: copy page data to userspace.\n3. Cache miss: fetch from block layer/device, populate cache, then copy to userspace.\n\nWrite path (buffered):\n\n1. Copy userspace data into cache pages.\n2. Mark pages dirty.\n3. Return to caller before media persistence.\n4. Flusher/writeback pushes dirty pages to storage later.\n\nOperational implications:\n\n- Page cache is often largest consumer of \"free-looking\" memory.\n- `MemAvailable` is more useful than `MemFree` for capacity reasoning.\n- Sequential access benefits from readahead; random access less so.\n- A warm page-cache hit is usually on the order of microseconds. A miss that reaches healthy NVMe is usually on the order of `~100 us`, while a miss that falls to HDD is usually on the order of milliseconds. That gap is why page-cache state changes can move p99 latency by orders of magnitude even when application code is unchanged.\n\nDirty control knobs:\n\n```bash\ncat /proc/sys/vm/dirty_ratio\ncat /proc/sys/vm/dirty_background_ratio\ncat /proc/sys/vm/dirty_expire_centisecs\ncat /proc/sys/vm/dirty_writeback_centisecs\n```\n\n### 3) Buffered I/O vs Direct I/O vs mmap I/O\n| Mode | Cache path | Typical strengths | Typical pitfalls |\n|---|---|---|---|\n| Buffered (default) | Uses page cache | Great for warm read latency and general-purpose workloads | Double-copy and cache pollution for DBs that manage their own cache |\n| Direct (`O_DIRECT`) | Bypasses most page-cache path | Predictable DB-controlled caching; avoids double buffering | Alignment constraints (often 512/4096); can reduce small-I/O efficiency |\n| `mmap` (`MAP_SHARED`) | Fault-driven page cache access | Zero explicit userspace copy API path; useful random indexed reads | Fault behavior/latency complexity and writeback semantics surprises |\n\nPractical guidance:\n\n- Buffered for most services.\n- `O_DIRECT` when application owns caching strategy (data-systems/log engines).\n- `mmap` for read-heavy indexed structures and shared mapping patterns.\n\n### 4) `fsync` durability semantics\n- `fsync(2)`: flush data and required metadata for file durability.\n- `fdatasync(2)`: flush data and only metadata needed for retrieval.\n- `sync(2)` / `syncfs(2)`: broader filesystem/system flush controls.\n- `sync_file_range(2)`: range-based writeback control (not full durability equivalent by itself).\n\nWhy expensive:\n\n- Forces writeback progress and journal commit coordination.\n- Requires ordering/barrier semantics down stack.\n- Storage firmware flush/cache policies can add tail latency.\n\nCritical correctness rule:\n\n- Successful `write()` means data reached kernel buffers, not durable media.\n\n### 5) Writeback (`pdflush` history, modern flusher threads)\nHistorical note:\n\n- `pdflush` was old global writeback machinery.\n- Modern kernels use per-backing-device/writeback worker infrastructure (`wb_workqueue` style model).\n\nBehavior:\n\n- Flusher threads push dirty pages on age/threshold triggers.\n- If dirty generation outruns flusher throughput, callers may stall in balance/reclaim paths.\n\nHigh-signal control:\n\n```bash\ncat /proc/sys/vm/dirty_writeback_centisecs\n```\n\n### 6) Block layer and I/O scheduling\nRequest path (buffered write/read miss):\n\n- VFS -> page cache -> block layer (blk-mq) -> device driver -> hardware.\n\nSchedulers (device/workload dependent):\n\n- `none` (common with NVMe multi-queue hardware)\n- `mq-deadline`\n- `bfq`\n- `kyber` (availability depends on kernel/device stack)\n\nCgroup throttling:\n\n- v2 `io.*` controls or legacy v1 `blkio` controllers can enforce IOPS/BW limits.\n\nUseful fields in `iostat -xz`:\n\n- `await` (end-to-end device wait)\n- `%util`\n- `r/s`, `w/s`\n- `svctm` is deprecated and should not drive decisions in modern kernels.\n\n### 7) `epoll` and I/O subsystem interaction\n`epoll` is an event mux, not a storage API.\n\nRelationship to VFS:\n\n- `epoll` readiness checks leverage file `poll()` operation hooks exposed through VFS objects.\n\n`epoll_wait` timeout semantics:\n\n- `-1`: block indefinitely.\n- `0`: poll/nonblocking check.\n- `>0`: timeout in milliseconds.\n\nDeployment patterns:\n\n- Single-threaded loop (nginx style) for connection-heavy services.\n- Thread-per-core/event-loop sharding with `EPOLLEXCLUSIVE` to reduce thundering herd.\n\n### 8) `io_uring`\nArchitecture:\n\n- SQ (submission queue) and CQ (completion queue) rings are shared between userspace and kernel.\n\nSubmission flow:\n\n1. Fill `io_uring_sqe`.\n2. Advance SQ tail.\n3. Enter kernel (`io_uring_enter`) or rely on SQPOLL.\n\nCompletion flow:\n\n1. Read `io_uring_cqe` entries.\n2. Consume completions by advancing CQ head.\n\nOperation coverage includes:\n\n- file/socket ops: `read`, `write`, `readv`, `writev`, `sendmsg`, `recvmsg`, `accept`, `connect`, `fsync`, poll, timeout, `splice`, `tee`, etc.\n\nPerformance features:\n\n- `SQPOLL`: kernel thread polls SQ, reducing submission syscall frequency.\n- Fixed buffers/files via `io_uring_register`: lower per-op setup/pinning overhead.\n- Linked requests (`IOSQE_IO_LINK`) to chain dependent operations.\n\nSubmission-path intuition:\n\n- traditional per-operation syscall paths often spend low microseconds of CPU time once entry, bookkeeping, and wakeup costs are counted\n- tuned shared-ring `io_uring` paths can push submission overhead into the low hundreds of nanoseconds for some workloads\n\nTreat those as architecture-dependent ranges, not guarantees. Queue depth, polling mode, CPU pinning, and storage behavior still dominate end-to-end latency.\n\nPerformance note:\n\n- Throughput gains (for example multi-million IOPS) are workload/hardware dependent; benchmark with real queue depth, CPU pinning, and storage/network characteristics.\n- In tuned lab workloads, SQPOLL designs can reach order-of-magnitude gains (for example ~10M IOPS class) versus much lower synchronous baselines (for example ~1M class), but treat these as architecture-dependent, not guaranteed numbers.\n\n### 9) Async I/O before `io_uring`\nPOSIX AIO:\n\n- Commonly implemented with helper threads in userspace/libc path.\n- Limited value for high-throughput Linux-native async designs.\n\nlibaio (native AIO):\n\n- `io_submit` / `io_getevents` model.\n- Historically best with `O_DIRECT` and narrower operation coverage.\n- Ergonomic and capability limits led to broader migration toward `io_uring`.\n\nWhy `io_uring` wins:\n\n- Unified async model across file and socket operations.\n- Better batching and shared-ring design.\n- Lower overhead and broader modern kernel investment.\n\n### 10) `sendfile` and `splice` zero-copy paths\n`sendfile(2)`:\n\n- Common file->socket data path without userspace bounce buffers.\n- Widely used in static file serving/proxy paths.\n\n`splice(2)`:\n\n- Moves data between FDs using pipe buffers; at least one side must be a pipe.\n- Useful for high-throughput relay/proxy pipelines.\n\nUse case fit:\n\n- Large transfer paths where copy avoidance and syscall reduction improve efficiency.\n\n### 11) Filesystem internals (brief)\nSee [`filesystem-internals.md`](./filesystem-internals.md) for full detail.\n\nKey concepts:\n\n- Journaling provides metadata consistency via write-ahead logging.\n- ext4 modes (`data=ordered`, `data=journal`) change ordering/durability tradeoffs.\n- ext4 extents and `flex_bg` improve large filesystem behavior.\n- XFS emphasizes scalability, delayed allocation, and strong parallelism traits.\n\n### 12) Observability for I/O\nEssential commands:\n\n```bash\niostat -xz 1\niotop -oPa\ncat /proc/diskstats\ncat /sys/block/<dev>/stat\n```\n\nDetailed tracing:\n\n```bash\nblktrace -d /dev/<dev> -o - | blkparse -i -\n\n# Example bpftrace sketches\nbpftrace -e 'kprobe:vfs_read { @[comm] = count(); }'\nbpftrace -e 'tracepoint:block:block_rq_complete { @lat[args->dev] = hist(args->nr_bytes); }'\n```\n\nInterpretation priorities:\n\n- Distinguish page-cache hits from device-bound misses.\n- Separate queueing (`await`) from pure service time assumptions.\n- Correlate per-process write rate with dirty/writeback behavior.\n\n## Operational Relevance\n- AI/HPC nodes can be limited by storage path behavior (writeback, queueing, sync policy) before raw CPU or RAM limits.\n- Quant and low-latency systems are sensitive to fsync barriers, page faults on mapped files, and scheduler interaction with async I/O.\n- Misusing `O_DIRECT` or `mmap` can degrade both latency and throughput despite \"advanced\" configuration.\n- Correct event/async model choice (`epoll` vs `io_uring`) is architecture-level, not micro-optimization.\n\n## Debugging / Failure Scenarios\n### 1) \"Writes are fast, but data loss on crash\"\n```bash\nstrace -f -e trace=write,fsync,fdatasync,sync_file_range -p <pid>\n```\nLikely causes:\n\n- Application relies on `write()` completion without durability barrier strategy.\n\n### 2) \"Storage %util low, but app latency high\"\n```bash\niostat -xz 1\ncat /proc/pressure/io\nperf sched record -- sleep 10 && perf sched latency\n```\nLikely causes:\n\n- Queueing above block layer, lock contention, or scheduler delay, not pure device saturation.\n- On healthy local NVMe, sustained `await` above roughly `~5 ms` is already a warning sign that queueing, firmware stalls, or filesystem serialization are dominating.\n\n### 3) \"Page cache thrash after workload change\"\n```bash\ncat /proc/meminfo | rg 'MemFree|MemAvailable|Cached|Dirty|Writeback'\ncat /proc/vmstat | rg 'pgscan|pgsteal|workingset|pgmajfault'\n```\nLikely causes:\n\n- Random working set exceeds cache residency; readahead assumptions invalid.\n\n### 4) \"O_DIRECT deployment slowed workload\"\n```bash\nstrace -f -e trace=open,read,write,pread64,pwrite64 -p <pid>\n```\nLikely causes:\n\n- Misalignment and small-I/O pattern make direct path less efficient than buffered path.\n\n### 5) \"io_uring rollout regressed p99\"\n```bash\nperf stat -e context-switches,cpu-migrations -p <pid> sleep 10\n```\nLikely causes:\n\n- Poor queue-depth tuning, suboptimal SQPOLL placement, or fixed-buffer registration strategy mismatch.\n\n## Observability\nCore host and device signals:\n\n```bash\niostat -xz 1\ncat /proc/diskstats\ncat /sys/block/<dev>/stat\ncat /proc/pressure/io\n```\n\nCache/writeback signals:\n\n```bash\ncat /proc/meminfo | rg 'MemAvailable|Cached|Dirty|Writeback'\ncat /proc/vmstat | rg 'pgpgin|pgpgout|pswp|nr_dirty|nr_writeback'\n```\n\nPer-process and syscall-level:\n\n```bash\npidstat -d 1\nstrace -f -e trace=read,write,fsync,fdatasync,io_uring_enter -p <pid>\n```\n\nBlock tracing and flame analysis:\n\n```bash\nblktrace -d /dev/<dev> -o - | blkparse -i -\n```\n\nFirst checks:\n\n- `iostat -xz 1` to separate utilization, queueing, and latency\n- `blktrace` when you need device-level latency shape instead of application guesses\n- `pidstat -d 1` or `/proc/<pid>/io` to confirm the process is issuing the I/O pattern you think it is\n\n## References\n- Kernel docs: VFS: https://docs.kernel.org/filesystems/vfs.html\n- Kernel docs: filesystem index: https://docs.kernel.org/filesystems/index.html\n- Kernel docs: block layer index: https://docs.kernel.org/block/index.html\n- Kernel docs: cgroup v2 I/O controller context: https://docs.kernel.org/admin-guide/cgroup-v2.html\n- man pages: `open(2)`, `read(2)`, `write(2)`, `fsync(2)`, `fdatasync(2)`, `mmap(2)`, `splice(2)`, `sendfile(2)`, `epoll(7)`: https://man7.org/linux/man-pages/man2/open.2.html, https://man7.org/linux/man-pages/man2/read.2.html, https://man7.org/linux/man-pages/man2/write.2.html, https://man7.org/linux/man-pages/man2/fsync.2.html, https://man7.org/linux/man-pages/man2/fdatasync.2.html, https://man7.org/linux/man-pages/man2/mmap.2.html, https://man7.org/linux/man-pages/man2/splice.2.html, https://man7.org/linux/man-pages/man2/sendfile.2.html, https://man7.org/linux/man-pages/man7/epoll.7.html\n- man pages: `io_uring_setup(2)`, `io_uring_enter(2)`, `io_uring_register(2)`: https://man7.org/linux/man-pages/man2/io_uring_setup.2.html, https://man7.org/linux/man-pages/man2/io_uring_enter.2.html, https://man7.org/linux/man-pages/man2/io_uring_register.2.html\n- Jens Axboe io_uring documentation/paper: https://kernel.dk/io_uring.pdf\n- LWN: io_uring introduction: https://lwn.net/Articles/776703/\n- LWN: io_uring performance evolution: https://lwn.net/Articles/810414/\n- Brendan Gregg Linux performance resources: https://www.brendangregg.com/linuxperf.html\n- Brendan Gregg flamegraphs: https://www.brendangregg.com/flamegraphs.html\n- High-performance I/O talk (Kernel Recipes): https://www.youtube.com/watch?v=-5T4Cjw46ys\n- Linux Foundation io_uring talk: https://www.youtube.com/watch?v=AaaH6skUEI8\n- Linux Storage, Filesystem, Memory-Management, and BPF Summit (program/schedule): https://events.linuxfoundation.org/lsfmm/program/ and https://events.linuxfoundation.org/lsfmm/program/schedule/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from I/O Subsystem on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where I/O Subsystem is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where I/O Subsystem is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-vfs-virtual-filesystem-switch",
+      "title": "1) VFS (Virtual Filesystem Switch)",
+      "level": 3
+    },
+    {
+      "id": "2-page-cache",
+      "title": "2) Page cache",
+      "level": 3
+    },
+    {
+      "id": "3-buffered-io-vs-direct-io-vs-mmap-io",
+      "title": "3) Buffered I/O vs Direct I/O vs mmap I/O",
+      "level": 3
+    },
+    {
+      "id": "4-fsync-durability-semantics",
+      "title": "4) `fsync` durability semantics",
+      "level": 3
+    },
+    {
+      "id": "5-writeback-pdflush-history-modern-flusher-threads",
+      "title": "5) Writeback (`pdflush` history, modern flusher threads)",
+      "level": 3
+    },
+    {
+      "id": "6-block-layer-and-io-scheduling",
+      "title": "6) Block layer and I/O scheduling",
+      "level": 3
+    },
+    {
+      "id": "7-epoll-and-io-subsystem-interaction",
+      "title": "7) `epoll` and I/O subsystem interaction",
+      "level": 3
+    },
+    {
+      "id": "8-io_uring",
+      "title": "8) `io_uring`",
+      "level": 3
+    },
+    {
+      "id": "9-async-io-before-io_uring",
+      "title": "9) Async I/O before `io_uring`",
+      "level": 3
+    },
+    {
+      "id": "10-sendfile-and-splice-zero-copy-paths",
+      "title": "10) `sendfile` and `splice` zero-copy paths",
+      "level": 3
+    },
+    {
+      "id": "11-filesystem-internals-brief",
+      "title": "11) Filesystem internals (brief)",
+      "level": 3
+    },
+    {
+      "id": "12-observability-for-io",
+      "title": "12) Observability for I/O",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-writes-are-fast-but-data-loss-on-crash",
+      "title": "1) \"Writes are fast, but data loss on crash\"",
+      "level": 3
+    },
+    {
+      "id": "2-storage-util-low-but-app-latency-high",
+      "title": "2) \"Storage %util low, but app latency high\"",
+      "level": 3
+    },
+    {
+      "id": "3-page-cache-thrash-after-workload-change",
+      "title": "3) \"Page cache thrash after workload change\"",
+      "level": 3
+    },
+    {
+      "id": "4-o_direct-deployment-slowed-workload",
+      "title": "4) \"O_DIRECT deployment slowed workload\"",
+      "level": 3
+    },
+    {
+      "id": "5-io_uring-rollout-regressed-p99",
+      "title": "5) \"io_uring rollout regressed p99\"",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

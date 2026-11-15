@@ -1,0 +1,122 @@
+{
+  "id": "service-architecture/foundations",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/foundations",
+  "pagePath": "service-architecture/foundations.md",
+  "title": "Service Architecture Foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md",
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "Where does a service boundary reduce blast radius, and where does it only add latency and operational complexity?",
+    "How do you model the critical path of a request before chasing p99 regressions?",
+    "Which dependencies are hard requirements, and which can degrade gracefully?",
+    "How do sync RPC, async queueing, caching, and batch work change failure behavior?",
+    "Why do apparently healthy services still cause outages through retries, queue growth, or stale config?",
+    "What makes one service easy to operate at 3 a.m. while another is impossible to reason about?",
+    "How should state ownership be assigned so failures are isolated instead of smeared across teams?",
+    "Which signals prove a service is overloaded versus blocked on a downstream dependency?"
+  ],
+  "rawMarkdown": "# Service Architecture Foundations\n\n## Key Questions\n1. Where does a service boundary reduce blast radius, and where does it only add latency and operational complexity?\n2. How do you model the critical path of a request before chasing p99 regressions?\n3. Which dependencies are hard requirements, and which can degrade gracefully?\n4. How do sync RPC, async queueing, caching, and batch work change failure behavior?\n5. Why do apparently healthy services still cause outages through retries, queue growth, or stale config?\n6. What makes one service easy to operate at 3 a.m. while another is impossible to reason about?\n7. How should state ownership be assigned so failures are isolated instead of smeared across teams?\n8. Which signals prove a service is overloaded versus blocked on a downstream dependency?\n\n## Mental Model\nA service is not just a binary behind a port. It is a control loop that accepts work, spends a finite resource budget, depends on other control loops, and must fail in a way operators can reason about. Good service architecture is mostly about making those budgets and boundaries explicit: who owns state, where time is spent, what happens when a dependency slows down, and how the system chooses to degrade before it collapses.\n\n## Control Flow / Architecture\nTypical request path:\n\n1. Client sends work with an implicit or explicit deadline.\n2. Front door admits, authenticates, and classifies the request.\n3. Service performs local work and may call downstream services or caches.\n4. State is read or written through a primary store, queue, or shard owner.\n5. Response returns, metrics are emitted, and asynchronous side effects continue if needed.\n\nArchitecture questions that matter operationally:\n\n- **Admission**: what gets in, what gets queued, and what is rejected?\n- **Coordination**: which call path is synchronous and which is deferred?\n- **Ownership**: which service is authoritative for each piece of state?\n- **Fallback**: what happens when a dependency is slow, stale, or unavailable?\n- **Isolation**: can one tenant, shard, or dependency consume all shared capacity?\n\nUseful decomposition:\n\n- **Control plane**: service discovery, config, rollout, auth policy, shard maps.\n- **Data plane**: request handling, queue consumption, cache lookups, state reads/writes.\n- **Background plane**: compaction, refresh, repair, reconciliation, precompute jobs.\n\nConfusing these planes is a common root cause of incidents. A data-plane request path that blocks on control-plane churn will look like random latency until you inspect the dependency graph carefully.\n\n## Internal Mechanics\n### Service boundary selection\n- Good boundary:\n  - clear state ownership\n  - independent scaling profile\n  - distinct failure domain\n  - coherent API contract\n- Bad boundary:\n  - extra hop with no isolation gain\n  - tightly coupled release cadence\n  - shared datastore semantics hidden behind multiple thin wrappers\n\n### Request critical path\nEvery request has:\n- local compute time\n- network transit time\n- queueing time\n- downstream wait time\n- persistence or replication delay\n\nIf you cannot draw that path, you will misdiagnose latency. A service with low CPU can still be overloaded because all latency is in thread pools, connection pools, or downstream waits.\n\n### Dependency classes\n- **Hard dependency**: request cannot succeed without it.\n- **Soft dependency**: request quality degrades but core function survives.\n- **Deferred dependency**: request can finish and reconcile later.\n\nThe more hard dependencies you add to the critical path, the more your achievable availability and latency are bounded by the weakest one.\n\n### State ownership\nOperationally stable systems usually have one of these patterns:\n- single writer with replicated readers\n- shard owner per key range or hash bucket\n- log as source of truth with materialized views\n- durable queue with idempotent workers\n\nUnstable systems often hide ownership:\n- multiple services writing the same rows\n- cache and database treated as peer sources of truth\n- background jobs mutating state without fencing or version checks\n\n### Degradation modes\nHealthy service behavior under stress is rarely binary:\n- serve stale data\n- shed optional features\n- reduce concurrency\n- reject low-priority work\n- queue bounded amounts of backlog\n\nIf the only failure mode is \"keep accepting work until everything times out,\" the architecture is not production-ready.\n\n## Operational Relevance\n- Architecture choices determine whether incidents stay local or become cross-stack outages.\n- Explicit state ownership reduces duplicate writes, bad failovers, and reconciliation pain.\n- Queueing, caching, and overload controls are not performance polish; they are survival mechanisms.\n- Service boundaries influence on-call quality more than code elegance does.\n- A simple diagram of critical path, fallback path, and state ownership is often the fastest incident accelerator a team can produce.\n\n## Debugging / Failure Scenarios\n### Scenario: low CPU, high latency, rising errors\n- Likely branch: blocked on downstream or queueing, not local compute saturation.\n- Check:\n  - thread pool queue depth\n  - connection pool wait\n  - downstream timeout distribution\n  - request deadline exceeded counts\n\n### Scenario: a \"stateless\" service causes data corruption\n- Usually means hidden state:\n  - local caches acting as authorities\n  - duplicate background workers\n  - retries without idempotency\n  - multiple writers to the same records\n\n### Scenario: one bad tenant hurts everyone\n- Indicates missing isolation:\n  - shared connection pools\n  - no concurrency partitioning\n  - global rate limits instead of per-tenant or per-priority limits\n\n### Scenario: rollout causes widespread p99 increase with no code hot path change\n- Common causes:\n  - config churn in service discovery\n  - connection warmup behavior\n  - cache cold start\n  - request fan-out increase\n\n## Observability\nTrack service architecture at the boundary level, not only at the process level:\n\n- request rate, errors, duration by route and dependency\n- queue depth and queue wait time\n- thread pool and connection pool saturation\n- cache hit rate and stale-serve rate\n- retry count, timeout count, deadline-exceeded count\n- per-tenant or per-priority admission and rejection metrics\n- dependency graph traces with span self-time versus child-time\n\nQuestions metrics should answer quickly:\n- Is work waiting before execution, during execution, or after execution?\n- Is failure local, downstream, or control-plane induced?\n- Are we serving less work, slower work, or redundant work?\n\n## References\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- [sre/production-readiness.md](../sre/production-readiness.md)\n- [observability/distributed-tracing.md](../observability/distributed-tracing.md)\n- [networking/load-balancing.md](../networking/load-balancing.md)\n- [data-systems/operational-patterns.md](../data-systems/operational-patterns.md)\n\n## Labs\n- Hands-on lab: [deadline-budget-lab.md](labs/deadline-budget-lab.md)\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Design prompt: draw one production service you own with hard dependencies, soft dependencies, and explicit degradation behavior for each.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "service-boundary-selection",
+      "title": "Service boundary selection",
+      "level": 3
+    },
+    {
+      "id": "request-critical-path",
+      "title": "Request critical path",
+      "level": 3
+    },
+    {
+      "id": "dependency-classes",
+      "title": "Dependency classes",
+      "level": 3
+    },
+    {
+      "id": "state-ownership",
+      "title": "State ownership",
+      "level": 3
+    },
+    {
+      "id": "degradation-modes",
+      "title": "Degradation modes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-low-cpu-high-latency-rising-errors",
+      "title": "Scenario: low CPU, high latency, rising errors",
+      "level": 3
+    },
+    {
+      "id": "scenario-a-stateless-service-causes-data-corruption",
+      "title": "Scenario: a \"stateless\" service causes data corruption",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-bad-tenant-hurts-everyone",
+      "title": "Scenario: one bad tenant hurts everyone",
+      "level": 3
+    },
+    {
+      "id": "scenario-rollout-causes-widespread-p99-increase-with-no-code-hot-path-change",
+      "title": "Scenario: rollout causes widespread p99 increase with no code hot path change",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

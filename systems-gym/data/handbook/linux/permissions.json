@@ -1,0 +1,148 @@
+{
+  "id": "linux/permissions",
+  "topic": "linux",
+  "pageId": "linux/permissions",
+  "pagePath": "linux/permissions.md",
+  "title": "Linux Permissions, Capabilities, and Isolation",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "How do real UID/GID, effective UID/GID, and filesystem permission bits combine during an actual access check?",
+    "How can a service bind port 80 without running as root, and what is the least-privilege way to do it?",
+    "Why can `chmod 777` still fail to grant access when SELinux/AppArmor policy is enforcing?",
+    "What is the difference between `CapPrm`, `CapEff`, `CapBnd`, and ambient capabilities, and where do these sets break across `execve()`?",
+    "How do ACL mask entries silently reduce named-user permissions and create \"looks-correct but denied\" incidents?",
+    "How do Docker capability drops and seccomp defaults interact when debugging container startup failures?",
+    "Which privilege-escalation paths are most common with SUID binaries and sudo misconfiguration?",
+    "Why is `CAP_SYS_ADMIN` considered dangerous, and what narrower capabilities can replace it for common workloads?",
+    "How does user-namespace root differ from host root, and where does that boundary still leak risk?",
+    "What is the fastest on-host workflow to explain `EPERM` vs `EACCES` vs MAC policy denial during incidents?"
+  ],
+  "rawMarkdown": "# Linux Permissions, Capabilities, and Isolation\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. How do real UID/GID, effective UID/GID, and filesystem permission bits combine during an actual access check?\n2. How can a service bind port 80 without running as root, and what is the least-privilege way to do it?\n3. Why can `chmod 777` still fail to grant access when SELinux/AppArmor policy is enforcing?\n4. What is the difference between `CapPrm`, `CapEff`, `CapBnd`, and ambient capabilities, and where do these sets break across `execve()`?\n5. How do ACL mask entries silently reduce named-user permissions and create \"looks-correct but denied\" incidents?\n6. How do Docker capability drops and seccomp defaults interact when debugging container startup failures?\n7. Which privilege-escalation paths are most common with SUID binaries and sudo misconfiguration?\n8. Why is `CAP_SYS_ADMIN` considered dangerous, and what narrower capabilities can replace it for common workloads?\n9. How does user-namespace root differ from host root, and where does that boundary still leak risk?\n10. What is the fastest on-host workflow to explain `EPERM` vs `EACCES` vs MAC policy denial during incidents?\n\n## Mental Model\nLinux authorization is layered, not singular.\n\n1. DAC (owner/group/other bits, ACLs, UID/GID) is the first gate.\n2. Capabilities split privileged operations into specific bits instead of all-or-nothing root.\n3. seccomp controls which syscalls a process may invoke.\n4. MAC systems (SELinux/AppArmor) apply policy that can override DAC allow decisions.\n5. Namespaces scope privilege so root inside a container may still be unprivileged on host.\n\nMost production permission bugs are cross-layer bugs where one layer allows and another denies.\n\n## Control Flow / Architecture\nTypical permission decision path for a process:\n\n1. Process attempts operation (open file, bind socket, mount fs, ptrace process, etc.).\n2. Kernel checks identity context (real/effective/saved IDs, supplementary groups).\n3. Kernel applies DAC checks (mode bits + ACL mask logic).\n4. If operation is privilege-gated, kernel checks capability bit(s) in effective set.\n5. If seccomp filter exists, syscall can still be blocked regardless of DAC/capabilities.\n6. If SELinux/AppArmor policy is enforcing, policy decision can deny operation.\n7. Kernel returns success or `EACCES`/`EPERM`; audit logs may include policy reason.\n\nContainerized path adds user-namespace/cgroup context and often Docker/Kubernetes defaults (capability drops + seccomp profile + AppArmor/SELinux labels).\n\n## Internal Mechanics\n### 1) DAC (Discretionary Access Control)\nPermissions are represented as `rwx` triplets for:\n\n- owner (`u`)\n- group (`g`)\n- other (`o`)\n\nRepresentation:\n\n- Symbolic: `rwxr-x---`\n- Octal: `750`\n\nMode math examples:\n\n- file `0644`: owner read/write, group read, other read\n- file `0755`: owner rwx, group rx, other rx\n- dir `0770`: owner/group full, other none\n\nIdentity details that matter:\n\n- real UID/GID: who started the process\n- effective UID/GID: who is used for access checks\n- saved set-user-ID/set-group-ID: allows controlled privilege drop/restore patterns\n\nKey syscalls:\n\n- `setuid(2)`, `setreuid(2)`, `setresuid(2)`\n- analogous group calls (`setgid`, `setresgid`, etc.)\n\n`umask` controls default permission removal on creation:\n\n- file creation baseline is `0666` (no execute bit by default)\n- directory baseline is `0777`\n- example: `umask 022` -> new files become `0644`, dirs become `0755`\n\n### 2) Special permission bits\nSpecial mode bits:\n\n- SUID (`4xxx`): execute file with file owner's effective UID\n- SGID (`2xxx`): execute file with file group's effective GID\n- Sticky (`1xxx` on dirs): only owner (or root) can remove/rename entries\n\nOperational examples:\n\n- `/usr/bin/passwd` historically uses SUID root to update protected passwd/shadow state.\n- SGID directories enforce shared-group ownership for collaborative write trees.\n- `/tmp` uses sticky bit to prevent users deleting each other's files.\n\nSecurity implication:\n\n- SUID/SGID binaries are high-value escalation surfaces (path injection, unsafe env handling, TOCTOU bugs, unsafe library loading).\n\nAudit SUID binaries:\n\n```bash\nfind / -perm -4000 -type f 2>/dev/null\n```\n\n### 3) POSIX ACLs\nACLs extend basic owner/group/other model with named users/groups.\n\nCore commands:\n\n```bash\ngetfacl /shared/data\nsetfacl -m u:alice:rwx /shared/data\nsetfacl -m d:g:ml-team:rwx /shared/data\n```\n\nImportant mechanics:\n\n- ACL `mask` limits effective permissions for named users/groups and owning group.\n- Default ACLs on directories are inherited by newly created children.\n\nCommon failure mode:\n\n- ACL entry appears to grant `rwx`, but effective rights are reduced by restrictive mask.\n\nUse case:\n\n- Multi-tenant shared datasets where each team needs specific subdirectory rights without creating many Unix groups.\n\n### 4) Linux capabilities\nCapabilities split root into granular privileges (roughly 40+ bits, kernel-version dependent).\n\nCapability sets:\n\n- permitted (`CapPrm`): capabilities process may potentially use\n- effective (`CapEff`): capabilities currently active for checks\n- inheritable (`CapInh`): capabilities eligible to pass across `execve`\n- bounding (`CapBnd`): hard upper ceiling for capabilities a process can gain\n- ambient (`CapAmb`): capabilities kept across `execve` for non-privileged binaries (Linux 4.3+)\n\nKey capabilities to know:\n\n- `CAP_NET_ADMIN`: network config, routing, firewall operations\n- `CAP_NET_BIND_SERVICE`: bind ports < 1024\n- `CAP_NET_RAW`: raw sockets and packet capture\n- `CAP_SYS_ADMIN`: broad \"catch-all\" admin operations (mount, many ioctls, namespaces, and more)\n- `CAP_SYS_PTRACE`: ptrace other processes, read `/proc/<pid>/mem`\n- `CAP_SYS_NICE`: set RT policy/priority and advanced scheduling controls\n- `CAP_SYS_RESOURCE`: raise limits, quota/resource overrides\n- `CAP_DAC_OVERRIDE`: bypass DAC file permission checks\n- `CAP_CHOWN`: arbitrary ownership changes\n- `CAP_KILL`: signal arbitrary processes\n- `CAP_SETUID` / `CAP_SETGID`: arbitrary UID/GID changes\n- `CAP_AUDIT_WRITE`: write audit records\n- `CAP_PERFMON` (Linux 5.8+): privileged perf use without full `CAP_SYS_ADMIN`\n- `CAP_BPF` (Linux 5.8+): privileged BPF operations without full `CAP_SYS_ADMIN`\n\nInspection and manipulation:\n\n```bash\ngetcap -r /usr/bin 2>/dev/null\nsetcap cap_net_bind_service=+ep /usr/local/bin/myserver\ncat /proc/<pid>/status | rg '^Cap(Prm|Eff|Bnd|Inh|Amb):'\ncapsh --decode=0000000000000400\n```\n\nContainer relevance:\n\n- Docker/Kubernetes workloads usually run with a reduced capability set.\n- Add only required bits (`--cap-add`) and explicitly drop risky ones (`--cap-drop`).\n\n### 5) seccomp-bpf\nseccomp filters restrict syscall surface per thread/process using BPF predicates.\n\nCommon activation path:\n\n- `prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)`\n\nActions include:\n\n- `SECCOMP_RET_ALLOW`\n- `SECCOMP_RET_KILL_PROCESS`\n- `SECCOMP_RET_ERRNO`\n- `SECCOMP_RET_TRAP`\n- `SECCOMP_RET_TRACE`\n\nOperational points:\n\n- libseccomp provides higher-level API for policy generation.\n- Docker default seccomp profile blocks roughly dozens of high-risk syscalls (historically around mid-40s, including examples like `keyctl`, `add_key`, and ptrace-related paths), but exact list varies by runtime version.\n\nInspection:\n\n```bash\ncat /proc/<pid>/status | rg '^Seccomp|^Seccomp_filters'\n# Optional tooling\nseccomp-tools dump /path/to/program 2>/dev/null\n```\n\n### 6) SELinux basics (reference level)\nSELinux is MAC: policy decisions can deny access even when DAC allows it.\n\nModel:\n\n- Context format: `user:role:type:level`\n- Type Enforcement is primary mechanism: process type must be allowed to access target type.\n\nCore commands:\n\n```bash\ngetenforce\nsetenforce 0   # permissive (for debugging only)\nsetenforce 1   # enforcing\nausearch -m avc -ts recent\naudit2allow -a\n```\n\nPlatforms:\n\n- Common on RHEL/Fedora and Android-derived systems.\n\n### 7) AppArmor basics (reference level)\nAppArmor is path-based MAC.\n\nModel:\n\n- Profiles in `/etc/apparmor.d/`\n- Modes: enforce or complain\n\nCore commands:\n\n```bash\naa-status\nsudo aa-complain /etc/apparmor.d/usr.sbin.nginx\nsudo aa-enforce /etc/apparmor.d/usr.sbin.nginx\n```\n\nPlatforms:\n\n- Common on Ubuntu/Debian and frequently used with containers.\n\n### 8) Privilege-escalation patterns and defenses\nCommon escalation paths:\n\n- SUID binary bugs:\n  - unsafe PATH use\n  - library/env injection\n  - race conditions (TOCTOU)\n- sudo misconfiguration:\n  - broad `NOPASSWD`\n  - unsafe `sudoedit` rules\n  - permissive `env_keep` combined with dangerous env vars\n- kernel exploit chain:\n  - local bug -> gain kernel execution or broad capabilities (`CAP_SYS_ADMIN`)\n\nDefensive controls:\n\n- Minimize SUID footprint.\n- Replace root with file capabilities where possible.\n- Keep seccomp and MAC profiles enabled for untrusted services.\n- Use user namespaces/rootless containers when possible.\n- Continuously audit privileged binaries and sudo policy.\n\n### 9) User namespaces and privilege boundaries\nUser namespaces remap identity:\n\n- process can be UID 0 inside namespace while mapped to unprivileged UID outside.\n- rootless containers use this to provide \"container root\" without host root.\n\nSecurity boundary:\n\n- Capabilities are namespaced; capability power is scoped to namespace objects.\n- Some operations still require host-level privilege or kernel support and remain blocked.\n\nOperational implication:\n\n- \"Container runs as root\" does not automatically imply host-root capability, but kernel vulnerabilities or misconfigured namespace delegation can still break isolation.\n\n## Operational Relevance\n- AI/HPC/quant workloads often run mixed trust domains on shared nodes; capability and namespace scoping prevents one service from becoming cluster-admin by mistake.\n- GPU and low-latency services need specific privileges (`CAP_SYS_NICE`, `CAP_NET_BIND_SERVICE`) without broad root access.\n- Misconfigured seccomp/MAC policies are a common source of production startup failures after base-image or kernel upgrades.\n- SUID/sudo policy drift is a recurrent escalation risk in long-lived infrastructure fleets.\n\n## Debugging / Failure Scenarios\n### 1) Service cannot read file despite expected mode bits\nGoal: isolate DAC vs ACL vs MAC denial.\n\n```bash\nid\nls -l /path/to/file\ngetfacl /path/to/file\ncat /proc/self/status | rg '^Cap(Prm|Eff|Bnd|Amb):'\nls -Z /path/to/file 2>/dev/null || true\n```\n\nIf DAC looks open but access still denied, check SELinux/AppArmor audit logs.\n\n### 2) Non-root service fails to bind port 80\nGoal: avoid full root while enabling low-port bind.\n\n```bash\ngetcap /usr/local/bin/myserver\nsetcap cap_net_bind_service=+ep /usr/local/bin/myserver\n```\n\nIf still denied in container, verify capability not dropped by runtime.\n\n### 3) Container gets `EPERM` on expected syscall\nGoal: verify seccomp and capability profile.\n\n```bash\ncat /proc/<pid>/status | rg 'Seccomp|Cap(Prm|Eff|Bnd|Amb)'\ndocker inspect <container> | rg -n 'CapAdd|CapDrop|SecurityOpt|seccomp'\n```\n\nThen compare against runtime seccomp profile and required syscall set.\n\n### 4) Shared directory access works for one user but not another\nGoal: check ACL mask and SGID behavior.\n\n```bash\nls -ld /shared/project\ngetfacl /shared/project\n```\n\nLook for restrictive ACL `mask::` or missing default ACL inheritance.\n\n### 5) Suspicious privilege surface audit\nGoal: identify escalation entry points quickly.\n\n```bash\nfind / -perm -4000 -type f 2>/dev/null\nsudo -l\ngetcap -r / 2>/dev/null\n```\n\nReview for unnecessary privileged binaries and broad sudo grants.\n\n## Observability\nHigh-value security/permission telemetry:\n\n1. AVC/AppArmor deny rates over time (policy drift indicators).\n2. Counts of privileged binaries (SUID/SGID/file capabilities) per host image.\n3. Seccomp deny events by service version.\n4. Capability set drift in containers after deployment changes.\n5. Unexpected UID/GID transitions in long-running services.\n\nUseful commands:\n\n```bash\ncat /proc/<pid>/status | rg 'Uid|Gid|Cap|Seccomp'\nausearch -m avc -ts recent 2>/dev/null || true\njournalctl -k | rg -i 'apparmor|avc|denied|seccomp'\ngetcap -r /usr/bin 2>/dev/null\nfind / -perm -4000 -type f 2>/dev/null\n```\n\nFor incident response, capture identity context, capability sets, and MAC/seccomp state before changing policy.\n\n## References\n- `capabilities(7)` man page: https://man7.org/linux/man-pages/man7/capabilities.7.html\n- Linux capabilities overview (man7): https://man7.org/linux/man-pages/man7/capabilities.7.html\n- `seccomp(2)` man page: https://man7.org/linux/man-pages/man2/seccomp.2.html\n- libseccomp project: https://github.com/seccomp/libseccomp\n- Docker security overview (capabilities): https://docs.docker.com/engine/security/#linux-kernel-capabilities\n- Docker seccomp profile docs: https://docs.docker.com/engine/security/seccomp/\n- SELinux project: https://selinuxproject.org/page/Main_Page\n- RHEL SELinux user guide: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/using_selinux/index\n- AppArmor project: https://apparmor.net/\n- Ubuntu AppArmor guide: https://ubuntu.com/server/docs/security-apparmor\n- LWN, capabilities and securebits discussion: https://lwn.net/Articles/486306/\n- LWN, user namespaces overview: https://lwn.net/Articles/532593/\n- `setuid(2)` man page: https://man7.org/linux/man-pages/man2/setuid.2.html\n- `setresuid(2)` man page: https://man7.org/linux/man-pages/man2/setresuid.2.html\n- `user_namespaces(7)` man page: https://man7.org/linux/man-pages/man7/user_namespaces.7.html\n- `setfacl(1)` and `getfacl(1)` man pages: https://man7.org/linux/man-pages/man1/setfacl.1.html and https://man7.org/linux/man-pages/man1/getfacl.1.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux Permissions, Capabilities, and Isolation on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux Permissions, Capabilities, and Isolation is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux Permissions, Capabilities, and Isolation is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-dac-discretionary-access-control",
+      "title": "1) DAC (Discretionary Access Control)",
+      "level": 3
+    },
+    {
+      "id": "2-special-permission-bits",
+      "title": "2) Special permission bits",
+      "level": 3
+    },
+    {
+      "id": "3-posix-acls",
+      "title": "3) POSIX ACLs",
+      "level": 3
+    },
+    {
+      "id": "4-linux-capabilities",
+      "title": "4) Linux capabilities",
+      "level": 3
+    },
+    {
+      "id": "5-seccomp-bpf",
+      "title": "5) seccomp-bpf",
+      "level": 3
+    },
+    {
+      "id": "6-selinux-basics-reference-level",
+      "title": "6) SELinux basics (reference level)",
+      "level": 3
+    },
+    {
+      "id": "7-apparmor-basics-reference-level",
+      "title": "7) AppArmor basics (reference level)",
+      "level": 3
+    },
+    {
+      "id": "8-privilege-escalation-patterns-and-defenses",
+      "title": "8) Privilege-escalation patterns and defenses",
+      "level": 3
+    },
+    {
+      "id": "9-user-namespaces-and-privilege-boundaries",
+      "title": "9) User namespaces and privilege boundaries",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-service-cannot-read-file-despite-expected-mode-bits",
+      "title": "1) Service cannot read file despite expected mode bits",
+      "level": 3
+    },
+    {
+      "id": "2-non-root-service-fails-to-bind-port-80",
+      "title": "2) Non-root service fails to bind port 80",
+      "level": 3
+    },
+    {
+      "id": "3-container-gets-eperm-on-expected-syscall",
+      "title": "3) Container gets `EPERM` on expected syscall",
+      "level": 3
+    },
+    {
+      "id": "4-shared-directory-access-works-for-one-user-but-not-another",
+      "title": "4) Shared directory access works for one user but not another",
+      "level": 3
+    },
+    {
+      "id": "5-suspicious-privilege-surface-audit",
+      "title": "5) Suspicious privilege surface audit",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

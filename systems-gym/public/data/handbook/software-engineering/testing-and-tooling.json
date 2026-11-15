@@ -1,0 +1,121 @@
+{
+  "id": "software-engineering/testing-and-tooling",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/testing-and-tooling",
+  "pagePath": "software-engineering/testing-and-tooling.md",
+  "title": "Testing and Tooling",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "What should a good test suite for a filesystem or CLI tool actually prove?",
+    "When is mocking useful, and when does it only hide reality?",
+    "How do you catch accidental `O(n^2)` behavior before it becomes a production problem?",
+    "What code smells indicate a Python utility needs refactoring?",
+    "How do you make debugging faster by changing structure, not just adding prints?",
+    "What is the minimum tooling that materially improves maintainability?",
+    "How should tests cover negative paths and malformed input?",
+    "Where should performance checks live for small but important tools?"
+  ],
+  "rawMarkdown": "# Testing and Tooling\n\n## Key Questions\n1. What should a good test suite for a filesystem or CLI tool actually prove?\n2. When is mocking useful, and when does it only hide reality?\n3. How do you catch accidental `O(n^2)` behavior before it becomes a production problem?\n4. What code smells indicate a Python utility needs refactoring?\n5. How do you make debugging faster by changing structure, not just adding prints?\n6. What is the minimum tooling that materially improves maintainability?\n7. How should tests cover negative paths and malformed input?\n8. Where should performance checks live for small but important tools?\n\n## Mental Model\nTests are executable claims about behavior. For systems-oriented Python code, the right question is not \"is coverage high?\" but \"would this suite catch the failures that would hurt us in production?\"\n\nFor automation and CLI tools, that usually means:\n\n- real temp directories\n- real command execution boundaries where practical\n- explicit exit-code checks\n- malformed input tests\n- a few performance sanity checks for algorithm-heavy code\n\n## Control Flow / Architecture\n### Test layers\n- unit tests:\n  - pure transformations and edge cases\n- integration tests:\n  - real files, real temp directories, sometimes real subprocesses\n- end-to-end tests:\n  - invoke the CLI as a user would and assert stdout, stderr, and exit code\n\n### Tooling baseline\nA practical Python engineering baseline usually includes:\n\n- formatter\n- linter\n- test runner\n- type checker\n- profiling or timing tools when performance matters\n\nThe point is not ceremony. It is keeping utilities from decaying into opaque scripts.\n\n## Internal Mechanics\n### What tests should prove\nFor a CLI or file-processing tool, verify:\n\n- success exits with `0`\n- failure exits nonzero\n- stderr is informative on invalid input\n- output content is correct, not just non-empty\n- reruns do not corrupt state\n- malformed input fails predictably\n\nGolden files, table-driven cases, and temp-directory integration tests are usually enough.\n\n### Mocking boundaries\nMock only where the real dependency is:\n\n- slow\n- nondeterministic\n- dangerous\n- impossible to provision in CI\n\nUse real files and real paths whenever possible. A mock that only confirms an implementation detail is often worse than no test.\n\n### Debugging workflow\nEfficient debugging usually means:\n\n1. reproduce on the smallest possible input\n2. inspect the traceback carefully\n3. add temporary logging at state boundaries\n4. extract confusing logic into smaller functions if the code shape itself is hiding the bug\n\nUse `pdb` when the state machine is complex enough that log statements are too blunt.\n\n### Detecting performance problems\nCommon accidental slow patterns in Python:\n\n- repeated membership checks against `list`\n- repeated string concatenation in loops\n- nested loops hidden inside simple container operations\n- full-file reads where streaming would work\n\nSimple tools:\n\n- `timeit`\n- `cProfile`\n- small scaling tests against increasing input sizes\n\n## Operational Relevance\n- Testing discipline is what turns one-off scripts into dependable operational tools.\n- Refactoring and type hints matter because these tools often survive much longer than planned.\n- Performance sanity checks protect against data-shape growth making formerly acceptable code fail in production.\n\n## Debugging / Failure Scenarios\n### Scenario: test suite passes but CLI fails in production\nCheck whether tests covered:\n\n- stdout versus stderr behavior\n- exit code contracts\n- real file encodings and malformed input\n- actual command invocation instead of only internal functions\n\n### Scenario: code is hard to debug\nTypical smells:\n\n- giant functions\n- hidden globals\n- dictionaries with undocumented shape passed everywhere\n- side effects mixed directly into data transforms\n\n### Scenario: performance degraded after a feature addition\nCheck whether:\n\n- a list should have become a set or dict\n- repeated scans replaced a one-time index build\n- materialization was introduced where streaming used to exist\n\n## Observability\nEngineering tooling benefits from lightweight self-observability:\n\n- total records processed\n- failure counts by class\n- runtime by major phase\n- retry counts\n- peak input or group sizes for algorithm-heavy code\n\nThese signals help connect correctness, performance, and operational behavior.\n\n## References\n- Python documentation: `unittest`, `pdb`, `timeit`, `cProfile`\n- `pytest` documentation\n- Fowler, \"Refactoring\"\n- Slatkin, \"Effective Python\"\n\n## Labs\n- [CLI and File Processing Tool](./labs/cli-file-tool-lab.md)\n- [CLI Regression Drill](./labs/cli-regression-drill.md)\n- [Subprocess Supervisor](./labs/subprocess-supervisor-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "test-layers",
+      "title": "Test layers",
+      "level": 3
+    },
+    {
+      "id": "tooling-baseline",
+      "title": "Tooling baseline",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "what-tests-should-prove",
+      "title": "What tests should prove",
+      "level": 3
+    },
+    {
+      "id": "mocking-boundaries",
+      "title": "Mocking boundaries",
+      "level": 3
+    },
+    {
+      "id": "debugging-workflow",
+      "title": "Debugging workflow",
+      "level": 3
+    },
+    {
+      "id": "detecting-performance-problems",
+      "title": "Detecting performance problems",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-test-suite-passes-but-cli-fails-in-production",
+      "title": "Scenario: test suite passes but CLI fails in production",
+      "level": 3
+    },
+    {
+      "id": "scenario-code-is-hard-to-debug",
+      "title": "Scenario: code is hard to debug",
+      "level": 3
+    },
+    {
+      "id": "scenario-performance-degraded-after-a-feature-addition",
+      "title": "Scenario: performance degraded after a feature addition",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

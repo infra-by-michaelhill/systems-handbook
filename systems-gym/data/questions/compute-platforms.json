@@ -1,0 +1,1392 @@
+{
+  "topic": "compute-platforms",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "compute-platforms-foundations-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/foundations",
+      "pagePath": "compute-platforms/foundations.md",
+      "pageTitle": "Compute Platforms Foundations",
+      "question": "A user asks why a job requesting 8 GPUs is pending while the cluster shows many free GPUs. What is the first useful split?",
+      "answer": "Start by separating aggregate free capacity from node-level fit. Scheduling is multidimensional bin packing, so a job can still be unschedulable because the free GPUs are fragmented across nodes, because memory or CPU shape does not match, or because policy and topology constraints prevent the apparent free capacity from being useful. The key question is whether the cluster has the right free shape, not whether the sum of free GPUs looks large.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scheduling",
+        "fragmentation",
+        "gpu"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "compute-platforms/foundations.md",
+        "compute-platforms/slurm.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "separate aggregate free capacity from node-level fit",
+        "check fragmentation, policy, and topology rather than raw free GPU count"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-foundations-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/foundations",
+      "pagePath": "compute-platforms/foundations.md",
+      "pageTitle": "Compute Platforms Foundations",
+      "question": "Why is high nominal utilization not enough to prove a compute cluster is healthy?",
+      "answer": "Because useful delivery matters more than allocated time. A cluster can show high utilization while jobs fail late, queue tails become unusable, topology mismatches waste expensive GPUs, or policy creates unfair access. The right operator metric is closer to delivered useful GPU-hours or predictable queueing behavior, not just whether the schedulers kept resources busy.\n\nHigh utilization with poor throughput usually means policy or topology is wrong, not that capacity is necessarily scarce.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "utilization",
+        "throughput",
+        "queueing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/foundations.md",
+        "compute-platforms/cluster-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "distinguish nominal utilization from delivered useful compute",
+        "include queue predictability and failure-adjusted productivity in health"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-foundations-q03",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/foundations",
+      "pagePath": "compute-platforms/foundations.md",
+      "pageTitle": "Compute Platforms Foundations",
+      "question": "When should a platform allocate by core, by socket, or by whole node?",
+      "answer": "Allocate by core when fine-grained CPU packing is important and interference is tolerable. Allocate by socket when memory locality and bandwidth matter enough that NUMA boundaries must stay coherent. Allocate by whole node when isolation, topology guarantees, or tightly coupled multi-device behavior matter more than packing efficiency. The tradeoff is always between locality and fragmentation.\n\nChoosing the wrong granularity usually creates either noisy-neighbor interference or wasted capacity.",
+      "tier": "core",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "allocation",
+        "numa",
+        "locality"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/foundations.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "core allocation favors fine packing",
+        "socket and node allocation trade efficiency for locality or isolation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-foundations-q04",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/foundations",
+      "pagePath": "compute-platforms/foundations.md",
+      "pageTitle": "Compute Platforms Foundations",
+      "question": "What is the operational difference between a scheduler control-plane outage and a data-plane execution outage?",
+      "answer": "A control-plane outage usually stalls new submissions, scheduling decisions, or state reconciliation while many already-running jobs continue. A data-plane outage breaks the jobs themselves through node, fabric, storage, or runtime failure even if the scheduler is healthy. This split matters because the first response is completely different: control-plane incidents focus on scheduler continuity and state recovery, while data-plane incidents focus on node, storage, or communication diagnosis.",
+      "tier": "core",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "control-plane",
+        "data-plane",
+        "incident-response"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/foundations.md",
+        "compute-platforms/slurm.md"
+      ],
+      "sourceSections": [
+        "Control Flow / Architecture",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "control-plane outages block new placement and reconciliation",
+        "data-plane outages break running job execution"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm",
+      "pagePath": "compute-platforms/slurm.md",
+      "pageTitle": "Slurm",
+      "question": "What does `PENDING (Priority)` versus `PENDING (Resources)` tell you about the next debugging step in Slurm?",
+      "answer": "`PENDING (Priority)` means the job is mainly blocked by ranking and governance, so the next step is to inspect `sprio`, fairshare, QOS, and reservations. `PENDING (Resources)` means the job does not currently fit the live cluster shape, so the next step is to inspect node-level availability, fragmentation, reservations, drains, and request shape. The reason code is not cosmetic. It points you toward policy versus fit as the dominant blocker.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "pending",
+        "priority",
+        "resources"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm.md",
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Priority means inspect policy and ranking",
+        "Resources means inspect fit, shape, and live capacity"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "compute-platforms-slurm-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm",
+      "pagePath": "compute-platforms/slurm.md",
+      "pageTitle": "Slurm",
+      "question": "Why can `slurmdbd` fail without immediately stopping running jobs, while `slurmctld` failure is much more visible to users?",
+      "answer": "`slurmctld` owns active scheduling decisions and cluster state coordination, so when it fails new submissions, placements, and state transitions stall. `slurmdbd` mainly serves accounting, fairshare history, and reporting. Its failure hurts governance freshness and reporting, but many running jobs continue because execution is already underway on `slurmd` and `slurmstepd`.\n\nThe distinction is between immediate scheduling critical path and historical accounting critical path.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "slurmctld",
+        "slurmdbd",
+        "ha"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm.md",
+        "compute-platforms/slurm-control-plane-and-ha.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Control Flow / Architecture",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "slurmctld is in active scheduling critical path",
+        "slurmdbd mainly affects accounting and fairshare freshness"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-slurm-q03",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm",
+      "pagePath": "compute-platforms/slurm.md",
+      "pageTitle": "Slurm",
+      "question": "Why does inaccurate walltime estimation reduce backfill effectiveness at cluster scale?",
+      "answer": "Because backfill depends on knowing which smaller jobs can safely fit before reserved higher-priority work needs the nodes. If users overestimate walltime, the scheduler sees fewer safe windows than actually exist and leaves capacity idle. If they underestimate it, more jobs time out and reservations become misleading. Walltime quality directly affects queue efficiency and throughput, not just user etiquette.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "backfill",
+        "walltime"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "backfill needs realistic finish windows",
+        "bad walltime estimates waste capacity or increase timeouts"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-slurm-governance-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-accounting-fairshare-and-governance",
+      "pagePath": "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+      "pageTitle": "Slurm Accounting, Fairshare, and Governance",
+      "question": "What does fairshare actually measure, and why does it surprise users so often?",
+      "answer": "Fairshare measures recent consumed resources relative to entitlement, not a simple promise that everyone gets equal immediate turns. Heavy recent usage lowers near-term priority while lighter recent usage improves it, with decay settings determining how long the history matters. Users are surprised because they expect fairness to mean 'I see free nodes, so I should start now,' while Slurm is enforcing a longer-horizon usage policy instead.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "fairshare",
+        "governance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+        "compute-platforms/slurm.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "fairshare is recent usage versus entitlement",
+        "it governs longer-horizon access, not instantaneous apparent free nodes"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-slurm-governance-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-accounting-fairshare-and-governance",
+      "pagePath": "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+      "pageTitle": "Slurm Accounting, Fairshare, and Governance",
+      "question": "Free nodes are visible, but jobs still do not start. Which policy objects should you suspect before calling it capacity shortage?",
+      "answer": "Suspect reservations, partition boundaries, QOS limits, association caps, and topology or feature constraints. Slurm governance can intentionally leave nodes idle for protected windows or isolate them behind policy that the pending job does not satisfy. Before calling it a hardware shortage, prove whether the idle nodes are actually available to that user, account, partition, and QOS context.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "reservations",
+        "qos",
+        "governance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+        "compute-platforms/slurm-partitions-qos-and-preemption.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "check reservations and partition boundaries",
+        "check QOS and association limits before assuming capacity shortage"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "compute-platforms-gpu-clusters-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/gpu-clusters",
+      "pagePath": "compute-platforms/gpu-clusters.md",
+      "pageTitle": "GPU Clusters",
+      "question": "A 512-GPU training run shows high GPU utilization but low MFU. What are the three main pipeline classes you should separate first?",
+      "answer": "Separate compute, communication, and data or checkpoint I/O. High utilization does not prove the compute pipeline is the limiter. The job may be stalling on collectives, waiting on input, or paying checkpoint penalties while GPUs still look active. At cluster scale, the slowest of those three pipelines determines wall-clock training throughput.\n\nThe right first split is not 'are the GPUs busy,' but 'what part of the iteration sets step time.'",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu-clusters",
+        "mfu",
+        "collectives",
+        "i-o"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/gpu-clusters.md",
+        "compute-platforms/collective-communication.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "split compute, communication, and data or checkpoint pipelines",
+        "identify which pipeline sets step time rather than relying on utilization alone"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-mpi-runtime-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/mpi-runtime-and-job-launch",
+      "pagePath": "compute-platforms/mpi-runtime-and-job-launch.md",
+      "pageTitle": "MPI Runtime and Job Launch",
+      "question": "Why is an MPI job hang at `MPI_Init` usually a distributed control-plane problem before it is an application bug?",
+      "answer": "Because launch has to complete host discovery, process-manager startup, environment propagation, PMI or PMIx exchange, transport selection, and binding before useful application work begins. If any of those steps is inconsistent across nodes, ranks can hang before the program's own logic is even active. The first investigation should therefore focus on launcher, process-manager, environment, auth, and bootstrap interfaces rather than blaming the application's compute phase.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "mpi",
+        "pmix",
+        "launch",
+        "bootstrap"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/mpi-runtime-and-job-launch.md",
+        "compute-platforms/slurm-job-launch-and-runtime.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "MPI launch is a distributed control-plane event first",
+        "check PMI or PMIx, environment, auth, and bootstrap path before app logic"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "compute-platforms-gpu-node-health-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/gpu-node-bringup-and-health",
+      "pagePath": "compute-platforms/gpu-node-bringup-and-health.md",
+      "pageTitle": "GPU Node Bring-Up and Health",
+      "question": "Why are 'GPUs are visible in `nvidia-smi`' and 'the node is production-ready' very different standards?",
+      "answer": "Because presence is only one small part of admission. A production-ready node also needs correct driver and runtime versions, expected PCIe and NIC topology, working telemetry, sane thermal and power behavior under load, and short validation of communication and bandwidth paths. Nodes often look superficially fine while still carrying topology, firmware, GPUDirect, or telemetry defects that will later waste expensive distributed jobs.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu-nodes",
+        "admission",
+        "health"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/gpu-node-bringup-and-health.md",
+        "hardware/gpu-reliability-and-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "presence checks are insufficient for production admission",
+        "topology, telemetry, thermal, and communication validation also matter"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-hpc-storage-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/hpc-storage",
+      "pagePath": "compute-platforms/hpc-storage.md",
+      "pageTitle": "HPC Storage",
+      "question": "A 200 GB checkpoint takes 8 minutes. What bottleneck classes should you separate first before tuning the filesystem?",
+      "answer": "Separate throughput-plane limits from metadata-plane limits, then decide whether network, storage targets, or checkpoint format is dominating. Large checkpoints are burst writes, so you need to know whether the path is hitting shared bandwidth ceilings, metadata serialization, synchronized checkpoint storm behavior, or inefficient file layout. Free capacity alone is not relevant if the write path cannot absorb the burst shape.\n\nThe first useful split is data path versus metadata path, with burst behavior in mind.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "storage",
+        "checkpoints",
+        "lustre",
+        "metadata"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/hpc-storage.md",
+        "data-systems/object-storage.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "split throughput-plane and metadata-plane bottlenecks",
+        "consider burst checkpoint shape and file layout rather than free capacity"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-cluster-lifecycle-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/cluster-lifecycle-and-provisioning",
+      "pagePath": "compute-platforms/cluster-lifecycle-and-provisioning.md",
+      "pageTitle": "Cluster Lifecycle and Provisioning",
+      "question": "Why is cluster lifecycle discipline a prerequisite for coherent HPC and AI operations rather than just an infrastructure hygiene topic?",
+      "answer": "Because every scheduler, runtime, health policy, firmware baseline, and identity or config assumption sits on top of node provisioning and cohort consistency. If provisioning is inconsistent, operators end up debugging what looks like random Slurm, NCCL, storage, or admission behavior that is actually image, firmware, or node-role drift. Lifecycle discipline is what keeps the platform from becoming a collection of subtly different clusters sharing one scheduler name.",
+      "tier": "advanced",
+      "disciplines": [
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "provisioning",
+        "cluster-lifecycle",
+        "cohorts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/cluster-lifecycle-and-provisioning.md",
+        "compute-platforms/gpu-node-bringup-and-health.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "inconsistent provisioning creates drift that surfaces as runtime or scheduler weirdness",
+        "node cohort consistency is a platform reliability control"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-slurm-control-plane-and-ha-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-control-plane-and-ha",
+      "pagePath": "compute-platforms/slurm-control-plane-and-ha.md",
+      "pageTitle": "Slurm Control Plane and High Availability",
+      "question": "Why is `StateSaveLocation` one of the highest-risk details in Slurm controller HA instead of just an implementation footnote?",
+      "answer": "Because backup-controller usefulness depends on reconstructing recent authoritative state accurately and quickly enough to resume scheduling without harmful reconciliation. If `StateSaveLocation` is stale, slow, unavailable, or inconsistent, the cluster can appear recovered while queue state, node transitions, or recent scheduling decisions are wrong. That makes it a control-plane durability dependency, not ordinary shared storage.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "ha",
+        "state-save-location",
+        "control-plane"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "compute-platforms/slurm.md",
+        "distributed-systems/consensus.md",
+        "sre/incident-management.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "State preservation and StateSaveLocation",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "backup controller needs fresh authoritative state",
+        "stale or slow shared state can preserve running jobs but corrupt queue continuity",
+        "StateSaveLocation is a control-plane durability dependency"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-control-plane-and-ha-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-control-plane-and-ha",
+      "pagePath": "compute-platforms/slurm-control-plane-and-ha.md",
+      "pageTitle": "Slurm Control Plane and High Availability",
+      "question": "Why can a Slurm cluster preserve running jobs during controller failover and still waste a large amount of expensive GPU time?",
+      "answer": "Because job survival and scheduling continuity are different outcomes. `slurmd` and `slurmstepd` can keep existing jobs alive while `slurmctld` failover stalls submissions, queue advancement, and fresh allocations. On a large accelerator fleet that means the data plane still burns time while new productive work cannot start, backfill windows disappear, and maintenance extends. The cluster is partly alive, but it is still losing expensive useful capacity.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "ha",
+        "controller-failover",
+        "gpu-economics"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "compute-platforms/slurm.md",
+        "ml-systems/fleet-management-and-capacity.md",
+        "sre/change-management.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "slurmctld versus slurmdbd",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "running jobs surviving is not the same as queue continuity",
+        "controller loss blocks new allocations and scheduling progress",
+        "partial control-plane outage can still waste costly GPU windows"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "compute-platforms-slurm-command-model-and-daily-usage-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-command-model-and-daily-usage",
+      "pagePath": "compute-platforms/slurm-command-model-and-daily-usage.md",
+      "pageTitle": "Slurm Command Model and Daily Usage",
+      "question": "Why does using the wrong Slurm command family often make the cluster look contradictory during incidents?",
+      "answer": "Because the CLI is really several interfaces into different state planes. Live queue state, historical accounting, runtime step state, and administrative mutation do not come from the same subsystem or answer the same questions. A job missing from `squeue` but present in `sacct`, or a launch that fails under `srun` even though `sbatch` admission succeeded, is often evidence that you are looking at different phases of system state rather than an actual scheduler contradiction.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "cli",
+        "state-planes",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-command-model-and-daily-usage.md",
+        "compute-platforms/slurm.md",
+        "service-architecture/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Command families",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "different commands read different state planes",
+        "live queue, accounting, and runtime views answer different questions",
+        "apparent contradictions often come from querying the wrong subsystem"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-command-model-and-daily-usage-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-command-model-and-daily-usage",
+      "pagePath": "compute-platforms/slurm-command-model-and-daily-usage.md",
+      "pageTitle": "Slurm Command Model and Daily Usage",
+      "question": "Why is `scontrol` often the highest-signal command once user-facing Slurm summaries stop making sense?",
+      "answer": "Because `scontrol` exposes a rawer controller view of jobs, nodes, partitions, reservations, and steps than summary tools do. When users say a reason code is incomplete or the cluster feels inconsistent, `scontrol` often reveals the exact request shape, node set, reservation, or constraint that the simpler commands compressed away. It reduces ambiguity by moving closer to controller truth.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "scontrol",
+        "controller-state",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-command-model-and-daily-usage.md",
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md"
+      ],
+      "sourceSections": [
+        "scontrol",
+        "Scenario: job is pending and the reason feels incomplete",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "scontrol exposes more direct controller state than summary commands",
+        "it reveals exact constraints, node sets, and reservations",
+        "it is often the fastest path to a mechanically correct explanation"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "compute-platforms-cluster-observability-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/cluster-observability",
+      "pagePath": "compute-platforms/cluster-observability.md",
+      "pageTitle": "Cluster Observability",
+      "question": "Why is high GPU allocation a weak proxy for cluster health or delivered value?",
+      "answer": "Because allocation only proves that resources were handed out, not that they produced efficient, successful work. A cluster can show high allocation while jobs are failing, stalling in collectives, underfeeding GPUs, or running on marginal nodes that waste expensive accelerator-hours. Delivered value comes from successful progress per unit time, not from scheduler occupancy alone. That is why observability must join queue state, node health, and job-efficiency signals instead of stopping at utilization.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "observability",
+        "gpu-utilization",
+        "delivered-value",
+        "cluster-health"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/cluster-observability.md",
+        "observability/foundations.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Cluster-level utilization metrics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "allocation is not the same as successful useful work",
+        "job efficiency and failure-adjusted output matter more than occupancy alone",
+        "cluster health needs scheduler, node, and workload signals together"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-cluster-observability-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/cluster-observability",
+      "pagePath": "compute-platforms/cluster-observability.md",
+      "pageTitle": "Cluster Observability",
+      "question": "Why can moderate average utilization still coexist with queue-wait SLO failures in a healthy-looking cluster dashboard?",
+      "answer": "Because average utilization hides shape mismatches, fragmentation, reservations, and unhealthy-node churn. The cluster may have free resources in aggregate while lacking the right resource shapes or policy conditions for the queued jobs that matter. In that case the true bottleneck is scheduling fit or policy debt, not raw capacity. Queue-wait SLOs therefore need to be interpreted with pending reasons, node-state volatility, and free-shape visibility, not just one utilization number.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "observability",
+        "queue-wait",
+        "fragmentation",
+        "scheduling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/cluster-observability.md",
+        "compute-platforms/resource-scheduling.md",
+        "sre/capacity-planning.md"
+      ],
+      "sourceSections": [
+        "Cluster-level utilization metrics",
+        "Capacity planning metrics",
+        "Scenario: queue wait SLO violated but utilization moderate"
+      ],
+      "answerChecklist": [
+        "moderate utilization does not clear scheduling-fit or policy problems",
+        "shape mismatch and node churn can create queue pain without full occupancy",
+        "queue interpretation needs pending reasons and free-shape context"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-collective-communication-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/collective-communication",
+      "pagePath": "compute-platforms/collective-communication.md",
+      "pageTitle": "Collective Communication",
+      "question": "Why does one slow rank or weak link degrade collective throughput for every other participant instead of only for the affected node?",
+      "answer": "Because collectives are synchronization points, not independent transfers. Every rank must contribute and complete the algorithmic steps, so the operation finishes at the pace of the slowest participant or path segment involved. A single throttled GPU, degraded link, or stalled endpoint therefore turns into global wait time. The whole group pays for the worst rank because collective progress is a barriered communication problem, not a set of unrelated point-to-point flows.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "collectives",
+        "allreduce",
+        "stragglers",
+        "synchronization"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/collective-communication.md",
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "networking/rdma-and-hpc-fabric.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Collective failure modes",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "collectives complete at the pace of the slowest participant",
+        "one degraded rank becomes global wait time",
+        "collective behavior is synchronized, not independent per-rank throughput"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-collective-communication-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/collective-communication",
+      "pagePath": "compute-platforms/collective-communication.md",
+      "pageTitle": "Collective Communication",
+      "question": "Why can an AllReduce be far slower than line-rate expectations even when InfiniBand appears mostly idle?",
+      "answer": "Because the limiting factor may be algorithm choice, overlap failure, rank skew, or wrong topology path rather than raw wire bandwidth. If traffic is serialized through a poor transport choice, trapped on the wrong NCCL topology, or waiting on a slow rank before each step, the fabric never gets a chance to saturate. Idle InfiniBand therefore does not clear the communication layer. It often means the collective is bottlenecked before the network can even become busy.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "collectives",
+        "nccl",
+        "bandwidth",
+        "topology"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/collective-communication.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "NCCL architecture",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "wire idleness can mean the bottleneck sits above or before the fabric",
+        "topology, algorithm choice, and stragglers can prevent saturation",
+        "line-rate expectations are invalid if the collective path is wrong"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-environment-modules-and-reproducibility-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/environment-modules-and-reproducibility",
+      "pagePath": "compute-platforms/environment-modules-and-reproducibility.md",
+      "pageTitle": "Environment Modules and Reproducibility",
+      "question": "Why can two clusters with the same scheduler still run the same job script differently if their environment modules diverge?",
+      "answer": "Because the scheduler only allocates and launches work; it does not guarantee the same compiler, MPI, CUDA, UCX, or fabric-library stack will materialize once the job starts. Modules encode hidden platform state that changes binary compatibility, runtime behavior, and performance characteristics. If those module stacks drift, the job can succeed on one cluster and hang, slow down, or behave differently on another without any scheduler contradiction. The real difference is in the software environment contract below the job script.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "modules",
+        "reproducibility",
+        "environment",
+        "mpi"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/environment-modules-and-reproducibility.md",
+        "compute-platforms/slurm-job-launch-and-runtime.md",
+        "software-engineering/object-oriented-design.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "scheduler sameness does not imply runtime environment sameness",
+        "module stacks define hidden ABI and behavior contracts",
+        "reproducibility failures often live below the job script"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-environment-modules-and-reproducibility-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/environment-modules-and-reproducibility",
+      "pagePath": "compute-platforms/environment-modules-and-reproducibility.md",
+      "pageTitle": "Environment Modules and Reproducibility",
+      "question": "Why do reproducibility failures in cluster environments often show up first as performance regressions rather than immediate crashes?",
+      "answer": "Because many environment mismatches are still functionally compatible enough to run while silently selecting slower paths, different transport choices, or suboptimal kernels. A job may complete with older libraries, different compiler flags, or a fallback communication stack and only reveal the difference through weaker MFU or longer startup and collective times. That makes reproducibility an operational-performance problem as much as a correctness problem.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "modules",
+        "reproducibility",
+        "performance-regression",
+        "drift"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/environment-modules-and-reproducibility.md",
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "ml-systems/training-performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "environment drift can trigger fallback paths instead of hard crashes",
+        "performance can be the first visible symptom of non-reproducible environments",
+        "runtime sameness requires more than successful process start"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-nccl-topology-and-failure-modes-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/nccl-topology-and-failure-modes",
+      "pagePath": "compute-platforms/nccl-topology-and-failure-modes.md",
+      "pageTitle": "NCCL Topology and Failure Modes",
+      "question": "Why can NCCL behave correctly in a small canary job and still fail badly at scale on the same cluster?",
+      "answer": "Because topology and communicator behavior change with world size, rank placement, and the communication domains that the larger job activates. Small canaries may stay inside one NVLink island or avoid oversubscribed rails that a large run must cross. At scale, the job starts depending on weaker links, more collective steps, and more opportunity for one bad rank or path to stall the group. Correctness at small size does not validate topology quality at production size.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "nccl",
+        "topology",
+        "scale",
+        "failure-modes"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "compute-platforms/collective-communication.md",
+        "hardware/network-hardware.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Topology-sensitive paths",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "small jobs may not exercise the same topology as large jobs",
+        "world size changes communicator and path behavior",
+        "scale can expose weak links and path oversubscription invisible in canaries"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-nccl-topology-and-failure-modes-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/nccl-topology-and-failure-modes",
+      "pagePath": "compute-platforms/nccl-topology-and-failure-modes.md",
+      "pageTitle": "NCCL Topology and Failure Modes",
+      "question": "Why does a topology mismatch often show up as generic hangs or slowdowns instead of a clear NCCL configuration error?",
+      "answer": "Because NCCL usually finds some viable path and keeps going, even if that path is far worse than the operator assumed. Misplaced ranks, bad NIC choice, or an unexpected cross-node tensor-parallel edge can therefore degrade or stall progress without producing a neat explicit error. The library is doing communication, just over a path whose latency, bandwidth, or reliability no longer fits the workload. That is why topology debugging starts with what path was actually used, not what the operator expected.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "nccl",
+        "topology",
+        "hangs",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "networking/rdma-and-hpc-fabric.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "NCCL often degrades onto a worse path instead of failing loudly",
+        "generic hangs or slowdowns can still be topology problems",
+        "actual chosen path matters more than assumed path"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-resource-scheduling-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/resource-scheduling",
+      "pagePath": "compute-platforms/resource-scheduling.md",
+      "pageTitle": "Resource Scheduling",
+      "question": "Why can long queue waits indicate a scheduling-shape problem even when the cluster has free nodes?",
+      "answer": "Because schedulers match requests to specific shapes, constraints, and policy lanes rather than to raw aggregate supply. Free nodes are irrelevant if they are the wrong GPU count, wrong topology, wrong partition, or blocked by reservations and policy fences. In that case the real bottleneck is allocation fit or governance, not total hardware count. Queue wait is therefore often a shape and policy signal before it is a pure capacity signal.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "scheduling",
+        "fragmentation",
+        "queue-wait",
+        "policy"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/resource-scheduling.md",
+        "compute-platforms/slurm-partitions-qos-and-preemption.md",
+        "sre/capacity-planning.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "free hardware does not guarantee the right schedulable shape exists",
+        "queue wait can come from fragmentation or policy, not only from lack of capacity",
+        "shape-aware reasoning is required before expanding the fleet"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-resource-scheduling-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/resource-scheduling",
+      "pagePath": "compute-platforms/resource-scheduling.md",
+      "pageTitle": "Resource Scheduling",
+      "question": "Why is fairness policy inseparable from performance efficiency on shared AI and HPC clusters?",
+      "answer": "Because fairness rules change who can hold scarce topology, time windows, and high-value accelerator shapes long enough to affect overall fleet efficiency. A policy that looks fair in abstract priority terms can still waste GPU-hours if it forces poor packing, frequent preemption, or long waits for shape-compatible jobs. Good scheduling policy therefore has to balance social fairness with mechanical efficiency, not treat them as unrelated layers.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "scheduling",
+        "fairness",
+        "efficiency",
+        "governance"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/resource-scheduling.md",
+        "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+        "service-architecture/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "fairness policy changes packing and throughput outcomes",
+        "priority and efficiency are coupled on scarce shared clusters",
+        "good governance balances human fairness with mechanical fleet efficiency"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-job-launch-and-runtime-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-job-launch-and-runtime",
+      "pagePath": "compute-platforms/slurm-job-launch-and-runtime.md",
+      "pageTitle": "Slurm Job Launch and Runtime",
+      "question": "Why is a successful allocation still weak evidence that user work is actually about to start?",
+      "answer": "Because allocation only reserves resources; launch still has to pass through PMI or PMIx wiring, cgroup and device setup, prologs, step creation, environment propagation, and node-local runtime state. A job can therefore be 'scheduled' while remaining far from executable. The high-value operational split is allocation success versus launch-path success, because each fails in different subsystems and wastes time differently.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "launch",
+        "runtime",
+        "allocation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-job-launch-and-runtime.md",
+        "compute-platforms/slurm-command-model-and-daily-usage.md",
+        "linux/namespaces-cgroups.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "slurmd and slurmstepd",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "allocation is not the same as successful launch",
+        "PMI, cgroups, prologs, and runtime hooks sit between those states",
+        "launch-path failures live in different layers than scheduling failures"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-job-launch-and-runtime-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-job-launch-and-runtime",
+      "pagePath": "compute-platforms/slurm-job-launch-and-runtime.md",
+      "pageTitle": "Slurm Job Launch and Runtime",
+      "question": "Why do launch-path problems often get misdiagnosed as MPI or NCCL issues even when the real break is earlier?",
+      "answer": "Because users usually notice the first missing thing in their own layer, such as the absence of MPI or NCCL logs, and assume the fault lives there. In reality, if `slurmstepd`, PMI setup, cgroup creation, or a prolog hook failed, the communication stack never had a clean chance to start. The symptom appears as an application-runtime mystery, but the root cause sits in the job-execution substrate beneath it.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "launch",
+        "mpi",
+        "nccl"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/slurm-job-launch-and-runtime.md",
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "compute-platforms/collective-communication.md"
+      ],
+      "sourceSections": [
+        "PMI and PMIx",
+        "Common launch failure classes",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "missing app-layer logs do not prove the failure began in the app layer",
+        "launch substrate failures often masquerade as MPI or NCCL issues",
+        "step creation and PMI wiring must be cleared before blaming communication libraries"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-partitions-qos-and-preemption-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-partitions-qos-and-preemption",
+      "pagePath": "compute-platforms/slurm-partitions-qos-and-preemption.md",
+      "pageTitle": "Slurm Partitions, QOS, and Preemption",
+      "question": "Why is putting every special case into a new partition usually a platform-design failure instead of flexibility?",
+      "answer": "Because it turns policy into an opaque maze of overlapping lanes that users and operators can no longer reason about mechanically. Partitions should define broad resource boundaries, while narrower exceptions belong in QOS or other overlays. When every exception becomes a partition, the cluster stops expressing a clear resource model and starts encoding organizational history as scheduler debt.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "partitions",
+        "qos",
+        "governance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/slurm-partitions-qos-and-preemption.md",
+        "compute-platforms/resource-scheduling.md",
+        "sre/change-management.md"
+      ],
+      "sourceSections": [
+        "Partition versus QOS",
+        "Operational Relevance",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "partitions should stay broad and legible",
+        "too many partition exceptions create policy debt",
+        "narrow policy usually belongs in QOS rather than new hardware lanes"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-partitions-qos-and-preemption-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-partitions-qos-and-preemption",
+      "pagePath": "compute-platforms/slurm-partitions-qos-and-preemption.md",
+      "pageTitle": "Slurm Partitions, QOS, and Preemption",
+      "question": "Why can kill-and-requeue be mechanically correct preemption and still make the cluster feel broken to users?",
+      "answer": "Because the scheduler may be optimizing urgent capacity while shifting the restart cost, checkpoint loss, and uncertainty onto interrupted users. That can be the right resource decision and still create governance pain if the affected workloads are expensive to restart or if the policy is opaque. Preemption therefore has to be evaluated by delivered-cluster benefit and by how predictably the pain is targeted, not only by whether urgent jobs started sooner.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "preemption",
+        "requeue",
+        "policy"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/slurm-partitions-qos-and-preemption.md",
+        "ml-systems/checkpointing-at-scale.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "Preemption choices",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "mechanical correctness does not guarantee acceptable user impact",
+        "checkpoint and restart cost determines whether preemption is truly efficient",
+        "preemption policy needs observability and political legibility"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-ucx-gpudirect-and-userspace-comms-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+      "pagePath": "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+      "pageTitle": "UCX, GPUDirect, and Userspace Communications",
+      "question": "Why is the first debugging question for UCX usually 'what transport did it really choose?' rather than 'what transport do we support?'",
+      "answer": "Because UCX is valuable precisely because it can compose and choose among multiple paths, but that same flexibility means the runtime may silently select a different transport than the operator assumed. Capability on paper does not guarantee eligibility under the actual device locality, policy knobs, or memory type involved. Performance and hang symptoms often come from a fallback path that is still technically valid. So the operational truth starts with the chosen path, not the list of theoretically supported ones.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ucx",
+        "gpudirect",
+        "transport-selection",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "hardware/pcie-and-interconnects.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Communication path selection",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "supported transports are not the same as the selected transport",
+        "topology and policy can force valid but slower fallback paths",
+        "debugging starts from observed path choice, not assumed capability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-ucx-gpudirect-and-userspace-comms-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+      "pagePath": "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+      "pageTitle": "UCX, GPUDirect, and Userspace Communications",
+      "question": "Why can GPUDirect RDMA appear 'enabled' in a stack diagram and still fail to deliver the performance you expected in production?",
+      "answer": "Because the feature only pays off when topology, driver stack, IOMMU or ACS policy, and NIC or GPU locality all line up well enough for the direct path to be worthwhile. If those assumptions fail, the stack may keep running by staging through host memory or choosing a less direct UCX path. That means the workload sees a performance cliff without a loud hard failure. GPUDirect is therefore a verified runtime property, not just an architecture label.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ucx",
+        "gpudirect",
+        "topology",
+        "performance"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+        "hardware/network-hardware.md",
+        "linux/namespaces-cgroups.md"
+      ],
+      "sourceSections": [
+        "GPUDirect RDMA as an operational path",
+        "Multi-rail and locality",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "GPUDirect value depends on runtime topology and policy assumptions holding",
+        "staging or fallback can happen without a hard error",
+        "feature presence is weaker than verified direct-path behavior"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-workload-isolation-q01",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/workload-isolation",
+      "pagePath": "compute-platforms/workload-isolation.md",
+      "pageTitle": "Workload Isolation",
+      "question": "Why is GPU device assignment alone insufficient evidence of strong multi-tenant isolation?",
+      "answer": "Because isolation on a compute cluster has performance, security, and accounting dimensions, and exposing only the intended GPU IDs solves only one part of one dimension. CPU and memory locality, shared NICs, filesystem pressure, runtime privilege, and cleanup of transient GPU state can still let one tenant influence another or leave residual data behind. A cluster is not truly isolated just because `CUDA_VISIBLE_DEVICES` looks correct.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "isolation",
+        "gpu",
+        "multitenancy",
+        "security"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "compute-platforms/workload-isolation.md",
+        "linux/permissions.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "GPU isolation",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "device visibility solves only one slice of isolation",
+        "performance, security, and accounting isolation all matter",
+        "shared state and cleanup paths can still break tenant boundaries"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-workload-isolation-q02",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/workload-isolation",
+      "pagePath": "compute-platforms/workload-isolation.md",
+      "pageTitle": "Workload Isolation",
+      "question": "Why is MPS often the wrong answer for mixed-trust multi-tenant GPU sharing even when it improves utilization?",
+      "answer": "Because MPS optimizes throughput sharing, not hard isolation. It does not provide the same memory or failure-domain boundaries as MIG, and a shared software multiplexing path can expose one tenant to another tenant's memory or crash blast radius. In a mixed-trust environment, the utilization gain comes from collapsing an isolation boundary that the platform may not be allowed to collapse. The right decision depends on trust model first and packing efficiency second.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "isolation",
+        "mps",
+        "mig",
+        "multitenancy"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/workload-isolation.md",
+        "hardware/gpu-architecture.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "GPU isolation",
+        "MPS (software multiplexing)",
+        "MIG (hardware partitioning)"
+      ],
+      "answerChecklist": [
+        "MPS improves sharing but not strong isolation",
+        "mixed-trust environments need memory and failure-domain boundaries",
+        "trust model should dominate the MPS versus MIG choice"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-collective-communication-q03",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/collective-communication",
+      "pagePath": "compute-platforms/collective-communication.md",
+      "pageTitle": "Collective Communication",
+      "question": "A 256-GPU job shows 40% of step time in AllReduce. Is this a topology problem, a straggler problem, or expected? How do you tell?",
+      "answer": "Treat the number as a decomposition clue, not a verdict. First compare the observed AllReduce share against what the model size, batch shape, overlap strategy, and global scale should imply; for some large jobs, a double-digit communication share is expected. Then decide whether the slowdown is uniform or lumpy: topology problems usually show systematic bandwidth ceilings by node group, rail, or placement shape, while stragglers show one or a few ranks arriving late because of data loading, kernel jitter, PCIe or NIC locality, or marginal hardware. The correct diagnosis comes from correlating per-rank collective timing, step-phase overlap, and topology placement rather than staring at one aggregate percentage. You are distinguishing a healthy communication bill from a skewed arrival pattern or a bad path through the fabric.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "collectives",
+        "allreduce",
+        "topology",
+        "stragglers",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/collective-communication.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "hardware/network-hardware.md",
+        "ml-systems/training-performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Collective cost analysis",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "compare the observed communication share with expected model and scale economics",
+        "separate uniform collective cost from per-rank skew or late arrivals",
+        "correlate rank-level timing with placement and topology domains",
+        "check overlap assumptions between communication and compute before blaming the network",
+        "use hardware and host-locality evidence to distinguish straggler nodes from fabric-wide limits"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "compute-platforms-slurm-partitions-qos-and-preemption-q03",
+      "topic": "compute-platforms",
+      "pageId": "compute-platforms/slurm-partitions-qos-and-preemption",
+      "pagePath": "compute-platforms/slurm-partitions-qos-and-preemption.md",
+      "pageTitle": "Slurm Partitions, QOS, and Preemption",
+      "question": "Why does Slurm backfill scheduling become unreliable when users don't set --time limits, and what's the operational fix?",
+      "answer": "Because backfill only works when the scheduler has credible finish-time estimates for the jobs already occupying or reserving resources. If users omit `--time` or set implausibly large defaults, Slurm must assume those jobs may run far longer than reality, so it cannot confidently place opportunistic work into gaps without risking collisions with higher-priority reservations. That makes the cluster look more fragmented and less predictable than it really is. The fix is operational, not just technical: enforce realistic time limits through defaults, partition policy, education, and post-run feedback so the scheduler's model of future availability is close enough to make safe backfill decisions.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "slurm",
+        "backfill",
+        "walltime",
+        "policy",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/slurm-partitions-qos-and-preemption.md",
+        "compute-platforms/resource-scheduling.md",
+        "sre/foundations.md",
+        "compute-platforms/slurm-command-model-and-daily-usage.md"
+      ],
+      "sourceSections": [
+        "Backfill scheduling",
+        "Operational Relevance",
+        "Policy design"
+      ],
+      "answerChecklist": [
+        "backfill needs believable runtime estimates to reserve and fill gaps safely",
+        "missing or inflated time limits make the scheduler pessimistic about future availability",
+        "the result is lower packing quality and less predictable queue behavior",
+        "the durable fix combines enforced defaults, user guidance, and runtime-feedback loops",
+        "treat inaccurate walltime as a policy-quality problem, not only a user-behavior annoyance"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

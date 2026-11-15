@@ -1,0 +1,61 @@
+{
+  "id": "hardware/labs/cpu-throttle-lab",
+  "topic": "hardware",
+  "pageId": "hardware/labs/cpu-throttle-lab",
+  "pagePath": "hardware/labs/cpu-throttle-lab.md",
+  "title": "Lab: CPU Frequency Observation Under Load",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "hardware/power-and-thermal.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: CPU Frequency Observation Under Load\n\n**Type**: Hands-on Lab\n**Section**: hardware/power-and-thermal.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Linux host with `stress-ng`; optional `turbostat`\n\n## Objective\n\nApply CPU load and observe frequency behavior directly to build intuition for why “100% CPU” does not fully describe delivered compute.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/hardware/cpu-throttle\ncd ~/labs/hardware/cpu-throttle\nstress-ng --version\n```\n\n## Exercises\n\n### Exercise 1: Baseline frequency\n\n```bash\ngrep \\\"cpu MHz\\\" /proc/cpuinfo | head\n```\n\n### Exercise 2: Apply load\n\n```bash\nstress-ng --cpu 4 --timeout 20s\ngrep \\\"cpu MHz\\\" /proc/cpuinfo | head\n```\n\nIf `turbostat` is available:\n\n```bash\nsudo turbostat --Summary --quiet --show Busy%,Bzy_MHz,TSC_MHz sleep 10\n```\n\n## Validation\n- you should see that frequency is dynamic under load\n- the observation should make clear why power and thermal behavior matter for performance reasoning\n\n## Teardown\n\n```bash\nrm -rf ~/labs/hardware/cpu-throttle\n```\n\n## Discussion\nThis is not a thermal-stress lab. It is a visibility lab: frequency behavior is part of the performance surface, not hidden implementation detail.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-baseline-frequency",
+      "title": "Exercise 1: Baseline frequency",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-apply-load",
+      "title": "Exercise 2: Apply load",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

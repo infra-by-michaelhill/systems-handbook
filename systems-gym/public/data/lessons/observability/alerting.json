@@ -1,0 +1,26 @@
+{
+  "id": "observability-alerting",
+  "topic": "observability",
+  "pageId": "observability/alerting",
+  "pagePath": "observability/alerting.md",
+  "title": "Alerting",
+  "estimatedDuration": "6m",
+  "script": "An alert is a decision to interrupt humans. That is the right standard to apply before writing any rule. If an alert fires and no immediate human action is required, it probably should not page.\n\nThe strongest alerts are symptom first. They measure user-visible risk, usually through SLO and burn-rate signals, instead of paging on generic infrastructure saturation like CPU greater than eighty percent. Cause metrics still matter, but mostly as supporting diagnostics after a symptom tells you users are in danger.\n\nOperationally, alert quality is a full-system property. Good signals can still fail if routing, grouping, inhibition, and silence logic are poor. Multi-team ownership, dead-man monitoring for telemetry gaps, and mandatory runbook links are part of alert design, not administrative extras.\n\nThe practical goal is to turn telemetry into action with minimal noise. An alert that repeatedly wakes people without changing their behavior is defective, even if the metric behind it is technically correct.",
+  "sections": [
+    {
+      "title": "Alerting Is Human-Interrupt Policy",
+      "text": "A page should mean immediate action is needed, not merely that an interesting metric crossed a threshold.",
+      "startPercent": 0
+    },
+    {
+      "title": "Symptom Beats Cause For Paging",
+      "text": "User-impact and error-budget signals usually make better page triggers than raw CPU, memory, or queue utilization alone.",
+      "startPercent": 36
+    },
+    {
+      "title": "Routing And Suppression Are Part Of The Design",
+      "text": "Grouping, inhibition, dead-man checks, and ownership labels determine whether a good signal becomes a usable operational system.",
+      "startPercent": 72
+    }
+  ]
+}

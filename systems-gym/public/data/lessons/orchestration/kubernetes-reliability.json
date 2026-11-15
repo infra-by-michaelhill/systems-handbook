@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-reliability",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-reliability",
+  "pagePath": "orchestration/kubernetes-reliability.md",
+  "title": "Kubernetes Reliability",
+  "estimatedDuration": "8m",
+  "script": "Reliability in Kubernetes is mostly policy-driven graceful degradation. Pods, controllers, autoscalers, disruption budgets, readiness gates, and rollout limits all interact. Many outages are not missing features. They are policy conflicts that make safe progress impossible.\n\nA classic example is a single-replica service with a PodDisruptionBudget of minAvailable one. The policy looks safe, but it deadlocks drains and upgrades because no voluntary disruption is allowed. The same pattern appears when readiness is slow, maxUnavailable is tight, and rollout deadlines are aggressive. Autoscaling can also look broken when pods are unschedulable for topology or storage reasons rather than node count alone.\n\nThe practical lesson is to think in coordinated loops. What must remain available? What kind of disruption is voluntary versus involuntary? Which policy protects availability, and which policy accidentally blocks recovery? Reliability work in Kubernetes is often the art of removing contradictions between those answers.",
+  "sections": [
+    {
+      "title": "Policy Creates Behavior",
+      "text": "Kubernetes reliability comes from rollout, disruption, and scaling policy interacting with workload readiness and cluster health.",
+      "startPercent": 0
+    },
+    {
+      "title": "Common Deadlocks",
+      "text": "Strict disruption budgets, slow readiness, and unschedulable replacement pods often create self-inflicted availability traps.",
+      "startPercent": 35
+    },
+    {
+      "title": "Reason In Loops",
+      "text": "Ask which loop protects safety, which loop restores capacity, and where those loops are currently fighting each other.",
+      "startPercent": 70
+    }
+  ]
+}

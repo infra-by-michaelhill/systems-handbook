@@ -1,0 +1,115 @@
+{
+  "id": "compute-platforms/environment-modules-and-reproducibility",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/environment-modules-and-reproducibility",
+  "pagePath": "compute-platforms/environment-modules-and-reproducibility.md",
+  "title": "Environment Modules and Reproducibility",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why does the same job script behave differently on two clusters with the same scheduler?",
+    "What operational problem do environment modules solve that containers do not fully remove?",
+    "How do compiler, MPI, CUDA, and fabric library versions become hidden cluster state?",
+    "When should a platform prefer modules, containers, or both?",
+    "Why do reproducibility failures often appear first as performance regressions rather than crashes?",
+    "How do you version user environments without turning the cluster into a dependency graveyard?",
+    "What metadata must be captured to rerun a job weeks later with confidence?",
+    "How do you keep login-node shell state from leaking into production jobs?"
+  ],
+  "rawMarkdown": "# Environment Modules and Reproducibility\n\n## Key Questions\n1. Why does the same job script behave differently on two clusters with the same scheduler?\n2. What operational problem do environment modules solve that containers do not fully remove?\n3. How do compiler, MPI, CUDA, and fabric library versions become hidden cluster state?\n4. When should a platform prefer modules, containers, or both?\n5. Why do reproducibility failures often appear first as performance regressions rather than crashes?\n6. How do you version user environments without turning the cluster into a dependency graveyard?\n7. What metadata must be captured to rerun a job weeks later with confidence?\n8. How do you keep login-node shell state from leaking into production jobs?\n\n## Mental Model\nReproducibility in cluster environments is mostly dependency control, not only source control. A job’s behavior depends on compilers, runtime libraries, MPI stack, CUDA or ROCm stack, drivers, environment variables, mount layout, and scheduler-provided metadata. Modules exist because shared clusters need a structured way to expose and switch those dependencies without rebuilding the whole system per workload.\n\n## Control Flow / Architecture\nTypical environment resolution path:\n\n1. User logs into a cluster with a default shell environment.\n2. Module system exposes named software stacks.\n3. Job script loads a module set or activates a container.\n4. Runtime library resolution happens through paths and environment variables.\n5. Scheduler launches the job with some inherited and some sanitized environment.\n\nReproducibility boundary:\n- source and config\n- module collection or container image\n- runtime environment variables\n- input dataset and version\n- node class and topology\n\n## Internal Mechanics\n### Module systems\nCommon patterns:\n- Tcl Environment Modules\n- Lmod\n\nWhat they change:\n- `PATH`\n- `LD_LIBRARY_PATH`\n- compiler and MPI wrappers\n- include and library paths\n- helper environment variables for CUDA, UCX, NCCL, MPI\n\n### Why modules still matter with containers\nContainers help package userland, but clusters still have host-coupled components:\n- GPU driver\n- kernel and cgroups behavior\n- fabric libraries and device plugins\n- site-local launch wrappers\n\nModules remain useful for:\n- selecting the site-approved MPI or CUDA ABI boundary\n- exposing host-level performance libraries\n- keeping login and batch tools aligned\n\n### Reproducibility metadata\nMinimum useful capture:\n- git revision or release artifact\n- module list or image digest\n- job script and launch command\n- environment diff from a known clean baseline\n- scheduler allocation details\n- node type and accelerator type\n\n### Drift and shadow state\nCommon reproducibility failures:\n- user shell startup file exports unexpected variables\n- default module changed cluster-wide\n- library path order changed after patching\n- job ran on a different CPU, GPU, or fabric generation than before\n\n### Containers versus modules\n- Modules:\n  - lightweight\n  - cluster-native\n  - more vulnerable to shared-state drift\n- Containers:\n  - stronger userland reproducibility\n  - require driver and device integration discipline\n  - can still hide wrong assumptions about host topology or fabric\n\nThe operationally mature path is often: modules define the supported cluster interface, containers define the application stack.\n\n## Operational Relevance\n- Reproducibility is essential for incident triage, performance baselining, and scientific credibility.\n- Cluster operators need to know whether a regression is code, environment, or hardware class.\n- Explicit environment capture reduces \"works on one partition only\" incidents.\n- Stable dependency presentation matters for AI infrastructure too, especially when model-serving or training fleets mix CUDA, NCCL, UCX, and container runtimes.\n\n## Debugging / Failure Scenarios\n### Scenario: same script, different result after maintenance window\n- Compare:\n  - default module set\n  - driver/runtime versions\n  - scheduler environment policy\n  - node classes actually used\n\n### Scenario: binary runs on login node but not compute nodes\n- Usually dynamic library resolution drift.\n- Inspect:\n  - `module list`\n  - `ldd`\n  - inherited environment in batch shell\n\n### Scenario: performance regressed but outputs are still correct\n- Often ABI- or runtime-path drift:\n  - wrong MPI transport\n  - CUDA fallback path\n  - missing fabric library\n\n## Observability\n- module usage by job\n- image digest by job\n- runtime environment fingerprint\n- regression reports by node class and software stack\n- drift alerts for default module collection changes\n\nHigh-signal evidence:\n- `module list`\n- `env | sort`\n- `ldd` on critical binaries\n- scheduler-exported environment snapshot\n\n## References\n- [compute-platforms/slurm.md](slurm.md)\n- [compute-platforms/mpi-runtime-and-job-launch.md](mpi-runtime-and-job-launch.md)\n- [orchestration/container-runtimes.md](../orchestration/container-runtimes.md)\n- [release-engineering/artifact-management.md](../release-engineering/artifact-management.md)\n- Site module-system documentation\n\n## Labs\n- Design prompt: define the minimum environment manifest you would capture for every production batch or training run so you can rerun or debug it later without guessing.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "module-systems",
+      "title": "Module systems",
+      "level": 3
+    },
+    {
+      "id": "why-modules-still-matter-with-containers",
+      "title": "Why modules still matter with containers",
+      "level": 3
+    },
+    {
+      "id": "reproducibility-metadata",
+      "title": "Reproducibility metadata",
+      "level": 3
+    },
+    {
+      "id": "drift-and-shadow-state",
+      "title": "Drift and shadow state",
+      "level": 3
+    },
+    {
+      "id": "containers-versus-modules",
+      "title": "Containers versus modules",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-same-script-different-result-after-maintenance-window",
+      "title": "Scenario: same script, different result after maintenance window",
+      "level": 3
+    },
+    {
+      "id": "scenario-binary-runs-on-login-node-but-not-compute-nodes",
+      "title": "Scenario: binary runs on login node but not compute nodes",
+      "level": 3
+    },
+    {
+      "id": "scenario-performance-regressed-but-outputs-are-still-correct",
+      "title": "Scenario: performance regressed but outputs are still correct",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

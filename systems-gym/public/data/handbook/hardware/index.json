@@ -1,0 +1,99 @@
+{
+  "id": "hardware/index",
+  "topic": "hardware",
+  "pageId": "hardware/index",
+  "pagePath": "hardware/index.md",
+  "title": "Hardware Section Index",
+  "type": "reference",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Hardware Section Index\n\n## Purpose\nScenario-based navigation for the hardware section when you know the symptom but not the right page yet.\n\n## When To Use This\nUse this when the observed symptom is hardware-adjacent and you need the fastest path to the most relevant deep page.\n\n## Reference\n\nA scenario-based navigation guide. Start here when you know the symptom but not which page to read.\n\n---\n\n## Scenario Index\n\n### GPU and Accelerators\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Training throughput lower than expected (low MFU) | [gpu-architecture.md](gpu-architecture.md) → MFU section | [pcie-and-interconnects.md](pcie-and-interconnects.md), [numa-and-topology.md](numa-and-topology.md) |\n| GPU job slower after moving to different node | [numa-and-topology.md](numa-and-topology.md) → device affinity | [gpu-architecture.md](gpu-architecture.md), [hardware-observability.md](hardware-observability.md) |\n| AllReduce / collective operation underperforming | [network-hardware.md](network-hardware.md) → NCCL | [gpu-architecture.md](gpu-architecture.md) → multi-GPU topology |\n| GPU warp divergence causing low occupancy | [gpu-architecture.md](gpu-architecture.md) → occupancy | — |\n| GPU thermal throttling mid-training | [power-and-thermal.md](power-and-thermal.md) → thermal throttling | [hardware-observability.md](hardware-observability.md) |\n| GPU node drained by health checker | [hardware-observability.md](hardware-observability.md) → GPU scenario | [gpu-architecture.md](gpu-architecture.md) → ECC |\n| nvidia-smi shows SMI count rising | [hardware-observability.md](hardware-observability.md) → SMI patterns | [firmware-and-platform.md](firmware-and-platform.md) |\n| Comparing H100 SXM vs PCIe for workload | [gpu-architecture.md](gpu-architecture.md) → interconnects | [pcie-and-interconnects.md](pcie-and-interconnects.md) → NVLink |\n| AMD MI300X vs NVIDIA H100 architecture differences | [gpu-architecture.md](gpu-architecture.md) → AMD section | [memory-architecture.md](memory-architecture.md) → HBM |\n\n### CPU and Computation\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| High LLC miss rate, low IPC | [cpu-architecture.md](cpu-architecture.md) → cache hierarchy | [memory-architecture.md](memory-architecture.md) → bandwidth math |\n| Throughput plateau at partial core count | [cpu-architecture.md](cpu-architecture.md) → coherence traffic | [numa-and-topology.md](numa-and-topology.md) |\n| Branch misprediction causing latency | [cpu-architecture.md](cpu-architecture.md) → branch prediction | — |\n| KPTI/retpoline overhead in syscall path | [cpu-architecture.md](cpu-architecture.md) → speculation/side-channels | [hardware-observability.md](hardware-observability.md) → PMU |\n| SMT (hyperthreading) helping or hurting | [cpu-architecture.md](cpu-architecture.md) → SMT section | [numa-and-topology.md](numa-and-topology.md) |\n| CPU utilization high but useful work low | [cpu-architecture.md](cpu-architecture.md) → IPC vs utilization | [hardware-observability.md](hardware-observability.md) → derived metrics |\n| P-state / frequency not boosting as expected | [power-and-thermal.md](power-and-thermal.md) → P-states | [hardware-observability.md](hardware-observability.md) → turbostat |\n| Choosing between Intel Xeon and AMD EPYC | [cpu-architecture.md](cpu-architecture.md) → microarchitecture reference | [numa-and-topology.md](numa-and-topology.md) → EPYC NPS |\n\n### Memory\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Memory bandwidth saturation | [memory-architecture.md](memory-architecture.md) → bandwidth math | [cpu-architecture.md](cpu-architecture.md) → memory hierarchy |\n| ECC correctable errors rising | [hardware-observability.md](hardware-observability.md) → EDAC/ECC | [memory-architecture.md](memory-architecture.md) → ECC section |\n| ECC uncorrectable error (UE) — node behavior | [memory-architecture.md](memory-architecture.md) → ECC semantics | [hardware-observability.md](hardware-observability.md) |\n| NUMA remote access causing latency | [numa-and-topology.md](numa-and-topology.md) → NUMA effects | [memory-architecture.md](memory-architecture.md) |\n| HBM vs GDDR vs DDR5 decision | [memory-architecture.md](memory-architecture.md) → HBM section | [gpu-architecture.md](gpu-architecture.md) |\n| Memory interleaving policy selection | [numa-and-topology.md](numa-and-topology.md) → allocation strategies | [memory-architecture.md](memory-architecture.md) → interleaving |\n| DRAM timing tuning (XMP/EXPO profiles) | [memory-architecture.md](memory-architecture.md) → timing parameters | — |\n\n### NUMA and Topology\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Process not using local memory socket | [numa-and-topology.md](numa-and-topology.md) → first-touch semantics | [cpu-architecture.md](cpu-architecture.md) |\n| EPYC NPS mode selection for a workload | [numa-and-topology.md](numa-and-topology.md) → NPS modes | [memory-architecture.md](memory-architecture.md) |\n| GPU not using optimal NIC/memory affinity | [numa-and-topology.md](numa-and-topology.md) → PCIe device affinity | [pcie-and-interconnects.md](pcie-and-interconnects.md) |\n| Container missing NUMA locality | [numa-and-topology.md](numa-and-topology.md) → container/VM NUMA | [cpu-architecture.md](cpu-architecture.md) |\n| lstopo output interpretation | [numa-and-topology.md](numa-and-topology.md) → topology inspection | [pcie-and-interconnects.md](pcie-and-interconnects.md) |\n\n### PCIe, Interconnects, and Fabric\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| PCIe link running at lower speed/width than expected | [pcie-and-interconnects.md](pcie-and-interconnects.md) → link downtraining | [hardware-observability.md](hardware-observability.md) → AER |\n| AER correctable errors accumulating | [hardware-observability.md](hardware-observability.md) → PCIe AER | [pcie-and-interconnects.md](pcie-and-interconnects.md) → AER section |\n| GPUDirect RDMA (GDR) not working or slow | [pcie-and-interconnects.md](pcie-and-interconnects.md) → GDR section | [network-hardware.md](network-hardware.md) → RDMA |\n| NVLink topology for a specific training topology | [pcie-and-interconnects.md](pcie-and-interconnects.md) → NVLink/NVSwitch | [gpu-architecture.md](gpu-architecture.md) → multi-GPU |\n| CXL memory expander decision | [pcie-and-interconnects.md](pcie-and-interconnects.md) → CXL | [memory-architecture.md](memory-architecture.md) |\n| PCIe device reset / surprise removal | [pcie-and-interconnects.md](pcie-and-interconnects.md) → AER error handling | [firmware-and-platform.md](firmware-and-platform.md) |\n\n### Storage\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| NVMe p99 latency spikes | [storage-hardware.md](storage-hardware.md) → GC interference | [io-subsystem.md](../linux/io-subsystem.md) |\n| NVMe endurance burn rate too high | [storage-hardware.md](storage-hardware.md) → write amplification | — |\n| Fresh vs steady-state NVMe performance gap | [storage-hardware.md](storage-hardware.md) → fresh vs steady-state | — |\n| SMART errors indicating pending failure | [storage-hardware.md](storage-hardware.md) → SMART telemetry | [hardware-observability.md](hardware-observability.md) |\n| NVMe-oF latency evaluation | [storage-hardware.md](storage-hardware.md) → NVMe-oF | [network-hardware.md](network-hardware.md) |\n| ZNS SSD adoption decision | [storage-hardware.md](storage-hardware.md) → ZNS section | — |\n| RAID vs erasure coding for a checkpoint store | [storage-hardware.md](storage-hardware.md) → RAID/erasure | — |\n\n### Networking Hardware\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| InfiniBand port showing symbol errors | [network-hardware.md](network-hardware.md) → IB symbol errors | [hardware-observability.md](hardware-observability.md) |\n| RoCE throughput collapsing under load | [network-hardware.md](network-hardware.md) → RoCE/PFC/ECN | [pcie-and-interconnects.md](pcie-and-interconnects.md) → GDR |\n| Training AllReduce bandwidth plateau | [network-hardware.md](network-hardware.md) → collective distribution | [gpu-architecture.md](gpu-architecture.md) → multi-GPU |\n| High NIC CPU overhead in VM | [network-hardware.md](network-hardware.md) → SR-IOV | [pcie-and-interconnects.md](pcie-and-interconnects.md) |\n| SmartNIC / DPU offload decision | [network-hardware.md](network-hardware.md) → SmartNIC/DPU | — |\n| Fat-tree vs dragonfly topology choice | [network-hardware.md](network-hardware.md) → HPC topologies | [pcie-and-interconnects.md](pcie-and-interconnects.md) |\n\n### Power and Thermal\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Node throughput drops over hours (thermal drift) | [power-and-thermal.md](power-and-thermal.md) → thermal throttling | [hardware-observability.md](hardware-observability.md) |\n| Rack power budget exceeded | [power-and-thermal.md](power-and-thermal.md) → power distribution | [hardware-observability.md](hardware-observability.md) → BMC |\n| Latency jitter from C-state transitions | [power-and-thermal.md](power-and-thermal.md) → C-states | [cpu-architecture.md](cpu-architecture.md) |\n| RAPL energy accounting for per-job cost | [power-and-thermal.md](power-and-thermal.md) → RAPL | [hardware-observability.md](hardware-observability.md) → MSR |\n| Cooling technology selection for GPU rack | [power-and-thermal.md](power-and-thermal.md) → cooling infrastructure | [units-and-measurements.md](units-and-measurements.md) → thermal |\n| GPU power cap vs clock lock decision | [power-and-thermal.md](power-and-thermal.md) → GPU power management | [gpu-architecture.md](gpu-architecture.md) |\n| PUE optimization for a datacenter | [power-and-thermal.md](power-and-thermal.md) → facility | [units-and-measurements.md](units-and-measurements.md) → PUE |\n\n### Firmware and Platform\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Node unreachable after firmware update | [firmware-and-platform.md](firmware-and-platform.md) → firmware update | [hardware-observability.md](hardware-observability.md) → BMC |\n| Secure Boot blocking kernel module load | [firmware-and-platform.md](firmware-and-platform.md) → Secure Boot | — |\n| BMC not responding (host vs OOB failure distinction) | [firmware-and-platform.md](firmware-and-platform.md) → BMC section | [hardware-observability.md](hardware-observability.md) |\n| ACPI table bug causing incorrect topology | [firmware-and-platform.md](firmware-and-platform.md) → ACPI | [numa-and-topology.md](numa-and-topology.md) |\n| Redfish API for automated fleet management | [firmware-and-platform.md](firmware-and-platform.md) → Redfish | — |\n| TPM-based measured boot / attestation | [firmware-and-platform.md](firmware-and-platform.md) → attestation | — |\n| Rolling firmware updates safely | [firmware-and-platform.md](firmware-and-platform.md) → update operations | — |\n\n### Observability\n\n| Symptom | Start Here | Supporting Pages |\n|---------|-----------|-----------------|\n| Need PMU counter for a specific bottleneck | [hardware-observability.md](hardware-observability.md) → PMU fundamentals | [cpu-architecture.md](cpu-architecture.md) |\n| Hardware error telemetry pipeline design | [hardware-observability.md](hardware-observability.md) → observability pipeline | [firmware-and-platform.md](firmware-and-platform.md) |\n| Distinguishing HW corruption from software bug | [hardware-observability.md](hardware-observability.md) → GPU memory scenario | [memory-architecture.md](memory-architecture.md) → ECC |\n| MCE (machine check exception) on a node | [hardware-observability.md](hardware-observability.md) → EDAC/MCE | [firmware-and-platform.md](firmware-and-platform.md) |\n| Fleet-level hardware anomaly detection | [hardware-observability.md](hardware-observability.md) → fleet correlation | [power-and-thermal.md](power-and-thermal.md) |\n\n---\n\n## File Map\n\n| File | What It Covers |\n|------|---------------|\n| [units-and-measurements.md](units-and-measurements.md) | Time/latency, data size (SI vs IEC), bandwidth, power, thermal, PUE — read first if any units are unfamiliar |\n| [foundations.md](foundations.md) | Roofline model, Amdahl, Dennard scaling, memory wall, locality — the physics that bound all hardware decisions |\n| [cpu-architecture.md](cpu-architecture.md) | Pipeline, OoO execution, caches, coherence, SMT, P/C-states, branch prediction, speculative execution |\n| [memory-architecture.md](memory-architecture.md) | DRAM fundamentals, DDR4/5, HBM, ECC semantics, bandwidth math, kernel memory zones |\n| [numa-and-topology.md](numa-and-topology.md) | UMA vs NUMA, socket topology, first-touch semantics, device affinity, NPS modes, container NUMA |\n| [pcie-and-interconnects.md](pcie-and-interconnects.md) | PCIe protocol, topology/enumeration, AER, CXL, NVLink/NVSwitch, GPUDirect RDMA, InfiniBand context |\n| [gpu-architecture.md](gpu-architecture.md) | NVIDIA SM/warp model, occupancy, Tensor Cores, multi-GPU topology, AMD CDNA3/MI300X, DCGM observability |\n| [storage-hardware.md](storage-hardware.md) | NAND flash, write amplification, NVMe protocol, NVMe-oF, ZNS, RAID vs erasure, SMART telemetry |\n| [network-hardware.md](network-hardware.md) | NIC queuing, RDMA verbs, InfiniBand, RoCE/PFC/ECN, SR-IOV, SmartNIC/DPU, HPC topologies |\n| [power-and-thermal.md](power-and-thermal.md) | TDP vs actual draw, P/C-states, RAPL, GPU power management, throttling, cooling infrastructure |\n| [firmware-and-platform.md](firmware-and-platform.md) | UEFI, ACPI, BMC/IPMI, Redfish, Secure Boot, TPM/attestation, firmware update operations |\n| [hardware-observability.md](hardware-observability.md) | PMU counters, MSR telemetry, EDAC/MCE, PCIe AER, DCGM/ECC, BMC sensors, observability pipeline |\n\n## Where To Go Next\nFollow the linked page for the subsystem that best matches the current symptom and then return here if the diagnosis changes.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "scenario-index",
+      "title": "Scenario Index",
+      "level": 2
+    },
+    {
+      "id": "gpu-and-accelerators",
+      "title": "GPU and Accelerators",
+      "level": 3
+    },
+    {
+      "id": "cpu-and-computation",
+      "title": "CPU and Computation",
+      "level": 3
+    },
+    {
+      "id": "memory",
+      "title": "Memory",
+      "level": 3
+    },
+    {
+      "id": "numa-and-topology",
+      "title": "NUMA and Topology",
+      "level": 3
+    },
+    {
+      "id": "pcie-interconnects-and-fabric",
+      "title": "PCIe, Interconnects, and Fabric",
+      "level": 3
+    },
+    {
+      "id": "storage",
+      "title": "Storage",
+      "level": 3
+    },
+    {
+      "id": "networking-hardware",
+      "title": "Networking Hardware",
+      "level": 3
+    },
+    {
+      "id": "power-and-thermal",
+      "title": "Power and Thermal",
+      "level": 3
+    },
+    {
+      "id": "firmware-and-platform",
+      "title": "Firmware and Platform",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 3
+    },
+    {
+      "id": "file-map",
+      "title": "File Map",
+      "level": 2
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

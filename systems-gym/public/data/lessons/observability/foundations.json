@@ -1,0 +1,26 @@
+{
+  "id": "observability-foundations",
+  "topic": "observability",
+  "pageId": "observability/foundations",
+  "pagePath": "observability/foundations.md",
+  "title": "Observability Foundations",
+  "estimatedDuration": "7m",
+  "script": "Observability is the ability to ask new questions of a running system without redeploying it. Monitoring is narrower. It answers the predefined questions you already knew to ask.\n\nThat distinction matters because real incidents often begin as unknown unknowns. Metrics, logs, traces, and profiles are not competing pillars so much as different projections of system events. Metrics aggregate. Logs preserve rich event detail. Traces preserve causality. Profiles preserve execution behavior. A good design uses them together around shared context.\n\nCost and failure mode matter as much as instrumentation. Metrics are cheap until cardinality explodes. Logs are powerful until ingest and indexing become their own outage source. Traces are valuable until propagation or sampling policy breaks the causal graph. OpenTelemetry helps standardize APIs and wire formats, but it does not solve SLO design, governance, or cost discipline for you.\n\nOperationally, observability should be designed as a pipeline with explicit failure boundaries. If you do not know where data can be lost or distorted, you do not fully trust the answers it gives.",
+  "sections": [
+    {
+      "title": "Ask New Questions",
+      "text": "Observability is about preserving enough structured evidence that engineers can investigate novel failures without changing the running system.",
+      "startPercent": 0
+    },
+    {
+      "title": "Signals Are Different Projections",
+      "text": "Metrics, logs, traces, and profiles each answer different kinds of questions and are strongest when they share context instead of competing for ownership.",
+      "startPercent": 36
+    },
+    {
+      "title": "Treat It As A Pipeline",
+      "text": "Instrumentation, collection, storage, query, and alert layers each fail differently, so observability systems need reliability engineering too.",
+      "startPercent": 72
+    }
+  ]
+}

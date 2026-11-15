@@ -1,0 +1,26 @@
+{
+  "id": "sre-foundations",
+  "topic": "sre",
+  "pageId": "sre/foundations",
+  "pagePath": "sre/foundations.md",
+  "title": "SRE Foundations",
+  "estimatedDuration": "8m",
+  "script": "SRE is the discipline of applying software engineering to operations problems. The core idea is that reliability is not a property you achieve once and then protect forever. It is a property you continuously negotiate against the cost of achieving it. One hundred percent reliability is usually the wrong goal because it means you are not spending any risk budget on shipping value.\n\nThe error budget makes that trade explicit. Instead of debating reliability and velocity as abstract social values, the team gets a quantitative signal for how much unreliability remains in the current window. When the budget is healthy, the system can absorb change. When it is depleted, the system needs stabilization work. This is what turns SRE from vague operations wisdom into an operating model.\n\nThe other structural idea is toil. If operational work is manual, repetitive, automatable, tactical, and grows with scale, then the system is taxing engineers for a problem that should be solved in code. SRE is not a nicer name for ops. It is a mechanism for converting operational pain into engineering work that removes future pain.",
+  "sections": [
+    {
+      "title": "Reliability Is A Negotiated Property",
+      "text": "SRE treats reliability as a continuous tradeoff against delivery speed and cost rather than a static perfection target.",
+      "startPercent": 0
+    },
+    {
+      "title": "Error Budget Makes The Trade Concrete",
+      "text": "The error budget converts abstract tension between shipping and stabilizing into a shared quantitative signal.",
+      "startPercent": 36
+    },
+    {
+      "title": "Toil Must Become Engineering Work",
+      "text": "Operational work that is repetitive and automatable should be eliminated structurally instead of accepted as the normal cost of running systems.",
+      "startPercent": 72
+    }
+  ]
+}

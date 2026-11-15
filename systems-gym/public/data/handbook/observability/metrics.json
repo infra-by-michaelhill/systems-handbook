@@ -1,0 +1,141 @@
+{
+  "id": "observability/metrics",
+  "topic": "observability",
+  "pageId": "observability/metrics",
+  "pagePath": "observability/metrics.md",
+  "title": "Scrape failure ratio",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [
+    "A counter resets after restart; why does `rate()` still often look sensible while raw values drop?",
+    "Why can `histogram_quantile()` return `NaN`, and how do you debug missing or malformed bucket series?",
+    "Why are summary quantiles invalid for global p99 across replicas, while histograms are aggregatable?",
+    "Prometheus memory grows to 80 GB. Is this ingest volume, cardinality, retention, or TSDB head pressure?",
+    "Remote write lags and WAL grows. What is the failure sequence if remote remains slow?",
+    "How do scrape interval and rule evaluation interval interact with alert latency and noise?",
+    "You have shard-local Prometheus instances. How do you query fleet-wide percentiles correctly?",
+    "When should you keep Prometheus as scraper/evaluator only and delegate long-term storage to Thanos/Cortex/Mimir?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A counter resets after restart; why does `rate()` still often look sensible while raw values drop?\n2. Why can `histogram_quantile()` return `NaN`, and how do you debug missing or malformed bucket series?\n3. Why are summary quantiles invalid for global p99 across replicas, while histograms are aggregatable?\n4. Prometheus memory grows to 80 GB. Is this ingest volume, cardinality, retention, or TSDB head pressure?\n5. Remote write lags and WAL grows. What is the failure sequence if remote remains slow?\n6. How do scrape interval and rule evaluation interval interact with alert latency and noise?\n7. You have shard-local Prometheus instances. How do you query fleet-wide percentiles correctly?\n8. When should you keep Prometheus as scraper/evaluator only and delegate long-term storage to Thanos/Cortex/Mimir?\n\n## Mental Model\nPrometheus is a pull-based time-series collector plus local TSDB and query engine.\n\n- Data model: one time series per unique metric+label set.\n- Query model: range-vector math over sampled points.\n- Storage model: hot mutable head + immutable compacted blocks.\n\nOperational behavior is dominated by three dimensions:\n\n1. Series cardinality.\n2. Sample ingest rate.\n3. Query complexity/fanout.\n\n## Control Flow / Architecture\n### Scrape to query flow\n1. Target exposes metrics endpoint.\n2. Prometheus scrapes at interval and appends samples to WAL/head block.\n   Typical scrape intervals are `15-30s`; shorter intervals improve alert freshness but multiply ingest, remote-write pressure, and rule noise.\n3. Rule engine evaluates recording/alert rules at evaluation interval.\n4. TSDB compacts 2h blocks into larger immutable blocks over time.\n5. Query engine executes PromQL against head + blocks.\n6. Optional remote write forwards samples to external backend.\n\n### Data model primitives\n- Sample: `float64` value + timestamp.\n- Time series identity: metric name + full label set.\n- Metric type semantics at instrumentation side:\n  - Counter, gauge, histogram, summary.\n\n## Internal Mechanics\n### Histogram vs summary\nHistogram:\n\n- Emits bucket counters + sum + count.\n- Can aggregate across instances before quantile calc.\n- Each bucket is its own counter series, so a histogram with `10` buckets usually emits about `12` series per label set once you include `_sum` and `_count`.\n\nSummary:\n\n- Client-calculated quantiles.\n- Cannot be merged meaningfully across replicas.\n\nRule of thumb:\n\n- Use histogram for SLO/fleet aggregation.\n- Use summary only for single-instance local quantiles when justified.\n\n### Scraping and staleness\n- Pull model gives central control and health visibility.\n- If a target stops being scraped, Prometheus marks its series stale after **5 minutes** (the default staleness horizon). Stale series are excluded from range queries and aggregations; a query for `rate(metric[5m])` will return no data rather than the last known value. Use `absent()` to detect this condition explicitly in alerting rules. The 5m default is configurable via `--query.lookback-delta` but changing it affects all queries globally.\n\nTarget churn implications:\n\n- Frequent ephemeral targets can create churn in series lifecycle and query surprises.\n\n### TSDB internals (operator-relevant)\n- WAL:\n  - Append durability for head block.\n- Head block:\n  - Mutable in-memory data structure with active series/chunks.\n- Block compaction:\n  - Head flushed to immutable blocks (base around 2h windows), then merged.\n- Compression:\n  - Chunk encoding (XOR delta style) reduces storage footprint for smooth series.\n- Tombstones:\n  - Deletion markers applied during compaction.\n\nMemory pressure hotspots:\n\n- High active series metadata.\n- High churn labels.\n- Large query workloads touching many chunks.\n- As rough planning guidance, `1M` active series often costs on the order of `~3-4 GB` of RAM before query working-set and compaction overhead are added.\n\n### PromQL semantics that matter\n- `rate(counter[window])`:\n  - Counter-aware slope over full range; handles resets.\n- `irate(counter[window])`:\n  - Uses recent samples; noisier, short-window responsiveness.\n- `increase(counter[window])`:\n  - Estimated total increment over window.\n- `sum by(...)` / `without(...)`:\n  - Controls aggregation dimensions and cardinality of result.\n- `histogram_quantile()`:\n  - Requires proper bucket aggregation grouped by `le`.\n- `absent()`:\n  - Alert on missing series/path failures.\n\nExample:\n\n```promql\nhistogram_quantile(\n  0.99,\n  sum by (le, service) (rate(http_request_duration_seconds_bucket[5m]))\n)\n```\n\n### Recording rules\nPurpose:\n\n- Precompute expensive expressions.\n- Normalize query semantics.\n- Reduce dashboard and alert latency.\n\nTradeoff:\n\n- Additional storage/compute at rule-eval time.\n- Requires versioned governance to avoid hidden semantics drift.\n\n### Remote write behavior\n- Protocol: protobuf over HTTP.\n- Batching and retry queues decouple ingest from remote backend.\n\nFailure mode:\n\n- Remote slow/down -> queue backlog -> WAL retention pressure -> possible sample drop or local instability if limits reached.\n\n### Scaling patterns\n- Thanos:\n  - Sidecar uploads blocks, query layer federates, object storage for long-term retention.\n- Cortex/Mimir:\n  - Multi-tenant horizontally scalable ingest/query architecture.\n- VictoriaMetrics:\n  - Alternative high-performance TSDB/cluster options.\n\nSelection depends on tenancy, retention, query fanout needs, and operational staffing.\n\n## Operational Relevance\n- Most Prometheus incidents are cardinality and query-shape incidents, not raw CPU shortages.\n- Global SLO querying requires correct aggregation strategy and often centralized/federated query architecture.\n- Remote write should be treated as backpressure-sensitive asynchronous replication path.\n\nUseful diagnostics:\n\n```promql\nprometheus_tsdb_head_series\nrate(prometheus_tsdb_head_samples_appended_total[5m])\nprometheus_engine_query_duration_seconds{quantile=\"0.99\"}\ntopk(20, count by (__name__)({__name__=~\".+\"}))\n```\n\nRule validation:\n\n```bash\npromtool check rules prometheus-rules.yaml\n```\n\n## Debugging / Failure Scenarios\n### Scenario: `histogram_quantile()` returns NaN\nCommon causes:\n\n- Missing `_bucket` series.\n- Incorrect grouping dropped `le` label.\n- No samples in query window.\n\n### Scenario: memory spike in Prometheus\n1. Inspect head series count growth.\n2. Identify high-cardinality metrics/labels.\n3. Check scrape target churn.\n4. Evaluate query load and rule cardinality amplification.\n\n### Scenario: remote write backlog\n1. Measure queue depth/retry metrics.\n2. Validate remote endpoint latency/errors.\n3. Apply backpressure controls and temporary retention tuning.\n4. Protect local Prometheus from WAL exhaustion.\n\n### Scenario: fleet-wide p99 query inconsistent\nLikely cause:\n\n- Using summaries or incorrect histogram aggregation across shards.\n\nFix:\n\n- Aggregate bucket counters across all replicas/shards before quantile calculation.\n\n## Observability\nMonitor Prometheus itself:\n\n- Ingest: append rate, scrape failures, scrape duration.\n- Cardinality: head series, label value growth.\n- TSDB: WAL size/segments, compaction duration, block counts.\n- Query: in-flight queries, timeout/error rates, query latency.\n- Rule engine: evaluation duration, missed intervals, error counts.\n- Remote write: queue length, send failures, retry latency.\n\nExample alerts:\n\n```promql\n# Scrape failure ratio\nsum(rate(scrape_samples_scraped[5m]) == 0) > 0\n\n# Dangerous series growth\nincrease(prometheus_tsdb_head_series[30m]) > 500000\n```\n\n## References\n- Prometheus documentation: https://prometheus.io/docs/\n- Robust Perception and Prometheus TSDB internals posts.\n- Fabian Reinartz TSDB design discussions.\n- \"Prometheus: Up and Running\" (Brasil, Julien).\n- Thanos documentation: https://thanos.io/\n- Grafana Mimir/Cortex documentation.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Scrape failure ratio on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Scrape failure ratio is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Scrape failure ratio is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "scrape-to-query-flow",
+      "title": "Scrape to query flow",
+      "level": 3
+    },
+    {
+      "id": "data-model-primitives",
+      "title": "Data model primitives",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "histogram-vs-summary",
+      "title": "Histogram vs summary",
+      "level": 3
+    },
+    {
+      "id": "scraping-and-staleness",
+      "title": "Scraping and staleness",
+      "level": 3
+    },
+    {
+      "id": "tsdb-internals-operator-relevant",
+      "title": "TSDB internals (operator-relevant)",
+      "level": 3
+    },
+    {
+      "id": "promql-semantics-that-matter",
+      "title": "PromQL semantics that matter",
+      "level": 3
+    },
+    {
+      "id": "recording-rules",
+      "title": "Recording rules",
+      "level": 3
+    },
+    {
+      "id": "remote-write-behavior",
+      "title": "Remote write behavior",
+      "level": 3
+    },
+    {
+      "id": "scaling-patterns",
+      "title": "Scaling patterns",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-histogram_quantile-returns-nan",
+      "title": "Scenario: `histogram_quantile()` returns NaN",
+      "level": 3
+    },
+    {
+      "id": "scenario-memory-spike-in-prometheus",
+      "title": "Scenario: memory spike in Prometheus",
+      "level": 3
+    },
+    {
+      "id": "scenario-remote-write-backlog",
+      "title": "Scenario: remote write backlog",
+      "level": 3
+    },
+    {
+      "id": "scenario-fleet-wide-p99-query-inconsistent",
+      "title": "Scenario: fleet-wide p99 query inconsistent",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

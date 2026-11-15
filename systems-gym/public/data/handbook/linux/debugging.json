@@ -1,0 +1,163 @@
+{
+  "id": "linux/debugging",
+  "topic": "linux",
+  "pageId": "linux/debugging",
+  "pagePath": "linux/debugging.md",
+  "title": "Linux Debugging",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "A service is slow for 1 percent of requests. How do you decide whether the bottleneck is CPU, I/O, network, lock contention, or scheduler delay?",
+    "A process is stuck in `D` state. Which `/proc` files and kernel logs do you inspect first, and what confirms root cause?",
+    "How do you tell `EPERM` from a true I/O stall when a process appears hung?",
+    "When should you use `strace`, `perf trace`, or `bpftrace` for syscall-level investigation in production?",
+    "How do you move from symptom to evidence without changing the system state or biasing the incident?",
+    "A process has high RSS growth but low CPU. How do you isolate leaks versus fragmentation versus mapped-file growth?",
+    "How do you debug zombie buildup without restarting the parent service?",
+    "How do you capture a crash path with core dumps and map raw addresses back to source quickly?",
+    "Which commands distinguish NIC-level drops from TCP retransmits and qdisc pressure?",
+    "How do you explain every incident step as hypothesis -> command -> evidence -> decision?"
+  ],
+  "rawMarkdown": "# Linux Debugging\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A service is slow for 1 percent of requests. How do you decide whether the bottleneck is CPU, I/O, network, lock contention, or scheduler delay?\n2. A process is stuck in `D` state. Which `/proc` files and kernel logs do you inspect first, and what confirms root cause?\n3. How do you tell `EPERM` from a true I/O stall when a process appears hung?\n4. When should you use `strace`, `perf trace`, or `bpftrace` for syscall-level investigation in production?\n5. How do you move from symptom to evidence without changing the system state or biasing the incident?\n6. A process has high RSS growth but low CPU. How do you isolate leaks versus fragmentation versus mapped-file growth?\n7. How do you debug zombie buildup without restarting the parent service?\n8. How do you capture a crash path with core dumps and map raw addresses back to source quickly?\n9. Which commands distinguish NIC-level drops from TCP retransmits and qdisc pressure?\n10. How do you explain every incident step as hypothesis -> command -> evidence -> decision?\n\n## Mental Model\nDebugging production Linux systems is a layer-isolation exercise.\n\n1. Start with symptom and blast radius.\n2. Identify failing layer first: process, syscall boundary, filesystem/storage, network, scheduler/resource.\n3. Apply USE at each layer: Utilization, Saturation, Errors.\n4. Keep one active hypothesis at a time and test it with minimally invasive commands.\n\nMost failed investigations gather too much low-signal data before narrowing the domain.\n\n## Control Flow / Architecture\nIncident workflow (production-safe order):\n\n1. Scope: Which services, hosts, and percentiles are affected?\n2. Baseline: Capture read-only host and process state (`top`, `vmstat`, `/proc`, `ss`, `iostat`).\n3. Layer assignment: classify symptom into CPU, memory, I/O, network, lock/scheduler, or crash/restart domain.\n4. Targeted tracing:\n   - syscall path: `strace` or `perf trace`\n   - CPU hot path: `perf record/report`\n   - latency distributions and kernel internals: `bpftrace`\n5. Confirm/reject hypothesis with explicit evidence.\n6. Only then apply change; measure before/after using same metric and window.\n\nRules:\n\n- Read-only first.\n- Avoid changing multiple variables during active incident.\n- Preserve timeline and command output for post-incident analysis.\n\n## Internal Mechanics\n### 1) Debugging philosophy (USE + hypothesis discipline)\nPrinciples:\n\n- Identify failing layer before picking tools.\n- One hypothesis at a time.\n- Prefer read-only commands first.\n- Apply USE to every resource:\n  - Utilization: how busy is it?\n  - Saturation: queueing/backlog/wait?\n  - Errors: retries, faults, drops, denials?\n\nNarration format for incident notes:\n\n1. Symptom.\n2. Resource domain.\n3. First commands.\n4. Evidence that confirms/rejects hypothesis.\n\n### 2) `/proc` deep inspection\n`/proc` gives kernel-truth snapshots with low overhead.\n\nHigh-value files for one PID:\n\n```bash\ncat /proc/<pid>/status\ncat /proc/<pid>/stat\ncat /proc/<pid>/maps\ncat /proc/<pid>/smaps\ncat /proc/<pid>/smaps_rollup\nls -l /proc/<pid>/fd/\ncat /proc/<pid>/fdinfo/<fd>\ncat /proc/<pid>/syscall\ncat /proc/<pid>/wchan\nsudo cat /proc/<pid>/stack\nls /proc/<pid>/net/\ncat /proc/<pid>/cgroup\n```\n\nImportant fields:\n\n- `/proc/<pid>/status`: `State`, `VmRSS`, `VmSize`, `Threads`, `SigBlk`, `SigPnd`, `voluntary_ctxt_switches`.\n- `/proc/<pid>/stat`: `utime`, `stime`, `cutime`, `cstime`, `starttime`, `minflt`, `majflt`, `rss`, `processor`.\n- `/proc/<pid>/maps`: mapping ranges, permissions (including writable segments), and backing file/library paths for version checks.\n- `/proc/<pid>/smaps`: per-VMA `Pss`, `Private_*`, `Shared_*`, `Swap`.\n- `/proc/<pid>/fdinfo/<fd>`: open flags, file position, and mount/inode context.\n- `/proc/<pid>/syscall`: current syscall number and args for running thread.\n- `/proc/<pid>/wchan`: kernel wait channel (where sleeping thread blocks).\n- `/proc/<pid>/stack`: full kernel stack for blocked thread (root + stacktrace support required).\n- `/proc/<pid>/net/*`: network state in that process namespace (sockets, protocol views, counters).\n- `/proc/<pid>/cgroup`: cgroup membership, useful for CPU/memory quota context.\n\n### 3) `strace`\n`strace` answers \"what syscalls is this process making or blocking on?\"\n\nCore patterns:\n\n```bash\nstrace -p <pid>\nstrace -e trace=read,write,sendto,recvfrom -p <pid>\nstrace -T -tt -p <pid>\nstrace -c -p <pid>\nstrace -o trace.out -p <pid>\nstrace -f -o trace.out -p <pid>\n```\n\nUse case:\n\n- Stuck process investigation: attach and identify blocking syscall (`futex`, `read`, `connect`, `ioctl`, etc.).\n\nCaveat:\n\n- ptrace-based overhead can be very high (often around 50x to 100x slowdown in busy paths). For lower-overhead syscall profiling at scale, use `perf trace` or targeted eBPF tracepoints.\n\n### 4) `perf` for debugging\n`perf` gives low-level CPU and scheduler evidence.\n\nQuick characterization:\n\n```bash\nperf stat -p <pid> -e cycles,instructions,cache-misses,branch-misses -- sleep 10\n```\n\nHot path capture:\n\n```bash\nperf record -F 99 -g -p <pid> -- sleep 30\nperf report\n```\n\nOptional flamegraph pipeline:\n\n```bash\nperf script > out.perf\nstackcollapse-perf.pl out.perf > out.folded\nflamegraph.pl out.folded > cpu.svg\n```\n\nOther high-signal subcommands:\n\n```bash\nperf trace -p <pid>\nperf top -p <pid>\nperf lock record -p <pid> -- sleep 15 && perf lock report\nperf sched record -p <pid> -- sleep 15 && perf sched latency\n```\n\n### 5) `bpftrace` for production debugging\n`bpftrace` is useful for targeted distributions and argument-level visibility with low perturbation. In normal tracing use, it does not modify traced process state.\n\nExamples:\n\n```bash\n# Slow read syscalls for one PID (microseconds histogram)\nbpftrace -e 'tracepoint:syscalls:sys_enter_read /pid == <pid>/ { @ts[tid] = nsecs; }\ntracepoint:syscalls:sys_exit_read /@ts[tid]/ { @lat = hist((nsecs-@ts[tid])/1000); delete(@ts[tid]); }'\n\n# Print openat filenames\nbpftrace -e 'tracepoint:syscalls:sys_enter_openat { printf(\"%d %s %s\\n\", pid, comm, str(args->filename)); }'\n\n# Kprobe argument tracing (kernel function args)\nbpftrace -e 'kprobe:tcp_connect { printf(\"pid=%d comm=%s sk=%p\\\\n\", pid, comm, arg0); }'\n\n# Uprobe argument tracing (userspace function args, example symbol)\nbpftrace -e 'uprobe:/usr/bin/myservice:parse_request { printf(\"pid=%d arg0=%lx\\\\n\", pid, arg0); }'\n\n# Block I/O latency distribution\nbpftrace -e 'tracepoint:block:block_rq_issue { @s[args->rq] = nsecs; }\ntracepoint:block:block_rq_complete /@s[args->rq]/ { @io_us = hist((nsecs-@s[args->rq])/1000); delete(@s[args->rq]); }'\n\n# Function duration histogram (entry/return pair)\nbpftrace -e 'kprobe:vfs_read { @start[tid] = nsecs; }\nkretprobe:vfs_read /@start[tid]/ { @vfs_read_us = hist((nsecs-@start[tid])/1000); delete(@start[tid]); }'\n\n# TCP RTT style histogram (BTF-enabled kernels, per-socket smoothed RTT in usec)\nbpftrace -e 'kprobe:tcp_rcv_established { $tp = (struct tcp_sock *)arg0; @tcp_rtt_us = hist(($tp->srtt_us >> 3)); }'\n\n# Off-CPU (wakeup) latency\nbpftrace -e 'tracepoint:sched:sched_wakeup { @ts[args->pid] = nsecs; }\ntracepoint:sched:sched_switch /@ts[args->next_pid]/ { @offcpu_us = hist((nsecs-@ts[args->next_pid])/1000); delete(@ts[args->next_pid]); }'\n```\n\nUse this when averages hide tails and you need distributions.\n\n### 6) Core dumps and `gdb`\nEnable core dumps:\n\n```bash\nulimit -c unlimited\ncat /proc/sys/kernel/core_pattern\n```\n\nWith systemd hosts:\n\n```bash\ncoredumpctl list\ncoredumpctl info <pid>\ncoredumpctl gdb <pid>\n```\n\nManual gdb attach:\n\n```bash\ngdb /usr/bin/program core\ngdb /usr/bin/program <pid>\n```\n\nEssential gdb commands:\n\n- `bt`\n- `frame N`\n- `info locals`\n- `info registers`\n- `p expr`\n- `x/Nx addr`\n- `thread apply all bt`\n- `disas $pc-32, $pc+32`\n\nAddress translation:\n\n```bash\naddr2line -e /usr/bin/program 0x<addr>\n```\n\nUsability:\n\n- Load libstdc++ pretty-printers and optional gdb-dashboard for C++ heavy services.\n\n### 7) Profiling memory issues\nTool choices by phase:\n\n- `valgrind --tool=memcheck`: high-fidelity memory bug/leak detection, high slowdown (often 10x to 50x).\n- ASan (`-fsanitize=address`): compile-time instrumentation with lower overhead (often around 2x) and production-grade enough for canaries/staging at scale.\n- LSan (`-fsanitize=leak` or integrated with ASan): leak detection in CI/staging.\n- Heap profilers:\n  - `heaptrack`\n  - jemalloc profiler (`MALLOC_CONF=prof:true,...`)\n  - gperftools tcmalloc heap profiler\n\nQuick process memory summary:\n\n```bash\ncat /proc/<pid>/smaps_rollup\n```\n\nInterpretation:\n\n- Rising RSS + stable request rate can be leak, cache growth, allocator fragmentation, or mapped-file expansion; verify with heap profile before tuning.\n\n### 8) Debugging stuck processes (`D` state)\n`D` means uninterruptible sleep, usually waiting on kernel resource or I/O.\n\nWorkflow:\n\n```bash\nps -o pid,ppid,stat,wchan,comm -p <pid>\ncat /proc/<pid>/wchan\nsudo cat /proc/<pid>/stack\ndmesg | grep -iE 'error|warn|fail|io|blk|ata|nfs|timeout'\n```\n\nCommon causes:\n\n- NFS/server path hang\n- block device timeout or hardware fault\n- futex wait path blocked by owner starvation or deadlock-like behavior\n- blocked `ioctl`\n- sometimes futex-like waits visible as syscall-side stalls (verify with syscall traces)\n\n`D` tasks cannot be killed immediately with normal signals while blocked in uninterruptible kernel wait. Full kernel stack inspection requires root and kernel stacktrace support (commonly `CONFIG_STACKTRACE`).\n\n### 9) Debugging zombie processes\nZombie process = exited child not yet reaped by parent (`wait*` not called).\n\nFind zombies and parent:\n\n```bash\nps -o pid,ppid,stat,comm | grep Z\n```\n\nRemediation:\n\n- Fix parent logic to call `waitpid`/`wait4`.\n- Send `SIGCHLD` to nudge parent if appropriate.\n- If parent dies, PID 1/subreaper adopts and reaps zombies.\n\n### 10) Network debugging\nCommand set:\n\n```bash\nss -tulpen                      # all sockets with process info\nss -tnp state established       # established TCP\nss -tnp state time-wait         # TIME_WAIT count\nnetstat -s                      # TCP/UDP/IP error counters\nip -s link                      # NIC errors, drops\nethtool -S eth0                 # driver-level stats\ntcpdump -i eth0 -w /tmp/cap.pcap\ntcpdump -nn -i eth0 'tcp and port 443'\n```\n\nInterpretation shortcuts:\n\n- NIC drops/errors rising -> driver/NIC/ring pressure.\n- Retransmits/timeouts rising -> congestion/path loss/remote slowness.\n- TIME_WAIT explosion -> connection churn behavior and socket lifecycle tuning issues.\n\n### 11) Disk and filesystem debugging\nCommand set:\n\n```bash\niostat -xz 1\niotop -o\nlsof +D /path\nfuser -v /path\ndmesg | grep -iE 'error|warn|fail|io|blk|ata'\nsmartctl -a /dev/sda\n```\n\nInterpretation shortcuts:\n\n- High `await` + high `%util` -> device saturation.\n- High `await` + low `%util` -> queueing/path issues above device, or intermittent stalls.\n- Repeated kernel storage warnings -> treat as reliability incident, not pure performance tuning.\n\n### 12) High-signal habits for incident response\n- Always narrate with evidence chain: symptom -> domain -> command -> result -> decision.\n- Quantify percentiles and distributions, not only averages.\n- Reproduce minimally (single request/thread/node) before global conclusions.\n- Check obvious conditions first: disk full, OOM, crash loop, network partition, cgroup throttling.\n- Save raw command output and timestamps for postmortem reconstruction.\n\n## Operational Relevance\n- AI infrastructure: intermittent tail latency often comes from scheduler stalls, storage bursts, or network retries that only appear in low-level tools.\n- HPC and quant systems: tiny lock or cache effects can dominate SLA violations; low-overhead evidence collection is mandatory.\n- GPU compute platforms: process, driver, and kernel interactions require fast layer isolation to avoid unnecessary restarts.\n- Distributed systems: one host-level bottleneck can cascade through retries and backpressure, so rapid root-cause attribution reduces blast radius.\n\n## Debugging / Failure Scenarios\n### 1) p99 latency spike, average looks normal\n1. `perf stat` to classify CPU vs memory stall.\n2. `perf record/report` for hot path.\n3. `bpftrace` histogram for syscall or I/O latency distribution.\n4. Correlate with service-level percentiles and request class.\n\n### 2) Stuck worker threads with no obvious CPU usage\n1. Check `/proc/<pid>/status`, `wchan`, and `stack`.\n2. Attach `strace -p` to identify blocking syscall.\n3. Use `dmesg` for kernel I/O/driver warnings.\n4. Confirm if issue is external dependency (disk/NFS/network).\n\n### 3) Rapid restart/crash loop\n1. Ensure core dumps are enabled.\n2. Use `coredumpctl` and `gdb bt` to identify crash frame.\n3. Map PCs to source via `addr2line`.\n4. Verify binary and symbol versions match deployed artifact.\n\n### 4) FD leak and eventual service failure\n1. Count `/proc/<pid>/fd` over time.\n2. Use `lsof -p <pid>` and `/proc/<pid>/fdinfo` to identify descriptor type and growth pattern.\n3. Confirm leak origin with targeted request replay.\n\n### 5) Connection failures under load\n1. `ss -s`, `netstat -s`, `ip -s link`, `ethtool -S`.\n2. Check SYN backlog/TIME_WAIT behavior.\n3. Capture packet trace for reset/retransmit patterns.\n\n## Observability\nKeep these signals continuously available:\n\n1. CPU: utilization, runqueue depth, context-switch rate, IPC, cache misses.\n2. Memory: RSS/PSS trends, major faults, OOM events.\n3. I/O: await, queue depth, utilization, error counts.\n4. Network: drops/errors/retransmits, socket states, NIC driver counters.\n5. Synchronization: lock wait time, off-CPU latency, futex wait rate.\n\nMinimal command kit during incidents:\n\n```bash\nvmstat 1\npidstat -durh -p <pid> 1\nperf stat -p <pid> -- sleep 10\nss -s\niostat -xz 1\ncat /proc/<pid>/status\ncat /proc/<pid>/syscall\n```\n\n## References\n- Brendan Gregg Linux Performance: https://www.brendangregg.com/linuxperf.html\n- `strace(1)` man page: https://man7.org/linux/man-pages/man1/strace.1.html\n- `perf(1)` man page: https://man7.org/linux/man-pages/man1/perf.1.html\n- `gdb(1)` man page: https://man7.org/linux/man-pages/man1/gdb.1.html\n- `proc(5)` man page: https://man7.org/linux/man-pages/man5/proc.5.html\n- `core(5)` man page: https://man7.org/linux/man-pages/man5/core.5.html\n- bpftrace reference guide: https://github.com/bpftrace/bpftrace/blob/master/docs/reference_guide.md\n- Julia Evans strace zine: https://jvns.ca/blog/2015/04/14/strace-zine/\n- Julia Evans Linux tracing overview: https://jvns.ca/blog/2017/07/05/linux-tracing-systems/\n- Sysdig blog (debugging/performance posts): https://sysdig.com/blog/?s=debugging\n- Netflix Tech Blog performance posts: https://netflixtechblog.com/tagged/performance\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux Debugging on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux Debugging is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux Debugging is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-debugging-philosophy-use-hypothesis-discipline",
+      "title": "1) Debugging philosophy (USE + hypothesis discipline)",
+      "level": 3
+    },
+    {
+      "id": "2-proc-deep-inspection",
+      "title": "2) `/proc` deep inspection",
+      "level": 3
+    },
+    {
+      "id": "3-strace",
+      "title": "3) `strace`",
+      "level": 3
+    },
+    {
+      "id": "4-perf-for-debugging",
+      "title": "4) `perf` for debugging",
+      "level": 3
+    },
+    {
+      "id": "5-bpftrace-for-production-debugging",
+      "title": "5) `bpftrace` for production debugging",
+      "level": 3
+    },
+    {
+      "id": "6-core-dumps-and-gdb",
+      "title": "6) Core dumps and `gdb`",
+      "level": 3
+    },
+    {
+      "id": "7-profiling-memory-issues",
+      "title": "7) Profiling memory issues",
+      "level": 3
+    },
+    {
+      "id": "8-debugging-stuck-processes-d-state",
+      "title": "8) Debugging stuck processes (`D` state)",
+      "level": 3
+    },
+    {
+      "id": "9-debugging-zombie-processes",
+      "title": "9) Debugging zombie processes",
+      "level": 3
+    },
+    {
+      "id": "10-network-debugging",
+      "title": "10) Network debugging",
+      "level": 3
+    },
+    {
+      "id": "11-disk-and-filesystem-debugging",
+      "title": "11) Disk and filesystem debugging",
+      "level": 3
+    },
+    {
+      "id": "12-high-signal-habits-for-incident-response",
+      "title": "12) High-signal habits for incident response",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-p99-latency-spike-average-looks-normal",
+      "title": "1) p99 latency spike, average looks normal",
+      "level": 3
+    },
+    {
+      "id": "2-stuck-worker-threads-with-no-obvious-cpu-usage",
+      "title": "2) Stuck worker threads with no obvious CPU usage",
+      "level": 3
+    },
+    {
+      "id": "3-rapid-restartcrash-loop",
+      "title": "3) Rapid restart/crash loop",
+      "level": 3
+    },
+    {
+      "id": "4-fd-leak-and-eventual-service-failure",
+      "title": "4) FD leak and eventual service failure",
+      "level": 3
+    },
+    {
+      "id": "5-connection-failures-under-load",
+      "title": "5) Connection failures under load",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

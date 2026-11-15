@@ -1,0 +1,141 @@
+{
+  "id": "observability/logging",
+  "topic": "observability",
+  "pageId": "observability/logging",
+  "pagePath": "observability/logging.md",
+  "title": "logging",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [
+    "Logs are being dropped during traffic spikes. How do you pinpoint the first choke point: app emitter, node agent, aggregator, or storage?",
+    "Why is DEBUG logging in a hot path dangerous beyond CPU overhead?",
+    "Loki returns \"too many streams\". Which label design mistake created stream explosion?",
+    "How do you correlate one log line to a trace and to metrics without creating cardinality bombs?",
+    "What is the 90-day incident investigation path if hot-index logs are expired but compressed archives exist in object storage?",
+    "Why do Elasticsearch shard count and refresh interval become reliability issues at large ingest rates?",
+    "Log costs jump 5x after deploy. How do you isolate whether growth came from payload size, event rate, or new label dimensions?",
+    "When should logs be sampled at source vs downstream aggregator?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Logs are being dropped during traffic spikes. How do you pinpoint the first choke point: app emitter, node agent, aggregator, or storage?\n2. Why is DEBUG logging in a hot path dangerous beyond CPU overhead?\n3. Loki returns \"too many streams\". Which label design mistake created stream explosion?\n4. How do you correlate one log line to a trace and to metrics without creating cardinality bombs?\n5. What is the 90-day incident investigation path if hot-index logs are expired but compressed archives exist in object storage?\n6. Why do Elasticsearch shard count and refresh interval become reliability issues at large ingest rates?\n7. Log costs jump 5x after deploy. How do you isolate whether growth came from payload size, event rate, or new label dimensions?\n8. When should logs be sampled at source vs downstream aggregator?\n\n## Mental Model\nLogs are high-fidelity event records with high cost and high failure sensitivity.\n\n- They provide detailed forensic context.\n- They do not scale linearly without strict schema and retention policy.\n\nLogging architecture must be treated as a data pipeline with flow control.\n\n- If downstream cannot keep up, upstream must buffer, sample, or drop by policy.\n- Unbounded buffering turns observability incidents into node/storage incidents.\n\n## Control Flow / Architecture\n### Typical pipeline\n1. Application emits structured events.\n2. Node-level agent (Fluent Bit/Vector/Fluentd class) tails/collects.\n3. Aggregation/distributor layer receives, batches, routes.\n4. Storage backend indexes/writes chunks/segments.\n5. Query layer serves search and stream retrieval.\n\n### Fanout patterns\n- Single sink for operational logs.\n- Split route for security/audit logs with stricter retention.\n- Optional archival route to object storage for long retention and incident forensics.\n\n### Backpressure surfaces\n- App stdout/stderr buffers.\n- Agent input/output queues.\n- Aggregator ingest queues.\n- Backend write rejection/throttle.\n\n## Internal Mechanics\n### Structured logging contract\nUse machine-parseable format (`json` or `logfmt`) with mandatory fields:\n\n- timestamp\n- level\n- service/component\n- request/trace/span IDs\n- tenant/user context (bounded cardinality form)\n- error code/class\n- latency/duration where relevant\n\nUnstructured text impairs queryability and correlation accuracy.\nStructured logging also has a real cost budget: fully structured JSON-style logging is often in the `~2-5x` CPU-cost class versus minimal unstructured strings once serialization and downstream parsing are included.\n\nVolume math matters early:\n\n- `1 KB/request * 10K requests/sec = ~10 MB/sec = ~864 GB/day`, which is enough to turn a \"log everything\" habit into a storage and ingest incident.\n\n### Log levels as operational policy\n- DEBUG:\n  - High volume, high PII/secrets leakage risk, high I/O amplification.\n- INFO:\n  - Business/flow events; often sampled in high-throughput services.\n- WARN/ERROR:\n  - Keep with high fidelity.\n\nDo not equate stacktrace volume with diagnostic quality; prefer structured exception metadata plus controlled stack capture.\n\n### Loki mechanics\nData model:\n\n- Stream = unique label set.\n- Chunks store compressed log lines by stream/time.\n- Index maps labels/time to chunk locations.\n\nComponents (logical):\n\n- Distributor, ingester, querier, compactor, storage backend.\n\nCardinality risk:\n\n- High-cardinality labels create too many streams and memory/index pressure.\n\nLogQL supports label filtering + line/content operations; heavy regex scans over huge windows are expensive.\n\n### Elasticsearch mechanics for logs\n- Inverted index per shard.\n- Refresh interval controls search freshness vs ingest cost.\n- Practical shard sizing is usually in the tens-of-GB range (`~20-50 GB/shard`) rather than thousands of tiny shards.\n- Too many small shards increase heap and cluster-state load.\n- ILM moves indices across hot/warm/cold/frozen tiers and deletes by policy.\n- Common retention posture is `7-30d` in hot searchable tiers and `90-365d` in colder or archived storage, depending on compliance and incident needs.\n\nFailure pattern:\n\n- Shard explosion -> cluster instability and query/write latency spikes.\n\n### Sampling strategies\n- Request-level/source sampling:\n  - Keep all errors/security events.\n  - Sample repetitive successful events.\n- Adaptive sampling:\n  - Increase sample rate on anomaly/error bursts.\n- Aggregation-at-source:\n  - Emit counters/histograms for repetitive events instead of every line.\n\n### Correlation mechanics\nTo join logs with traces:\n\n- Include `trace_id` and `span_id` fields in logs.\n- Ensure tracing context is propagated through async boundaries.\n\nTo align logs with metrics:\n\n- Share bounded labels like `service`, `route`, `region`, `status_class`.\n- Avoid unbounded IDs as metric labels.\n\n## Operational Relevance\n- Logging quality directly affects incident forensics and legal/compliance response.\n- Cost control is a reliability control; over-indexing or over-retention can degrade core production systems.\n- Backpressure policy must be explicit: which logs can drop and which must never drop.\n\nExample LogQL:\n\n```logql\n{service=\"api\", level=\"error\"}\n| json\n| trace_id != \"\"\n| line_format \"{{.ts}} {{.trace_id}} {{.error_code}} {{.message}}\"\n```\n\n## Debugging / Failure Scenarios\n### Scenario: pipeline dropping logs under load\n1. Check app emit rate vs agent ingest.\n2. Inspect agent queue fill/drop counters.\n3. Check aggregator write latency and rejection rate.\n4. Check backend throttling/index saturation.\n5. Apply temporary sampling for low-priority levels.\n\n### Scenario: DEBUG flood after feature flag\nLikely effects:\n\n- CPU overhead in formatting.\n- Increased lock contention in logging path.\n- I/O and network saturation.\n- Faster retention eviction of useful logs.\n\n### Scenario: Loki \"too many streams\"\nRoot cause:\n\n- Unbounded labels (`request_id`, `user_id`, etc.) in stream labels.\n\nFix:\n\n- Move unbounded dimensions into log body fields.\n- Keep stream labels low cardinality.\n\n### Scenario: 90-day investigation with cold archive\nPath:\n\n1. Identify incident window and filtering keys.\n2. Restore/select archived objects by partition/time prefix.\n3. Rehydrate into queryable temporary environment or run offline parsing jobs.\n4. Preserve chain-of-custody for security incidents.\n\n## Observability\nObserve logging pipeline health with explicit SLOs:\n\n- Ingest success/drop rate by level/source.\n- Agent queue depth and flush latency.\n- Aggregator throughput and retry counts.\n- Backend index/chunk write latency and reject rates.\n- Query p95/p99 latency by query class.\n- Cost metrics: bytes ingested/day, indexed fields, hot-tier storage growth.\n\nExample metric checks:\n\n```promql\nrate(log_pipeline_dropped_entries_total[5m])\nrate(log_pipeline_ingested_bytes_total[5m])\n```\n\nBackend-first diagnostics:\n\n```bash\ncurl -s http://localhost:9200/_cat/indices?v\ncurl -s http://localhost:9200/_cat/shards?v\n```\n\n## References\n- Fluent Bit/Fluentd documentation.\n- Vector documentation: https://vector.dev/docs/\n- Loki architecture docs: https://grafana.com/docs/loki/\n- Elasticsearch reference docs and ILM guides.\n- Turnbull, \"The Art of Monitoring\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Logging on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Logging is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Logging is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "typical-pipeline",
+      "title": "Typical pipeline",
+      "level": 3
+    },
+    {
+      "id": "fanout-patterns",
+      "title": "Fanout patterns",
+      "level": 3
+    },
+    {
+      "id": "backpressure-surfaces",
+      "title": "Backpressure surfaces",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "structured-logging-contract",
+      "title": "Structured logging contract",
+      "level": 3
+    },
+    {
+      "id": "log-levels-as-operational-policy",
+      "title": "Log levels as operational policy",
+      "level": 3
+    },
+    {
+      "id": "loki-mechanics",
+      "title": "Loki mechanics",
+      "level": 3
+    },
+    {
+      "id": "elasticsearch-mechanics-for-logs",
+      "title": "Elasticsearch mechanics for logs",
+      "level": 3
+    },
+    {
+      "id": "sampling-strategies",
+      "title": "Sampling strategies",
+      "level": 3
+    },
+    {
+      "id": "correlation-mechanics",
+      "title": "Correlation mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pipeline-dropping-logs-under-load",
+      "title": "Scenario: pipeline dropping logs under load",
+      "level": 3
+    },
+    {
+      "id": "scenario-debug-flood-after-feature-flag",
+      "title": "Scenario: DEBUG flood after feature flag",
+      "level": 3
+    },
+    {
+      "id": "scenario-loki-too-many-streams",
+      "title": "Scenario: Loki \"too many streams\"",
+      "level": 3
+    },
+    {
+      "id": "scenario-90-day-investigation-with-cold-archive",
+      "title": "Scenario: 90-day investigation with cold archive",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "linux-permissions",
+  "topic": "linux",
+  "pageId": "linux/permissions",
+  "pagePath": "linux/permissions.md",
+  "title": "Permissions",
+  "estimatedDuration": "6m",
+  "script": "Linux permissions are not just file mode bits. Real authorization behavior comes from the combination of UID and GID ownership, mode bits, ACLs, capabilities, namespaces, LSM policy, mount options, and sometimes seccomp or container configuration.\n\nThat is why permission errors are often misdiagnosed. `EPERM` and `EACCES` can mean very different things, and a denial that looks like filesystem policy may actually be capability loss, namespace isolation, or mandatory access control.\n\nThe useful operator habit is to ask which authority layer rejected the action. Was it VFS path permission, a missing capability, a mount flag, SELinux or AppArmor policy, or a namespace boundary that made the object invisible? Once that branch is clear, the fix becomes much less random.\n\nPermissions work is therefore about understanding layered policy, not just memorizing octal mode values.",
+  "sections": [
+    {
+      "title": "Permissions Are Layered",
+      "text": "Mode bits are only one part of Linux authorization, which also includes ACLs, capabilities, namespaces, LSM policy, and mount behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Error Codes Need Context",
+      "text": "Permission failures often come from a different policy layer than the one engineers first assume.",
+      "startPercent": 37
+    },
+    {
+      "title": "Find The Denying Layer",
+      "text": "Operationally, the fastest way to resolve access bugs is to identify which authority actually rejected the operation.",
+      "startPercent": 73
+    }
+  ]
+}

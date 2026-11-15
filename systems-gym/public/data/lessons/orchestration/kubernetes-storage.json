@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-storage",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-storage",
+  "pagePath": "orchestration/kubernetes-storage.md",
+  "title": "Kubernetes Storage",
+  "estimatedDuration": "7m",
+  "script": "Kubernetes storage is not one mount step. It is a reconciliation pipeline split between control plane and node plane. PVCs and PVs express intent and binding. CSI controller components provision or attach backing storage. CSI node components stage and publish volumes into the Pod path.\n\nThis split explains many incidents. A Pod stuck in ContainerCreating may have a successful PVC binding but a failed node-stage mount. A zonal disk can be provisioned correctly yet still block scheduling unless binding is delayed until node choice is known. A hard node failure can leave attachment state stale, which makes failover slow even though the application wants to restart immediately.\n\nOperate storage by following ownership. Ask whether the failure is in binding, provisioning, attach, node-stage, or final publish. Also remember that stateful workloads are tightly coupled to identity, topology, and drain behavior. Storage problems are often scheduling and lifecycle problems wearing a storage mask.",
+  "sections": [
+    {
+      "title": "Control Plane Versus Node Plane",
+      "text": "Binding and provisioning happen in one part of the system, while actual mount and publish steps happen on the destination node.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Stateful Pods Stall",
+      "text": "Successful claim binding does not guarantee attach, stage, or publish success, especially under topology constraints or node failure.",
+      "startPercent": 37
+    },
+    {
+      "title": "Follow The Ownership Boundary",
+      "text": "Debug storage by locating the broken phase in the CSI pipeline rather than treating all mount failures as the same class of issue.",
+      "startPercent": 73
+    }
+  ]
+}

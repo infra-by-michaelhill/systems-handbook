@@ -1,0 +1,163 @@
+{
+  "id": "linux/memory-management",
+  "topic": "linux",
+  "pageId": "linux/memory-management",
+  "pagePath": "linux/memory-management.md",
+  "title": "Memory Management",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What exact sequence happens when a process writes to a page after `fork()`, and why can that cause p99 latency spikes?",
+    "How can a node show plenty of free CPU yet stall due to memory pressure, reclaim, or TLB effects?",
+    "When should you force HugeTLB pages versus relying on THP, and when should THP be disabled?",
+    "Why does NUMA imbalance hurt throughput for AI/HPC jobs even when total memory is sufficient?",
+    "How do `memory.high`, `memory.max`, and `memory.oom.group` change behavior under cgroup pressure?",
+    "What is the difference between minor and major page faults in practice, and how do you prove which one dominates?",
+    "Why are TLB shootdowns expensive on many-core systems, and how do PCID and mapping strategy affect that cost?",
+    "How do `mlock`, `madvise`, and `mremap` change runtime behavior for latency-sensitive services?",
+    "What evidence distinguishes OOM-killer events from reclaim-induced stalls and from memory bandwidth saturation?",
+    "Which kernel counters and `/proc` views are the fastest path to root-cause memory regressions in production?"
+  ],
+  "rawMarkdown": "# Memory Management\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. What exact sequence happens when a process writes to a page after `fork()`, and why can that cause p99 latency spikes?\n2. How can a node show plenty of free CPU yet stall due to memory pressure, reclaim, or TLB effects?\n3. When should you force HugeTLB pages versus relying on THP, and when should THP be disabled?\n4. Why does NUMA imbalance hurt throughput for AI/HPC jobs even when total memory is sufficient?\n5. How do `memory.high`, `memory.max`, and `memory.oom.group` change behavior under cgroup pressure?\n6. What is the difference between minor and major page faults in practice, and how do you prove which one dominates?\n7. Why are TLB shootdowns expensive on many-core systems, and how do PCID and mapping strategy affect that cost?\n8. How do `mlock`, `madvise`, and `mremap` change runtime behavior for latency-sensitive services?\n9. What evidence distinguishes OOM-killer events from reclaim-induced stalls and from memory bandwidth saturation?\n10. Which kernel counters and `/proc` views are the fastest path to root-cause memory regressions in production?\n\n## Mental Model\nLinux memory management is a multi-layer control system:\n\n1. Virtual memory gives each process an address-space abstraction.\n2. Page tables map virtual pages to physical frames.\n3. Allocators manage physical memory for kernel and userspace demands.\n4. Reclaim and swap enforce survivability under pressure.\n5. NUMA and huge page policies determine locality and translation efficiency.\n\nMost real incidents are not \"out of memory\" in a binary sense. They are usually one of:\n\n- Translation inefficiency (TLB misses, shootdowns).\n- Locality inefficiency (remote NUMA access).\n- Reclaim pressure (direct reclaim stalls).\n- Policy mismatch (THP/cgroup/OOM settings vs workload behavior).\n\n## Control Flow / Architecture\n1. Process allocates memory (`malloc`, `mmap`, stack growth).\n2. Kernel creates or updates a VMA (`vm_area_struct`) describing the mapping range and permissions.\n3. Access to an unmapped/not-present page triggers a page fault.\n4. Fault handler resolves mapping:\n   - Populate zero page / file-backed page / CoW page.\n   - Update page table entries and TLB state.\n5. Under pressure, kernel reclaim path (`kswapd` or direct reclaim) scans LRU lists.\n6. If reclaim fails and no usable swap remains, OOM policy selects victim(s).\n7. On NUMA systems, balancing and placement decisions influence future access latency and bandwidth.\n\n## Internal Mechanics\n### 1) Virtual memory fundamentals\nx86-64 canonical address model (common 4-level mode):\n\n- Userspace: roughly 0 to 128 TiB virtual range.\n- Kernel: high canonical half (layout varies by kernel config and KASLR).\n\n`/proc/<pid>/maps` fields:\n\n- `addr`: start-end virtual range.\n- `perms`: `rwx` + shared/private marker.\n- `offset`: file offset for mapped file.\n- `dev`: device major:minor.\n- `inode`: backing inode.\n- `name`: file path or pseudo-name (`[heap]`, `[stack]`, `[vdso]`, etc.).\n\nVMA role:\n\n- `vm_area_struct` represents a contiguous region with same policy/protection/backing semantics.\n- Kernel tracks VMAs in per-process memory map metadata and uses them in fault handling and permissions checks.\n\nPage sizes:\n\n- Base page typically 4 KiB.\n- Huge pages (2 MiB, 1 GiB on x86-64) reduce TLB pressure for large working sets.\n\n### 2) Page tables and hardware interaction\nx86-64 4-level translation:\n\n- PGD -> PUD -> PMD -> PTE -> physical frame.\n\n5-level paging:\n\n- LA57 adds one level to expand virtual address space beyond 128 TiB userspace.\n\nTLB behavior:\n\n- TLB caches recent virtual-to-physical translations.\n- TLB miss cost is workload-dependent; ~100 cycles is a useful order-of-magnitude baseline.\n- Some entries are effectively process-specific; global mappings can persist across context switches.\n\nTLB shootdown:\n\n- When mappings change, other CPUs running that address space may need invalidation IPIs.\n- On large SMP systems, shootdown synchronization can dominate cost for mapping-heavy operations.\n\nPCID (Process-Context Identifiers):\n\n- Tags TLB entries by address-space context.\n- Reduces full-TLB flush frequency during context switches, improving translation locality.\n\n### 3) Memory allocation stack\nKernel physical allocator:\n\n- Buddy allocator keeps free lists by order (commonly 2^0 .. 2^10 base pages).\n- Splits higher-order blocks for allocation; coalesces buddies on free.\n- Susceptible to fragmentation for high-order requests under long uptime/churn.\n\nKernel object allocator:\n\n- Slab/SLUB caches typed objects (task structs, dentries, inodes, etc.).\n- Reduces allocation overhead and fragmentation for frequent object sizes.\n\nUserspace allocation:\n\n- Small allocations often come from heap arenas (`brk`/`sbrk` historically).\n- Larger/independent regions typically use `mmap`.\n- glibc `malloc` uses arenas and bins; high thread counts can increase fragmentation/footprint.\n\n### 4) `mmap` and memory policy controls\nMapping types:\n\n- Anonymous mappings: not file-backed, often heap-like working memory.\n- File-backed mappings: executable/text, shared data files, page-cache-backed regions.\n\nSharing modes:\n\n- `MAP_PRIVATE`: CoW semantics on write.\n- `MAP_SHARED`: writes visible across mappings and can propagate to backing storage.\n\nLatency controls:\n\n- `mlock(2)` / `mlockall(2)`: pin pages to avoid swap-induced page faults.\n- `madvise(2)` hints:\n  - `MADV_SEQUENTIAL`, `MADV_RANDOM`\n  - `MADV_DONTNEED`\n  - `MADV_HUGEPAGE`\n  - `MADV_DONTFORK`\n  - `MADV_POPULATE_WRITE` (pre-fault writable pages for predictable post-fork behavior)\n- `mremap(2)`: resize/remap region with less copy pressure than manual realloc+copy paths.\n\n### 5) Copy-on-write (CoW)\n`fork()` CoW design:\n\n1. Duplicate page tables, not physical pages.\n2. Mark shared writable pages read-only in both parent and child.\n3. First write triggers CoW page fault.\n4. Kernel allocates/copies page, updates PTE, resumes execution.\n\nImpact:\n\n- Low initial fork cost.\n- Deferred write fault cost can cause latency bursts under write-heavy child activity.\n\n### 6) Page faults\nMinor fault:\n\n- No disk read needed (for example CoW, demand-zero, already-cached file page, stack growth handling).\n- Typically lands in the low-microsecond class on healthy systems; it is visible at scale but not a storage event.\n\nMajor fault:\n\n- Requires disk I/O (file page not resident or swap-in).\n- Usually jumps into the sub-millisecond to multi-millisecond class depending on backing device and queueing, which is why a handful of major faults can dominate tail latency.\n\nCounters:\n\n- `/proc/<pid>/stat` includes `minflt` and `majflt`.\n\nStack growth and guard page:\n\n- Stack expands on fault into guard-checked region.\n- Access beyond growth rules/guard causes `SIGSEGV`.\n\n### 7) Memory zones and NUMA\nZones (architecture-dependent relevance):\n\n- `ZONE_DMA`\n- `ZONE_DMA32`\n- `ZONE_NORMAL`\n- `ZONE_HIGHMEM` (32-bit legacy)\n- `ZONE_MOVABLE`\n\nNUMA model:\n\n- Memory is partitioned into nodes with different access latencies from each CPU.\n- Local-node memory is lower latency/higher effective bandwidth than remote-node memory.\n\nPlacement controls:\n\n```bash\nnumactl --membind=0 --cpunodebind=0 <cmd>\nnumactl --interleave=all <cmd>\ncat /proc/<pid>/numa_maps\n```\n\nNUMA balancing:\n\n- Kernel may migrate pages or move task placement based on access patterns.\n- Can help or hurt depending on workload stability and migration overhead.\n\n### 8) Huge pages\nWhy huge pages matter:\n\n- Fewer PTEs and fewer TLB entries for same memory footprint.\n- Lower page-walk overhead for large contiguous working sets.\n\nExplicit HugeTLB:\n\n- Reserve pool via `/proc/sys/vm/nr_hugepages`.\n- Use `MAP_HUGETLB` mappings (strict allocation semantics).\n\nTHP (Transparent Huge Pages):\n\n- Opportunistic promotion/collapse to huge pages (with `khugepaged`).\n- Controls under `/sys/kernel/mm/transparent_hugepage/`.\n- Common tuning via `madvise(MADV_HUGEPAGE)` or policy files (`enabled`, `defrag`).\n\nTHP pitfalls:\n\n- Compaction and collapse work can add latency spikes.\n- Some latency-sensitive services prefer `madvise` mode or disabling THP.\n\n### 9) Swap and reclaim\nReclaim internals (conceptual):\n\n- LRU-based scanning of active/inactive anon/file lists.\n- Background reclaim via `kswapd`.\n- Direct reclaim in allocation path when background reclaim cannot keep up.\n- `kswapd` tries to keep free memory above zone watermarks; once allocations fall through into direct reclaim, latency-sensitive work is now paying reclaim cost in its own critical path.\n\nSwappiness:\n\n- Influences anon-vs-file reclaim bias.\n\nCompressed swap helpers:\n\n- `zswap`: compressed cache for swapped pages before disk write.\n- `zram`: compressed RAM block device used as swap.\n\nUseful counters (`/proc/vmstat`):\n\n- `pgscan_kswapd`, `pgsteal_kswapd`\n- `pswpin`, `pswpout`\n- also useful: `pgscan_direct`, `pgsteal_direct`, `allocstall`\n\n### 10) OOM killer behavior\nOOM trigger path:\n\n- Allocation fails after reclaim attempts and swap options are exhausted/insufficient.\n\nVictim selection:\n\n- `oom_score` reflects kill desirability.\n- `oom_score_adj` (`-1000` to `1000`) biases selection (`-1000` means do not kill).\n\ncgroup OOM:\n\n- `memory.oom.group=1` kills cgroup as a unit, often safer for tightly coupled process groups.\n\nReading OOM events:\n\n- Kernel log (`dmesg`/journal) includes victim PID, memory stats, cgroup context, and kill decision traces.\n\n### 11) Memory pressure signals\n`/proc/meminfo` high-signal fields:\n\n- `MemFree`\n- `MemAvailable`\n- `Cached`\n- `Buffers`\n- `Dirty`\n- `Writeback`\n- `SReclaimable`\n- Swap usage is typically derived (`SwapTotal - SwapFree`) as \"SwapUsed\" in dashboards.\n\nPSI:\n\n- `/proc/pressure/memory` with `some` and `full` metrics (avg10/avg60/avg300 + total stalls).\n- cgroup-level pressure: `<cgroup>/memory.pressure`.\n- cgroup breakdown: `<cgroup>/memory.stat` is the fastest way to separate anon, file cache, slab, and reclaim activity when \"memory usage\" is too coarse to explain the problem.\n\n### 12) Common performance problems\nPage-fault storms after fork:\n\n- Pattern: large parent, many child writes, massive CoW fault wave.\n- Mitigation: pre-fault where appropriate (`MADV_POPULATE_WRITE`), reduce post-fork writes, use worker pools.\n\nTLB thrashing:\n\n- Pattern: many small sparse mappings or high page churn.\n- Mitigation: mapping consolidation, huge pages where valid, better locality.\n\nNUMA imbalance:\n\n- Pattern: one node full/hot, remote memory traffic high.\n- Mitigation: explicit binding/interleave policy, per-socket sharding.\n\nMemory bandwidth saturation:\n\n- Pattern: CPU not fully utilized but LLC miss and memory-controller pressure high.\n- Evidence: perf counters and hardware telemetry.\n\n## Operational Relevance\n- AI training and inference nodes often fail on memory locality and reclaim behavior before raw capacity limits.\n- HPC and quant workloads are sensitive to tail latency from CoW faults, THP compaction, and direct reclaim stalls.\n- Containerized environments introduce policy interactions: cgroup limits, OOM grouping, and NUMA constraints can conflict.\n- Correct memory policy improves both SLO stability and hardware efficiency.\n\n## Debugging / Failure Scenarios\n### 1) \"Node is slow but not OOM\"\n```bash\nvmstat 1\ncat /proc/meminfo\ncat /proc/pressure/memory\ncat /proc/vmstat | rg 'pgscan|pgsteal|allocstall|pswp'\n```\nInterpretation:\n\n- Rising `allocstall` and direct reclaim counters with memory PSI indicates stall pressure, not immediate OOM.\n\n### 2) \"Intermittent p99 spikes after deploy\"\n```bash\npidstat -r -u -p <pid> 1\ncat /proc/<pid>/stat\nperf stat -p <pid> -e page-faults,minor-faults,major-faults,cache-misses,LLC-load-misses sleep 10\n```\nInterpretation:\n\n- Elevated minor faults after fork-heavy changes often indicates CoW storm effects.\n\n### 3) \"Container OOM kills despite free host memory\"\n```bash\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.max\ncat /sys/fs/cgroup/<group>/memory.high\ncat /sys/fs/cgroup/<group>/memory.stat\ncat /sys/fs/cgroup/<group>/memory.events\ncat /sys/fs/cgroup/<group>/memory.oom.group\n```\nInterpretation:\n\n- Cgroup hard cap or high-threshold reclaim may trigger local OOM independent of host-level free memory.\n\n### 4) \"NUMA regression on multi-socket hosts\"\n```bash\nnumactl --show\ncat /proc/<pid>/numa_maps | head -n 40\nperf stat -p <pid> -e cache-misses,LLC-load-misses sleep 10\n```\nInterpretation:\n\n- Remote-heavy page placement and increased miss pressure indicate locality failure.\n\n### 5) \"THP helped throughput but hurt latency\"\n```bash\ncat /sys/kernel/mm/transparent_hugepage/enabled\ncat /sys/kernel/mm/transparent_hugepage/defrag\ngrep -E 'thp|compact' /proc/vmstat | head -n 40\n```\nInterpretation:\n\n- Compaction/collapse activity can explain latency spikes; evaluate `madvise` mode or selective disable.\n\n## Observability\nCore memory telemetry:\n\n```bash\n# Capacity and pressure\ncat /proc/meminfo\ncat /proc/pressure/memory\n\n# Reclaim and swap behavior\ncat /proc/vmstat | rg 'pgscan|pgsteal|allocstall|pswp|oom_kill'\n\n# Process-level mapping and fault signals\ncat /proc/<pid>/maps\ncat /proc/<pid>/smaps_rollup\ncat /proc/<pid>/stat\n\n# Cgroup memory controls and pressure\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.events\ncat /sys/fs/cgroup/<group>/memory.pressure\n```\n\nUseful active profiling:\n\n```bash\nperf stat -e page-faults,minor-faults,major-faults,cache-misses,LLC-load-misses -p <pid> sleep 10\nnumastat -p <pid>\n```\n\nHigh-signal alert ideas:\n\n- Sustained memory PSI (`some`/`full`) above baseline.\n- Rising `allocstall` and direct reclaim counters.\n- Unexpected growth in major faults or swap-in/out rate.\n- Repeated cgroup `oom_kill` events.\n\n## References\n- Linux kernel memory docs index: https://docs.kernel.org/mm/index.html\n- Linux kernel admin MM docs: https://docs.kernel.org/admin-guide/mm/index.html\n- Linux kernel THP docs: https://docs.kernel.org/admin-guide/mm/transhuge.html\n- Linux kernel NUMA memory policy docs: https://docs.kernel.org/admin-guide/mm/numa_memory_policy.html\n- Linux kernel cgroup v2 memory controller docs: https://docs.kernel.org/admin-guide/cgroup-v2.html\n- Linux kernel `/proc` docs: https://docs.kernel.org/filesystems/proc.html\n- Ulrich Drepper, *What Every Programmer Should Know About Memory*: https://akkadia.org/drepper/cpumemory.pdf\n- Brendan Gregg Linux performance resources: https://www.brendangregg.com/linuxperf.html\n- Brendan Gregg USE method: https://www.brendangregg.com/usemethod.html\n- LWN: Transparent huge pages in 2.6.38: https://lwn.net/Articles/423584/\n- LWN: AutoNUMA: the other approach to NUMA scheduling: https://lwn.net/Articles/488709/\n- LWN: Taming the OOM killer: https://lwn.net/Articles/317814/\n- man page: `mmap(2)`: https://man7.org/linux/man-pages/man2/mmap.2.html\n- man page: `madvise(2)`: https://man7.org/linux/man-pages/man2/madvise.2.html\n- man page: `mlock(2)`: https://man7.org/linux/man-pages/man2/mlock.2.html\n- man page: `mremap(2)`: https://man7.org/linux/man-pages/man2/mremap.2.html\n- man page: `proc(5)`: https://man7.org/linux/man-pages/man5/proc.5.html\n- man page: `numactl(8)`: https://man7.org/linux/man-pages/man8/numactl.8.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Memory Management on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Memory Management is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Memory Management is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-virtual-memory-fundamentals",
+      "title": "1) Virtual memory fundamentals",
+      "level": 3
+    },
+    {
+      "id": "2-page-tables-and-hardware-interaction",
+      "title": "2) Page tables and hardware interaction",
+      "level": 3
+    },
+    {
+      "id": "3-memory-allocation-stack",
+      "title": "3) Memory allocation stack",
+      "level": 3
+    },
+    {
+      "id": "4-mmap-and-memory-policy-controls",
+      "title": "4) `mmap` and memory policy controls",
+      "level": 3
+    },
+    {
+      "id": "5-copy-on-write-cow",
+      "title": "5) Copy-on-write (CoW)",
+      "level": 3
+    },
+    {
+      "id": "6-page-faults",
+      "title": "6) Page faults",
+      "level": 3
+    },
+    {
+      "id": "7-memory-zones-and-numa",
+      "title": "7) Memory zones and NUMA",
+      "level": 3
+    },
+    {
+      "id": "8-huge-pages",
+      "title": "8) Huge pages",
+      "level": 3
+    },
+    {
+      "id": "9-swap-and-reclaim",
+      "title": "9) Swap and reclaim",
+      "level": 3
+    },
+    {
+      "id": "10-oom-killer-behavior",
+      "title": "10) OOM killer behavior",
+      "level": 3
+    },
+    {
+      "id": "11-memory-pressure-signals",
+      "title": "11) Memory pressure signals",
+      "level": 3
+    },
+    {
+      "id": "12-common-performance-problems",
+      "title": "12) Common performance problems",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-node-is-slow-but-not-oom",
+      "title": "1) \"Node is slow but not OOM\"",
+      "level": 3
+    },
+    {
+      "id": "2-intermittent-p99-spikes-after-deploy",
+      "title": "2) \"Intermittent p99 spikes after deploy\"",
+      "level": 3
+    },
+    {
+      "id": "3-container-oom-kills-despite-free-host-memory",
+      "title": "3) \"Container OOM kills despite free host memory\"",
+      "level": 3
+    },
+    {
+      "id": "4-numa-regression-on-multi-socket-hosts",
+      "title": "4) \"NUMA regression on multi-socket hosts\"",
+      "level": 3
+    },
+    {
+      "id": "5-thp-helped-throughput-but-hurt-latency",
+      "title": "5) \"THP helped throughput but hurt latency\"",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

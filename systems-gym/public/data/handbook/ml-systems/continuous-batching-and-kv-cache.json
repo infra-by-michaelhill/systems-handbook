@@ -1,0 +1,125 @@
+{
+  "id": "ml-systems/continuous-batching-and-kv-cache",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/continuous-batching-and-kv-cache",
+  "pagePath": "ml-systems/continuous-batching-and-kv-cache.md",
+  "title": "Continuous Batching and KV Cache",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/inference-serving.md"
+  ],
+  "keyQuestions": [
+    "Why is KV cache usually the real capacity limit for long-context serving?",
+    "What operational difference exists between static batching and continuous batching?",
+    "How do prefill and decode compete for the same limited memory budget?",
+    "When do prefix caching and KV reuse materially reduce TTFT?",
+    "Why do cache fragmentation and eviction policy matter at production load?",
+    "How do GQA and MQA change KV-cache economics?",
+    "When should a scheduler choose utilization over no-evict guarantees?",
+    "Which metrics prove that KV pressure, not compute saturation, is the bottleneck?"
+  ],
+  "rawMarkdown": "# Continuous Batching and KV Cache\n\n## Key Questions\n1. Why is KV cache usually the real capacity limit for long-context serving?\n2. What operational difference exists between static batching and continuous batching?\n3. How do prefill and decode compete for the same limited memory budget?\n4. When do prefix caching and KV reuse materially reduce TTFT?\n5. Why do cache fragmentation and eviction policy matter at production load?\n6. How do GQA and MQA change KV-cache economics?\n7. When should a scheduler choose utilization over no-evict guarantees?\n8. Which metrics prove that KV pressure, not compute saturation, is the bottleneck?\n\n## Mental Model\nInference serving is often a memory-allocation problem disguised as a compute problem.\n\nThe scheduler is trying to pack:\n\n- active sequences\n- prompt growth\n- decode iterations\n- cached prefixes\n\ninto finite KV capacity while keeping latency acceptable.\n\nContinuous batching improves utilization by allowing requests to enter and leave each iteration, but that only helps if KV-cache policy is good enough not to create fragmentation, eviction churn, or queue instability.\n\n## Control Flow / Architecture\n### Iteration-level scheduler loop\n1. Admit requests that fit current token and KV limits.\n2. Run prefill for newly accepted work.\n3. Run one decode iteration for active sequences.\n4. Free finished sequences and reclaim cache blocks.\n5. Repack the next iteration with new work if budget permits.\n\n### Cache-management responsibilities\n- allocate blocks\n- track residency\n- evict or refuse work when capacity is tight\n- optionally reuse prefixes across matching requests\n\n## Internal Mechanics\n### KV cache as a budget\nServing capacity is often better expressed as concurrent cached tokens than as requests. Context length variance makes \"requests per GPU\" a misleading metric.\n\nOperator anchor:\n- paged-attention systems commonly allocate in fixed blocks of about `16` tokens.\n- on H100 80 GB class hardware, the practical concurrency limit for a large model is often set by how many tokens can stay resident, not by how many requests are theoretically \"active.\"\n\n### Continuous batching\nStatic batching creates head-of-line behavior because requests wait for the slowest batch member. Continuous batching removes that coupling, but then the scheduler must decide:\n\n- how much prefill to admit each turn\n- whether to prioritize guaranteed residency or max utilization\n- what to do when the cache is almost full\n\n### Prefix caching and reuse\nPrefix caching helps when requests share long identical prefixes, such as:\n\n- repeated system prompts\n- multi-turn chat histories\n- repeated document-question workloads\n\nIt improves TTFT only for the reused portion. It does not make decode free.\n\nPractical threshold:\n- prefix caching usually needs hit rates in the `~60%+` class before the extra residency and bookkeeping meaningfully pay for themselves on production traffic.\n\n### Eviction and fragmentation\nAt scale, bad cache behavior looks like:\n\n- rising queue time despite high utilization\n- frequent pause/resume behavior\n- unstable tail latency after prompt mix changes\n\nFragmentation and policy mismatches can waste substantial KV capacity even when nominal free memory looks reasonable.\n\n### Utilization policy versus no-evict policy\nAggressive utilization can produce higher throughput by overcommitting closer to the edge. Conservative no-evict policies provide more predictable request residency. This is an SLO tradeoff, not an implementation preference.\n\nA good default operating question is whether cache occupancy is rising because you are productively using HBM or because you are one prompt burst away from forced eviction and unstable tails.\n\n## Operational Relevance\n- KV-cache capacity should be planned and monitored like any other shared finite resource.\n- Prefix caching is a workload optimization, not a universal speedup.\n- Scheduler policy and KV policy are inseparable in production behavior.\n\n## Debugging / Failure Scenarios\n### Scenario: queue grows although GPUs are busy\nCheck whether KV capacity, not raw compute, is the bottleneck.\nLook at `vllm:gpu_cache_usage_perc` together with waiting-request metrics such as `vllm:num_requests_waiting`; high cache pressure with rising waiters is a memory-budget problem even if SM utilization looks healthy.\n\n### Scenario: prefix caching is enabled but TTFT barely improves\nCheck whether prefixes are actually shared and whether decode still dominates total time.\n\n### Scenario: throughput is good but latency becomes erratic\nCheck for eviction churn, fragmentation, or a scheduler policy that is optimizing utilization too aggressively for the workload.\n\n## Observability\n- KV-cache residency and utilization\n- cache-eviction rate\n- prefix-cache hit rate\n- active sequence count\n- queued sequence count\n- admitted tokens per iteration\n- `vllm:gpu_cache_usage_perc`\n- `vllm:num_requests_waiting`\n\n## References\n- TensorRT-LLM KV cache system: https://nvidia.github.io/TensorRT-LLM/latest/features/kvcache.html\n- TensorRT-LLM KV cache management: https://nvidia.github.io/TensorRT-LLM/advanced/kv-cache-management.html\n- TensorRT-LLM runtime scheduler policy: https://nvidia.github.io/TensorRT-LLM/performance/performance-tuning-guide/useful-runtime-flags.html\n- vLLM automatic prefix caching: https://docs.vllm.ai/features/automatic_prefix_caching.html\n- vLLM metrics design: https://docs.vllm.ai/en/latest/design/v1/metrics.html\n\n## Labs\n- [vllm-batching-lab.md](labs/vllm-batching-lab.md)\n- [inference-admission-control-lab.md](labs/inference-admission-control-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "iteration-level-scheduler-loop",
+      "title": "Iteration-level scheduler loop",
+      "level": 3
+    },
+    {
+      "id": "cache-management-responsibilities",
+      "title": "Cache-management responsibilities",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "kv-cache-as-a-budget",
+      "title": "KV cache as a budget",
+      "level": 3
+    },
+    {
+      "id": "continuous-batching",
+      "title": "Continuous batching",
+      "level": 3
+    },
+    {
+      "id": "prefix-caching-and-reuse",
+      "title": "Prefix caching and reuse",
+      "level": 3
+    },
+    {
+      "id": "eviction-and-fragmentation",
+      "title": "Eviction and fragmentation",
+      "level": 3
+    },
+    {
+      "id": "utilization-policy-versus-no-evict-policy",
+      "title": "Utilization policy versus no-evict policy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-queue-grows-although-gpus-are-busy",
+      "title": "Scenario: queue grows although GPUs are busy",
+      "level": 3
+    },
+    {
+      "id": "scenario-prefix-caching-is-enabled-but-ttft-barely-improves",
+      "title": "Scenario: prefix caching is enabled but TTFT barely improves",
+      "level": 3
+    },
+    {
+      "id": "scenario-throughput-is-good-but-latency-becomes-erratic",
+      "title": "Scenario: throughput is good but latency becomes erratic",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

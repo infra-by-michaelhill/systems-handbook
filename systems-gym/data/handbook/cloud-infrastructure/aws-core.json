@@ -1,0 +1,168 @@
+{
+  "id": "cloud-infrastructure/aws-core",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/aws-core",
+  "pagePath": "cloud-infrastructure/aws-core.md",
+  "title": "aws-core",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "cloud-infrastructure/foundations.md"
+  ],
+  "keyQuestions": [
+    "An EC2 instance cannot reach S3. How do you rule out DNS, route tables, VPC endpoints, security groups, NACLs, IAM, and bucket policy in a useful order?",
+    "What security problem does IMDSv2 solve, and what older software patterns commonly break when you enforce it?",
+    "A pod in EKS needs to write to S3. What are the required IAM, OIDC, Kubernetes, and network pieces?",
+    "When should you choose ALB over NLB for AI inference ingress?",
+    "Why is a private subnet with NAT different from a private subnet with VPC endpoints?",
+    "How do security groups and NACLs differ operationally, and why are NACLs rarely the first thing to change?",
+    "What is `iam:PassRole`, and why does it cause so many deployment failures?",
+    "Which EC2 families matter for AI workloads, and what operational constraint matters more than raw GPU count?",
+    "How do Spot interruption notices become clean pod eviction or checkpoint activity instead of abrupt job loss?",
+    "What does EKS actually manage for you, and what remains your problem?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. An EC2 instance cannot reach S3. How do you rule out DNS, route tables, VPC endpoints, security groups, NACLs, IAM, and bucket policy in a useful order?\n2. What security problem does IMDSv2 solve, and what older software patterns commonly break when you enforce it?\n3. A pod in EKS needs to write to S3. What are the required IAM, OIDC, Kubernetes, and network pieces?\n4. When should you choose ALB over NLB for AI inference ingress?\n5. Why is a private subnet with NAT different from a private subnet with VPC endpoints?\n6. How do security groups and NACLs differ operationally, and why are NACLs rarely the first thing to change?\n7. What is `iam:PassRole`, and why does it cause so many deployment failures?\n8. Which EC2 families matter for AI workloads, and what operational constraint matters more than raw GPU count?\n9. How do Spot interruption notices become clean pod eviction or checkpoint activity instead of abrupt job loss?\n10. What does EKS actually manage for you, and what remains your problem?\n\n## Mental Model\nMost AWS incidents reduce to one of four planes:\n\n- Identity:\n  - Who is allowed to do the action.\n- Network:\n  - Can packets reach the destination and return.\n- Compute:\n  - Did the workload get the right instance shape, placement, and lifecycle behavior.\n- Service control plane:\n  - Did the managed service or cluster converge on the desired state.\n\nThe fastest operators debug in that order instead of treating every failure like a generic \"AWS problem.\"\n\n## Control Flow / Architecture\n### Core AWS request path\nFor a typical production API:\n\n1. DNS resolves to ALB or NLB.\n2. Load balancer targets instances or Kubernetes services across multiple AZs.\n3. Instances or pods run in private subnets with security-group-controlled access.\n4. Workloads obtain AWS credentials from instance profiles, IRSA, or EKS Pod Identity.\n5. Data leaves the VPC through service endpoints, NAT, or private connectivity.\n\n### Concrete AWS calibration points\nA few numbers keep AWS debugging grounded:\n\n- EC2 launches for ordinary production fleets usually settle in roughly `30-90 seconds`, so \"capacity is slow\" and \"capacity is unavailable\" are different failure classes.\n- EBS `gp3` starts at `3000 IOPS` and `125 MB/s` baseline throughput before extra provisioning, so a node can be healthy at the compute layer and still bottleneck on attached volume defaults.\n- S3 request pricing is often on the order of `$0.0004` per `1,000` GET requests and `$0.005` per `1,000` PUT/COPY/POST/LIST requests, which is why tiny-object fanout can become both a cost and latency problem.\n\n### Credential path\nFor EC2:\n\n1. Instance profile attaches an IAM role.\n2. Application requests credentials from the Instance Metadata Service.\n3. Temporary credentials are rotated automatically.\n\nFor EKS IRSA:\n\n1. Kubernetes service account is annotated with an IAM role ARN.\n2. Pod receives projected service account token.\n3. AWS STS exchanges that token against the cluster OIDC provider.\n4. Pod receives scoped temporary credentials.\n\n### Managed Kubernetes control split\nEKS manages the Kubernetes control plane lifecycle.\nYou still manage:\n\n- Node groups or Karpenter behavior.\n- CNI/IP capacity.\n- Admission policy, RBAC, storage classes, and workload policy.\n- Observability, upgrades, and cost controls.\n\n## Internal Mechanics\n### VPC design patterns\nUseful baseline design:\n\n- Large enough CIDR to support future node growth and pod IP consumption.\n- One subnet belongs to exactly one AZ, so true multi-AZ application tiers need separate subnets in each participating AZ.\n- Separate public and private subnets in each AZ.\n- Internet-facing LBs and NAT gateways in public subnets.\n- Application compute in private subnets.\n- VPC endpoints for high-volume AWS service access to reduce NAT dependence.\n\nIn EKS, subnet sizing is not just node count math. The VPC CNI allocates pod IPs from subnet CIDRs, so small subnets can become the actual scaling bottleneck before EC2 quotas do.\n\n### Security groups vs NACLs\n- Security groups:\n  - Stateful.\n  - Applied to ENIs or instances.\n  - Primarily allow rules.\n  - Best tool for workload-to-workload traffic policy.\n- NACLs:\n  - Stateless.\n  - Applied at subnet boundary.\n  - Allow and deny rules.\n  - Useful for broad subnet guardrails, but easy to misread in bidirectional flows.\n\nOperational rule:\n\n- Start with security groups and routes.\n- Only chase NACLs early if you know subnet-level policy is in use.\n\n### IAM evaluation and role passing\nIAM evaluation is simple in principle:\n\n1. Explicit deny wins.\n2. Explicit allow is required.\n3. Everything else is implicit deny.\n\nTwo patterns matter operationally:\n\n- `iam:PassRole`:\n  - A deployer might be allowed to create an EC2 instance or EKS add-on but still fail because it cannot attach the role the service will assume.\n- Temporary credentials everywhere:\n  - Prefer roles via instance profiles, IRSA, or EKS Pod Identity over static keys.\n\n### IMDSv2\nIMDSv2 adds a session token requirement before metadata access. It reduces the blast radius of SSRF-style attacks and accidental metadata exposure from poorly isolated processes.\n\nEnforcing it commonly breaks:\n\n- Old bootstrap scripts that curl metadata without requesting a token.\n- Old SDKs or agents.\n- Container workloads with incorrect hop-limit or metadata proxy assumptions.\n\n### EC2 instance families for AI\nRepresentative AWS families:\n\n- `p4d.24xlarge`:\n  - 8x A100-class training GPUs and high-bandwidth networking.\n- `p5.48xlarge`:\n  - 8x H100-class training GPUs and much higher aggregate network bandwidth for large distributed jobs.\n- `g5`:\n  - A10G-based instances frequently used for lower-cost inference and GPU-enabled services.\n\nThe raw accelerator is only part of the decision. For distributed training, the real constraint is often:\n\n- EFA support.\n- Placement-group fit.\n- Cross-node network quality.\n- Capacity availability in the chosen region.\n\n### Placement groups and EFA\n- Cluster placement groups:\n  - Optimize for low-latency, high-throughput east-west traffic.\n- Partition placement groups:\n  - Reduce correlated failure risk across partitions.\n- EFA:\n  - AWS's high-performance network interface path for tightly coupled MPI and NCCL workloads.\n\nIf the instance family supports excellent GPU performance but the job is placed without the needed network locality, the fleet still underdelivers.\n\n### EKS data-plane identity\nEKS has two common pod-to-AWS identity patterns:\n\n- IRSA:\n  - Mature, explicit, OIDC-based, still common.\n- EKS Pod Identity:\n  - Newer EKS-managed identity attachment flow that reduces some IRSA-specific setup overhead.\n\nYou need at least:\n\n- A least-privilege IAM policy.\n- A role trusted by the cluster identity mechanism.\n- A service account bound to the workload.\n- Network path to the target service.\n\nIdentity success without network reachability is still failure.\n\n### ALB vs NLB\n- ALB:\n  - Layer 7 HTTP/HTTPS.\n  - Path and host routing, WAF integration, HTTP-aware features.\n- NLB:\n  - Layer 4 TCP/UDP/TLS.\n  - Lower overhead, static IP support, useful when connection preservation or non-HTTP protocols matter.\n\nFor AI inference:\n\n- ALB fits HTTP APIs and path-based routing.\n- NLB fits gRPC, raw TCP, or cases where minimizing L7 mediation matters more than routing features.\n\n### CloudWatch and event visibility\nCloudWatch is the default aggregation plane for:\n\n- AWS service metrics.\n- Custom application metrics.\n- Logs and log queries.\n- Alarms and event-based automation.\n\nFor production operations, CloudWatch alone is not enough. You usually pair it with:\n\n- CloudTrail for API audit.\n- VPC Flow Logs for network forensics.\n- Cost Explorer or CUR for spend visibility.\n\n### Spot operational patterns\nSpot usage becomes operationally safe when you combine:\n\n- Diversified instance pools.\n- Mixed instance autoscaling or Karpenter requirements.\n- Interruption notice handling.\n- Checkpoint or graceful pod eviction behavior.\n\nThe two-minute interruption notice is not time to invent a recovery plan. It is time to run the recovery plan you already tested.\n\n## Operational Relevance\n- AWS core competence is mostly graph reasoning:\n  - identity edges, route edges, and dependency edges.\n- Most failed deploys are authorization or role-passing mistakes, not broken services.\n- Most private-network outages are route or endpoint mistakes, not \"the VPC is down.\"\n- EKS success depends as much on IP management and node provisioning as on Kubernetes objects.\n- Common concrete failure signatures worth recognizing early:\n  - `InsufficientInstanceCapacity` during scale-out means the region or AZ cannot currently satisfy the requested shape.\n  - S3 `503 SlowDown` usually means client fanout, retry behavior, or prefix concentration is the real issue.\n  - Rising EBS queue depth with flat CPU and network often means the attached volume configuration is the current bottleneck, not the instance family.\n\nUseful commands:\n\n```bash\naws ec2 describe-instances --instance-ids i-0123456789abcdef0 \\\n  --query 'Reservations[].Instances[].{State:State.Name,LaunchTime:LaunchTime,Subnet:SubnetId,SecurityGroups:SecurityGroups[].GroupId}'\naws ec2 describe-security-groups --group-ids sg-1234567890abcdef0\naws ec2 describe-network-acls --filters Name=association.subnet-id,Values=subnet-1234\naws ec2 describe-route-tables --filters Name=association.subnet-id,Values=subnet-1234\naws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values=vpc-1234\naws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=PassRole\naws sts get-caller-identity\naws eks describe-cluster --name my-cluster\nkubectl describe serviceaccount my-app\nkubectl get events --sort-by=.lastTimestamp\n```\n\n## Debugging / Failure Scenarios\n### Scenario: EC2 instance cannot reach S3\nUse this sequence:\n\n1. Confirm name resolution and target path:\n  - Is traffic intended to use a gateway endpoint, interface endpoint, or NAT path?\n2. Check route tables for the source subnet.\n3. Check instance security-group egress.\n4. Check subnet NACLs only after routes and SGs are sane.\n5. Verify instance role credentials with `aws sts get-caller-identity`.\n6. Check bucket policy and VPC endpoint policy if one exists.\n\nThis order works because IAM and bucket policy failures look very different from path failures. Do not mix them together.\n\n### Scenario: IMDSv2 enforcement breaks bootstrapping\nLikely causes:\n\n- User-data script does not request session token.\n- Old AMI baked with outdated agents.\n- Container or proxy path to metadata depends on IMDSv1 assumptions.\n\nFastest validation:\n\n```bash\nTOKEN=$(curl -X PUT \"http://169.254.169.254/latest/api/token\" \\\n  -H \"X-aws-ec2-metadata-token-ttl-seconds: 21600\")\ncurl -H \"X-aws-ec2-metadata-token: $TOKEN\" \\\n  http://169.254.169.254/latest/meta-data/iam/security-credentials/\n```\n\n### Scenario: EKS pod needs S3 access\nChecklist:\n\n1. OIDC provider associated with the cluster.\n2. IAM role trust policy matches the service account identity.\n3. S3 permissions attached to the role.\n4. Service account annotation or Pod Identity association in place.\n5. Pod runs with the expected service account.\n6. Network path to S3 exists through a gateway endpoint or NAT.\n\nIf any step is missing, the pod either gets no credentials or usable credentials with no path.\n\n### Scenario: Spot instance interrupted mid-training\nWithin the notice window you want:\n\n1. Interruption event captured by node termination handler or local agent.\n2. Pod marked for eviction or training process sent graceful shutdown.\n3. Final checkpoint or progress marker flushed.\n4. Scheduler resubmits onto replacement capacity.\n\nIf the checkpoint duration is longer than the notice window, the design is already wrong.\n\n## Observability\n- Identity:\n  - CloudTrail API failures.\n  - STS assume-role failures.\n  - Service-account to role mismatch events.\n- Network:\n  - VPC Flow Logs.\n  - Route-table and endpoint inventory drift.\n  - ALB/NLB healthy target counts by AZ.\n- Compute and orchestration:\n  - EC2 status checks.\n  - Node group scaling activity.\n  - Pod pending reasons and interruption events.\n- Control-plane and service metrics:\n  - CloudWatch alarms for ALB, NAT Gateway, EKS control plane, and S3 error rates.\n\nHigh-signal derived metrics:\n\n- Pod IP exhaustion risk:\n  - available subnet IPs vs projected max pods\n- Spot recovery efficiency:\n  - interrupted nodes vs successfully rescheduled pods within target window\n- IAM deploy failure rate:\n  - failed creates/updates caused by auth or `PassRole`\n\n## References\n- Amazon VPC User Guide: https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html\n- Security groups and network ACLs: https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Security.html\n- EC2 Instance Metadata Service: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html\n- EC2 accelerated computing instances: https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html\n- Amazon EKS IAM roles for service accounts: https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html\n- Amazon EKS Pod Identity: https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html\n- Amazon EKS Best Practices: https://aws.github.io/aws-eks-best-practices/\n- EC2 Spot interruption notices: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html\n\n## Labs\n**Hands-on Lab**\nCreate a small EKS cluster with one On-Demand node group and one Spot node group, then deploy a workload that accesses S3 with IRSA or EKS Pod Identity. Validate both credential delivery and pod rescheduling during a simulated Spot interruption.\n\nValidation criteria:\n- The pod can read or write the target S3 bucket without static credentials.\n- The workload remains available after one Spot node is interrupted or drained.\n\n**Incident Drill**\nBreak S3 access for one workload in three different ways: remove the IAM permission, remove the gateway endpoint route, and add a subnet NACL deny. Practice identifying the failure domain from the observable symptoms instead of guessing.\n\n**Design Prompt**\nDesign an AWS landing zone for an AI platform with separate accounts for shared services, experimentation, training, and production inference. Explain the VPC topology, identity model, and where you would allow internet egress.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "core-aws-request-path",
+      "title": "Core AWS request path",
+      "level": 3
+    },
+    {
+      "id": "concrete-aws-calibration-points",
+      "title": "Concrete AWS calibration points",
+      "level": 3
+    },
+    {
+      "id": "credential-path",
+      "title": "Credential path",
+      "level": 3
+    },
+    {
+      "id": "managed-kubernetes-control-split",
+      "title": "Managed Kubernetes control split",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "vpc-design-patterns",
+      "title": "VPC design patterns",
+      "level": 3
+    },
+    {
+      "id": "security-groups-vs-nacls",
+      "title": "Security groups vs NACLs",
+      "level": 3
+    },
+    {
+      "id": "iam-evaluation-and-role-passing",
+      "title": "IAM evaluation and role passing",
+      "level": 3
+    },
+    {
+      "id": "imdsv2",
+      "title": "IMDSv2",
+      "level": 3
+    },
+    {
+      "id": "ec2-instance-families-for-ai",
+      "title": "EC2 instance families for AI",
+      "level": 3
+    },
+    {
+      "id": "placement-groups-and-efa",
+      "title": "Placement groups and EFA",
+      "level": 3
+    },
+    {
+      "id": "eks-data-plane-identity",
+      "title": "EKS data-plane identity",
+      "level": 3
+    },
+    {
+      "id": "alb-vs-nlb",
+      "title": "ALB vs NLB",
+      "level": 3
+    },
+    {
+      "id": "cloudwatch-and-event-visibility",
+      "title": "CloudWatch and event visibility",
+      "level": 3
+    },
+    {
+      "id": "spot-operational-patterns",
+      "title": "Spot operational patterns",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-ec2-instance-cannot-reach-s3",
+      "title": "Scenario: EC2 instance cannot reach S3",
+      "level": 3
+    },
+    {
+      "id": "scenario-imdsv2-enforcement-breaks-bootstrapping",
+      "title": "Scenario: IMDSv2 enforcement breaks bootstrapping",
+      "level": 3
+    },
+    {
+      "id": "scenario-eks-pod-needs-s3-access",
+      "title": "Scenario: EKS pod needs S3 access",
+      "level": 3
+    },
+    {
+      "id": "scenario-spot-instance-interrupted-mid-training",
+      "title": "Scenario: Spot instance interrupted mid-training",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

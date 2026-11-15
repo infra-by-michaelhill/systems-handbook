@@ -1,0 +1,51 @@
+{
+  "id": "compute-platforms-hpc-storage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/hpc-storage",
+  "pagePath": "compute-platforms/hpc-storage.md",
+  "title": "HPC Storage",
+  "estimatedDuration": "16m",
+  "script": "A 200 GB checkpoint takes 8 minutes. The storage system's advertised bandwidth should finish it in under 2 minutes. Where are the other 6 minutes going? That question is where HPC storage becomes a compute platform problem instead of an infrastructure side note, because those 6 minutes are GPU-hours burning while no useful training happens.\n\nHPC and AI storage has two dominant planes, and most incidents come from confusing them. The throughput plane handles sustained and burst bandwidth for dataset reads and checkpoints. The metadata plane handles file open, stat, create, and lock operations at scale. Training jobs fail when either plane saturates. High raw disk bandwidth does not help if the metadata path is overloaded. A filesystem can show ample free capacity and still fail workloads because the metadata service is drowning in open calls from a many-small-file dataset. That distinction — throughput versus metadata — is the first diagnostic split for any storage incident.\n\nThe second principle is design around burst behavior, not averages. Checkpoint traffic is bursty and synchronized. A cluster might average 2 GB/s of write traffic, but every 30 minutes, 128 ranks all write 200 GB simultaneously, creating a burst that demands 50 GB/s for 4 seconds. Average write rate hides that peak entirely. If the storage tier can sustain 10 GB/s, those bursts stack up, each checkpoint takes 20 seconds instead of 4, and the compound effect over thousands of iterations is hours of lost training time.\n\nLet me walk through the storage tiers, because each one solves a different part of this problem. Lustre is the classic parallel filesystem for HPC. Its architecture separates the metadata path — MDS and MDT — from the data path, which is striped across OSS and OST targets. Wide striping across many OSTs increases aggregate bandwidth for large files, which is exactly what checkpoint writes need. But wrong striping can create hot targets or excess lock traffic. The operational discipline is setting directory-level stripe defaults for checkpoint outputs, using large shard files for training data to reduce metadata pressure, and avoiding tiny-file workloads directly on Lustre. When Lustre fails, the failure mode depends on which component goes down. An OST failure creates partial data path impact depending on layout and redundancy. An MDS failure stalls metadata operations cluster-wide — every file open, every stat, every create blocks. That is why MDS health is usually the higher-priority operational concern.\n\nNFS and scale-out NAS occupy a different part of the design space. NFS is often underestimated because it looks simple. But for model artifacts, shared software trees, metadata-light datasets, and moderate-scale inference clusters, NFS can be exactly the right answer. The key internal distinction is that NFS is a file protocol with server-mediated semantics, not a parallel filesystem with explicit client striping. That means metadata and data paths are more coupled, server CPU and network behavior matter more, and extreme fan-out checkpointing is usually worse than on parallel filesystems. ONTAP-style NAS systems add operational strengths — snapshots are cheap, data management is mature — but can exhibit latency spikes from controller failover, LIF placement hotspots, and background tiering work that changes latency shape even when capacity looks fine.\n\nGPFS takes yet another approach through its shared-disk model with NSD abstractions. It offers stronger consistency behavior and more robust metadata handling than Lustre for many workloads. GPFS is typically selected for metadata-heavy workflows, environments with existing IBM storage ecosystem integration, and situations where consistency semantics matter more than peak sequential throughput tuning flexibility.\n\nLocal NVMe changes the picture entirely by making data access a node-local queueing problem. NVMe is not just fast SSD. Its behavior comes from a queue-based command model designed for deep parallelism: multiple I/O submission and completion queue pairs, doorbell writes that notify the device of new work, and host-side interrupt behavior that can become CPU-locality sensitive. Queue depth and submission parallelism change achieved throughput materially. The difference between one busy queue and many balanced queues is visible in checkpoint and cache-stage behavior. For cluster operators, local NVMe serves as dataset cache, scratch space, checkpoint stage buffer, and spill space. The failure modes are not just media failure — they include thermal throttling on dense nodes, PCIe path issues reducing link width or speed, bad NUMA placement of I/O threads, and uneven per-node cache warmness causing straggler behavior across distributed jobs.\n\nThe practical storage pattern for AI training is a tiered hybrid. Stage dataset shards from a shared tier to local NVMe at job start. Train from the local cache. Checkpoint to the shared tier, then archive asynchronously to object storage. That pattern keeps the hot path fast and local, the checkpoint path parallel and durable, and the archive path cheap.\n\nCheckpoint strategy itself is a design decision with direct cost implications. Full checkpoints are simple and reliable but create the highest burst I/O pressure. Incremental checkpoints reduce bandwidth but add complexity and restore coupling. Distributed sharded checkpoints, where each rank writes its own shard in parallel, scale better if the filesystem and metadata path can sustain the file counts. The checkpoint cost formula is straightforward: checkpoint time equals checkpoint size divided by effective write bandwidth. But effective bandwidth depends on data layout, network contention, and metadata overhead, not just the storage system's peak spec.\n\nThe 200 GB checkpoint mystery from the opening is now diagnosable. Measure achieved write throughput during the checkpoint window, not the filesystem's theoretical max. Compare against the node NIC plus storage target aggregate. Check metadata ops latency — are millions of small files being created instead of a few large shards? Validate stripe policy on the checkpoint directory. And check whether multiple jobs are checkpointing simultaneously, creating synchronized storms. The 6 missing minutes are almost always in one of those places: metadata overhead, poor striping, network contention, or checkpoint storm collision.\n\nThe staff-level insight is that storage behavior directly controls delivered GPU efficiency. Poor storage design creates false compute bottlenecks — expensive GPUs idle waiting for data or checkpoint completion while every dashboard says the compute plane is healthy. And the most impactful changes are usually format and layout changes, not hardware replacement: convert tiny files to shard containers, stagger checkpoint windows across jobs, and tune stripe policy for checkpoint directories. Those changes often recover more GPU-hours than adding nodes.",
+  "sections": [
+    {
+      "title": "Two Planes: Throughput And Metadata",
+      "text": "Storage incidents start by confusing throughput with metadata. A filesystem with ample bandwidth can still fail workloads if the metadata service is drowning in open calls.",
+      "startPercent": 0
+    },
+    {
+      "title": "Design For Burst, Not Average",
+      "text": "Checkpoint traffic is synchronized and bursty. Average write rate hides peak stress, and the compound effect of slow checkpoints across thousands of iterations is hours of lost training.",
+      "startPercent": 10
+    },
+    {
+      "title": "Lustre: Striping And MDS Risk",
+      "text": "Lustre separates metadata from data across MDS and OSS/OST. Wide striping helps large writes. MDS failure stalls every file operation cluster-wide, making it the higher-priority concern.",
+      "startPercent": 22
+    },
+    {
+      "title": "NFS, ONTAP, And GPFS Fill Different Shapes",
+      "text": "NFS works for metadata-light workloads and artifacts. ONTAP adds snapshots and data management. GPFS handles mixed metadata and throughput. Each has different failure signatures.",
+      "startPercent": 38
+    },
+    {
+      "title": "Local NVMe Is A Queue Problem",
+      "text": "NVMe performance depends on submission parallelism, NUMA locality, and PCIe path quality. Straggler behavior from uneven per-node cache warmness affects distributed jobs.",
+      "startPercent": 52
+    },
+    {
+      "title": "The Tiered Hybrid Pattern",
+      "text": "Stage to local NVMe, train from cache, checkpoint to shared storage, archive to object. The pattern keeps the hot path fast and the checkpoint path durable.",
+      "startPercent": 66
+    },
+    {
+      "title": "Checkpoint Strategy Is A Cost Decision",
+      "text": "Full, incremental, and sharded checkpoints trade simplicity against I/O pressure. Effective bandwidth depends on layout, contention, and metadata, not peak spec.",
+      "startPercent": 78
+    },
+    {
+      "title": "Storage Controls GPU Efficiency",
+      "text": "Format changes, staggered checkpoint windows, and stripe tuning often recover more GPU-hours than adding compute nodes. Storage problems create false compute bottlenecks.",
+      "startPercent": 90
+    }
+  ]
+}

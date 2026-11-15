@@ -1,0 +1,62 @@
+{
+  "id": "systems-programming/labs/benchmark-regression-drill",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/labs/benchmark-regression-drill",
+  "pagePath": "systems-programming/labs/benchmark-regression-drill.md",
+  "title": "Incident Drill: Misleading Benchmark Win",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering",
+    "site-reliability-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "systems-programming/benchmarking-and-latency-measurement.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Misleading Benchmark Win\n\n**Type**: Incident Drill\n**Section**: systems-programming/benchmarking-and-latency-measurement.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAn optimization shows a 5x microbenchmark win and is shipped. Production improves only 3%, while p99 gets slightly worse under load. You need to identify which benchmark assumption was invalid.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/systems-programming/benchmark-regression\ncd ~/labs/systems-programming/benchmark-regression\ncat > evidence.txt <<'EOF'\nbenchmark model: single-threaded closed loop\nproduction workload: 16 threads with shared queue\nbenchmark data set fits in LLC\nproduction data set exceeds LLC\np50 improved\np99 worsened under burst load\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Name two benchmark mismatches\nPick the two strongest reasons the benchmark overstated real benefit.\n\n### Exercise 2: Explain the tail regression\nWhy can p50 improve while p99 worsens here?\n\n### Exercise 3: Choose the next measurement\nPick one:\n- rerun the same microbenchmark more times\n- add a production-like contention and working-set benchmark\n- ship to more users first\n- disable percentile reporting\n\n## Validation\nYou should conclude the benchmark question was too narrow: it ignored contention, queueing, and cache working-set effects that dominate production tail behavior.\n\n## Discussion\nThis drill is about discipline, not pessimism. Good benchmarking narrows unknowns; bad benchmarking manufactures certainty.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-name-two-benchmark-mismatches",
+      "title": "Exercise 1: Name two benchmark mismatches",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-tail-regression",
+      "title": "Exercise 2: Explain the tail regression",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-next-measurement",
+      "title": "Exercise 3: Choose the next measurement",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

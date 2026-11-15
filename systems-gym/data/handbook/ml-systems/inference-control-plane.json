@@ -1,0 +1,112 @@
+{
+  "id": "ml-systems/inference-control-plane",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-control-plane",
+  "pagePath": "ml-systems/inference-control-plane.md",
+  "title": "Inference Control Plane",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/foundations.md",
+    "service-architecture/foundations.md"
+  ],
+  "keyQuestions": [
+    "What is the operational difference between routing a request and assigning it to model capacity?",
+    "How do model registry, rollout, scheduler, and admission policy interact during inference changes?",
+    "Why do inference incidents often look like data-plane latency problems when the root cause is control-plane churn?",
+    "How should model versions, hardware classes, and tenancy be represented in routing policy?",
+    "What metadata must be consistent before a new model can receive production traffic?",
+    "When should capacity be reserved, overbooked, or dynamically assigned?",
+    "How do you roll back a bad model or runtime version without causing capacity collapse?",
+    "Which signals show the control plane is unstable even when serving pods are individually healthy?"
+  ],
+  "rawMarkdown": "# Inference Control Plane\n\n## Key Questions\n1. What is the operational difference between routing a request and assigning it to model capacity?\n2. How do model registry, rollout, scheduler, and admission policy interact during inference changes?\n3. Why do inference incidents often look like data-plane latency problems when the root cause is control-plane churn?\n4. How should model versions, hardware classes, and tenancy be represented in routing policy?\n5. What metadata must be consistent before a new model can receive production traffic?\n6. When should capacity be reserved, overbooked, or dynamically assigned?\n7. How do you roll back a bad model or runtime version without causing capacity collapse?\n8. Which signals show the control plane is unstable even when serving pods are individually healthy?\n\n## Mental Model\nThe inference data plane generates tokens or predictions. The inference control plane decides which model version runs where, on which hardware, for which tenants, with what limits, and under what rollout policy. Most large inference systems fail not because a single server crashes, but because the control plane causes bad placement, uneven routing, stale metadata, or unstable rollouts faster than operators can correct them.\n\n## Control Flow / Architecture\nTypical control-plane loop:\n\n1. Model artifact is registered with versioned metadata.\n2. Placement policy decides eligible hardware, regions, and runtime.\n3. Capacity manager allocates or scales serving pools.\n4. Router or gateway sends traffic by model, tenant, and priority.\n5. Health and SLO feedback adjust admission or rollback decisions.\n\nMajor control-plane components:\n- model registry\n- deployment controller\n- capacity allocator\n- routing policy engine\n- admission and quota service\n- metrics and rollback guardrails\n\n## Internal Mechanics\n### Metadata that must agree\n- model version\n- tokenizer and pre/post-processing version\n- runtime or engine version\n- hardware compatibility\n- memory and KV-cache requirements\n- rollout weight or traffic class\n\nPartial convergence across those fields creates silent badness:\n- wrong tokenizer with right model\n- right model on wrong memory class\n- new runtime with old kernel or driver assumptions\n\n### Routing dimensions\nUseful routing keys:\n- model name and version\n- tenant or project\n- latency class\n- context length or request size\n- region and hardware class\n\nRouting should not only choose a host. It should preserve fit between request shape and serving capacity.\n\n### Capacity assignment\nControl-plane policies commonly choose among:\n- fixed reserved pools\n- warm spare pools\n- autoscaled shared pools\n- dedicated tenant pools\n\nThe wrong policy appears as either high idle cost or constant cold-start and eviction churn.\n\nOperational timing anchors:\n- model load and engine warmup commonly land in the `30-120s` range for large models, depending on artifact size, storage path, and compile/warmup behavior.\n- health probes in the `5-10s` cadence range are common, but liveness and readiness must not mean the same thing for large-model serving.\n- drain windows in the `30-60s` range are typical when you need in-flight requests to finish and KV-backed sessions to clear safely.\n\n### Rollout mechanics\nInference rollout usually needs multiple gates:\n- artifact loads successfully\n- model health checks pass\n- latency and quality guardrails hold\n- memory headroom remains acceptable\n\nFor risky model or runtime changes, a small canary such as `~10%` of traffic for `~5m` is often enough to catch rollout-induced control-plane mistakes before the entire fleet reloads or churns.\n\nA rollback must unwind both traffic weight and capacity placement. Otherwise the system can “roll back” to a version that no longer has enough warm capacity.\n\n## Operational Relevance\n- Inference control planes are production schedulers with model-specific constraints.\n- Metadata consistency is as important as host health.\n- Rollout and rollback need to reason about warm capacity, tokenizer compatibility, and request-shape fit, not just binary version.\n- Stable control planes reduce p99 latency and capacity waste simultaneously because they avoid needless churn.\n\n## Debugging / Failure Scenarios\n### Scenario: p99 rises after model rollout, but serving pods look healthy\n- Often control-plane mismatch:\n  - requests routed to wrong hardware class\n  - cold pools received too much traffic\n  - KV-cache sizing mismatch after version change\n  - liveness passing while readiness is functionally false because model load, prefix cache warmup, or engine compile is still incomplete\n\n### Scenario: rollback executed, but errors continue\n- Check:\n  - router weights\n  - warm capacity on old version\n  - tokenizer/runtime sidecar version\n  - config propagation lag\n  - `ready` versus `desired` replica counts during the rollback window\n\n### Scenario: one tenant starves others during burst\n- Usually missing quota or priority isolation in control plane, not only data-plane overload.\n\n## Observability\n- routing weight and applied config version\n- model version by host and pool\n- admission rejects by tenant and model\n- cold-start rate and warm-pool availability\n- placement failures by hardware incompatibility\n- rollout progress and rollback latency\n- control-plane write rate versus convergence lag\n- `model_load_duration_seconds`\n- ready replicas versus desired replicas\n- canary error rate and latency delta versus baseline\n\nHigh-signal views:\n- intended versus applied serving topology\n- per-model pool saturation\n- config propagation lag during incidents\n\n## References\n- [ml-systems/inference-serving.md](inference-serving.md)\n- [service-architecture/sharding-discovery-and-config.md](../service-architecture/sharding-discovery-and-config.md)\n- [orchestration/kubernetes-scheduling.md](../orchestration/kubernetes-scheduling.md)\n- [cloud-infrastructure/kubernetes-at-scale.md](../cloud-infrastructure/kubernetes-at-scale.md)\n- [sre/change-management.md](../sre/change-management.md)\n\n## Labs\n- Design prompt: draw the control plane for one model-serving path in your environment and identify the exact metadata fields that must converge before traffic shifts safely.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "metadata-that-must-agree",
+      "title": "Metadata that must agree",
+      "level": 3
+    },
+    {
+      "id": "routing-dimensions",
+      "title": "Routing dimensions",
+      "level": 3
+    },
+    {
+      "id": "capacity-assignment",
+      "title": "Capacity assignment",
+      "level": 3
+    },
+    {
+      "id": "rollout-mechanics",
+      "title": "Rollout mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-p99-rises-after-model-rollout-but-serving-pods-look-healthy",
+      "title": "Scenario: p99 rises after model rollout, but serving pods look healthy",
+      "level": 3
+    },
+    {
+      "id": "scenario-rollback-executed-but-errors-continue",
+      "title": "Scenario: rollback executed, but errors continue",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-tenant-starves-others-during-burst",
+      "title": "Scenario: one tenant starves others during burst",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

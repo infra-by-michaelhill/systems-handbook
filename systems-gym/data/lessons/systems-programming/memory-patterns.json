@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-memory-patterns",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/memory-patterns",
+  "pagePath": "systems-programming/memory-patterns.md",
+  "title": "Memory Patterns",
+  "estimatedDuration": "10m",
+  "script": "The strong mental model for memory patterns is that most production memory incidents are lifetime-shape problems before they are allocator-tuning problems. Allocation policy, object lifetime distribution, and ownership semantics together decide both correctness and performance. That is why the same incident can contain a real bug like use-after-free and a performance pathology like fragmentation or garbage-collector pressure at the same time.\n\nThe important anchors tell you what not to assume. A process can show 8 GB of RSS with only about 2 GB of live data and still not have a leak. Large allocations historically around the 128 KB class often move to `mmap`, while smaller ones stay in heap-managed arenas. A Go service can show 10 ms GC pauses at peak simply because hot paths allocate too much or because pointer-rich structures made the collector do too much work. Those numbers tell you why memory debugging starts with classification, not with a new allocator.\n\nFailure usually looks like persistent RSS growth, allocator fragmentation that mimics a leak, CPU time disappearing into `shared_ptr` reference-count churn, or ASan pointing to a use-after-free. The first diagnostic move is to separate leak, fragmentation, and accounting confusion. Read `/proc/<pid>/smaps_rollup`, compare allocator stats such as `mallinfo2()` against object-level metrics, and inspect heap or allocation profiles before touching `GOGC` or swapping allocators. If the signal is a temporal memory bug, start from the ASan allocation, free, and violating-access stacks and build the lifetime graph from there.\n\nDecision guidance is about lifetime discipline. Use arena or pool allocators when objects really die together and whole-arena reset is a fit. Keep general-purpose allocators for heterogeneous long-lived objects. Switch from glibc to jemalloc or tcmalloc only after the lifetime model is already sane. Replace hot-path `shared_ptr` churn with `unique_ptr` or explicit ownership transfer when shared ownership is not semantically required. Good memory optimization starts by fixing the object graph, then choosing the allocator that matches it.",
+  "sections": [
+    {
+      "title": "Use The Lifetime-Shape Model",
+      "text": "Allocation policy and ownership matter, but the decisive question is whether object lifetimes match the allocator and runtime assumptions.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Memory Anchors",
+      "text": "An 8 GB RSS with 2 GB live data, the historical 128 KB `mmap` class boundary, and 10 ms GC pauses all show why raw memory size alone is not a diagnosis.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Fragmentation that mimics leaks, allocator retention, `shared_ptr` cache-line contention, and ASan UAF reports are the high-signal memory failure patterns.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Classify the incident with `/proc/<pid>/smaps_rollup`, allocator stats, and heap profiles first so you know whether to fix lifetime shape, collector pressure, or a real correctness bug.",
+      "startPercent": 80
+    }
+  ]
+}

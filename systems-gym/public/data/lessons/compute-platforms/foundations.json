@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-foundations",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/foundations",
+  "pagePath": "compute-platforms/foundations.md",
+  "title": "Compute Platforms Foundations",
+  "estimatedDuration": "8m",
+  "script": "This lesson sets the baseline for operating compute platforms. The key mental model is that schedulers, nodes, topology, and policy all shape whether free capacity is actually usable. A cluster can look underutilized in aggregate and still be operationally full for the workload that matters.\n\nStart by separating raw free resources from fit. A job that wants eight GPUs does not care whether the fleet has twenty free GPUs in total. It cares whether the right node shape, locality, policy, and topology exist at the same time. That is why fragmentation, reservations, and placement constraints matter as much as nominal capacity.\n\nThe next split is control plane versus data plane. Control-plane failures block new scheduling decisions, state reconciliation, or admission. Data-plane failures break running jobs through node, storage, or network trouble. Operators recover faster when they know which side they are on.\n\nThe practical goal of a compute platform is not only high utilization. It is predictable delivery of useful work. That means understanding queue behavior, topology sensitivity, and isolation boundaries well enough that users can reason about why jobs start, wait, or fail.",
+  "sections": [
+    {
+      "title": "Free Capacity Versus Usable Capacity",
+      "text": "Compute platforms fail when operators confuse aggregate free resources with resources that actually fit the job's shape, topology, and policy constraints.",
+      "startPercent": 0
+    },
+    {
+      "title": "Control Plane And Data Plane",
+      "text": "New scheduling and existing job execution are different operational surfaces, so incidents must separate scheduler continuity from node or runtime failure.",
+      "startPercent": 35
+    },
+    {
+      "title": "Useful Work Is The Goal",
+      "text": "Healthy platforms maximize predictable delivered work, not just nominal utilization numbers.",
+      "startPercent": 70
+    }
+  ]
+}

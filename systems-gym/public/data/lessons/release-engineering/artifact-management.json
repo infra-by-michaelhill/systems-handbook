@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-artifact-management",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/artifact-management",
+  "pagePath": "release-engineering/artifact-management.md",
+  "title": "Artifact Management",
+  "estimatedDuration": "8m",
+  "script": "Artifacts are the immutable outputs of builds. In practice that means container images, binaries, and model packages identified by content-addressable digests. The registry is not just storage. It is the distribution layer between CI and production, so registry correctness, retention policy, and provenance all affect runtime reliability.\n\nThe most important rule is simple: tags are mutable and digests are immutable. If production references a tag, it is referencing a pointer that can move. That creates mixed-fleet risk on restart, scale-out, or node replacement. Digest pinning removes that ambiguity. Build once and promote the same digest across environments rather than rebuilding from source for each stage.\n\nArtifact management also includes retention, garbage collection, signing, and pull performance. Large images slow node recovery. Weak retention can delete layers needed for future restarts. Missing provenance breaks trust in the build path. Operators should treat artifact policy as part of release safety, not as a registry housekeeping detail.",
+  "sections": [
+    {
+      "title": "Digest Over Tag",
+      "text": "Production should consume immutable digests, because mutable tags quietly create mixed-version fleets and rollback confusion.",
+      "startPercent": 0
+    },
+    {
+      "title": "Build Once Promote Many",
+      "text": "The same artifact should move through environments so release confidence is tied to one tested build, not a series of rebuilds.",
+      "startPercent": 37
+    },
+    {
+      "title": "Registry Policy Is Reliability Policy",
+      "text": "Retention, provenance, and pull performance all affect whether the right bytes are available when the fleet needs them.",
+      "startPercent": 73
+    }
+  ]
+}

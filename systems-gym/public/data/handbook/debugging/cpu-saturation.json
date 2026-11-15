@@ -1,0 +1,68 @@
+{
+  "id": "debugging/cpu-saturation",
+  "topic": "debugging",
+  "pageId": "debugging/cpu-saturation",
+  "pagePath": "debugging/cpu-saturation.md",
+  "title": "syscall-heavy workload check",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# syscall-heavy workload check\n\n## Scenario\nCPU usage remains >90% with throughput plateau, rising latency jitter, or low IPC despite high utilization.\n\nUseful calibration:\n- Sustained CPU above ~85% on a latency-sensitive tier usually means little burst headroom remains.\n- Runnable tasks persistently above core count means real queueing; above roughly `2x` core count usually means users will feel it.\n- One core pinned near 100% with near-zero useful throughput often points to spin or busy-wait behavior, not healthy saturation.\n\n## Fast Triage\n- First 5 minutes:\n  - Verify this is saturation, not harmless high utilization.\n  - Identify hottest process(es) and impacted cores.\n- First 15 minutes:\n  - Profile hot functions and measure IPC/cache behavior.\n  - Check scheduler queueing and cgroup throttling.\n- First hour:\n  - Confirm root cause class (algorithm, lock, memory bound, IRQ, throttle).\n  - Apply mitigation (traffic shed, scale, config rollback, affinity/limit fix).\n\n## Decision Tree\n1. True CPU saturation from workload growth.\n2. Lock contention causing busy wait and low useful work.\n3. Memory-bound execution (low IPC, high LLC miss).\n4. cgroup CPU throttling capping effective CPU.\n5. Kernel/interrupt overhead (sys%/IRQ storm).\n6. Scheduler imbalance/NUMA migration overhead.\n\n## High-Signal Commands\n1. Distinguish utilization from saturation.\n\n```bash\nvmstat 1 5\nsar -q 1 5\n```\n\nIf run queue (`r`) persistently exceeds available cores, saturation likely. High utilization with low run queue may be healthy. If load average is far above CPU count while actual CPU usage stays modest, suspect blocked tasks or scheduler pathologies rather than \"not enough CPU.\"\n\n2. Identify top CPU consumers.\n\n```bash\ntop -H -p <pid>\npidstat -u -p ALL 1 5\n```\n\nIf one process/thread dominates, scope to that path.\n\n3. Capture CPU hotspot profile.\n\n```bash\nperf record -g -p <pid> -- sleep 30\nperf report\n```\n\nIf single function dominates, investigate algorithm/data path first.\nIf profiles show spin, atomic, futex-adjacent, or scheduler functions dominating while useful throughput is flat, suspect contention or busy-wait.\n\n4. Check IPC and cache misses.\n\n```bash\nperf stat -p <pid> -e cycles,instructions,cache-misses,LLC-load-misses,context-switches -- sleep 20\n```\n\nInterpretation:\n- IPC < 1 with high miss rate -> memory-bound.\n- IPC high but CPU maxed -> compute-bound.\n\n5. Check scheduler pressure and context switches.\n\n```bash\ncat /proc/<pid>/status | egrep 'voluntary_ctxt_switches|nonvoluntary_ctxt_switches'\nperf sched record -p <pid> -- sleep 15\nperf sched latency\n```\n\nHigh involuntary switches and long scheduling latency indicate contention/preemption pressure.\n\n6. Check cgroup CPU throttling.\n\n```bash\ncat /sys/fs/cgroup/<group>/cpu.stat\n```\n\nIf `throttled_usec` or `nr_throttled` rising quickly, CPU limit policy is bottleneck.\n\n7. Split user vs system CPU.\n\n```bash\nmpstat -P ALL 1 5\npidstat -w -p <pid> 1 5\n```\n\nHigh sys% suggests syscall-heavy path, lock/futex contention, or network/storage kernel overhead.\n\n8. Check lock contention.\n\n```bash\nperf lock record -p <pid> -- sleep 10\nperf lock report\n```\n\nIf lock wait dominates, optimize critical section or sharding before scaling blindly.\n\n9. Check interrupt load and affinity.\n\n```bash\ncat /proc/interrupts\nmpstat -P ALL 1 5\n```\n\nIf one core handles disproportionate NIC/storage IRQs, rebalance IRQ affinity/coalescing.\n\n10. Consider mitigation overhead effects.\n\n```bash\n# syscall-heavy workload check\nperf stat -p <pid> -e syscalls:sys_enter_read,syscalls:sys_enter_write -- sleep 10\n```\n\nHigh syscall density may be sensitive to kernel mitigations and context-switch overhead.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| Algorithmic hotspot | `perf report` dominated by one user-space function | Optimize algorithm/data structure | Continuous profile regression checks |\n| Lock contention | `perf lock` wait hotspots, futex-heavy profiles | Reduce lock scope, shard state, lock-free where justified | Contention tests under peak load |\n| Memory-bound execution | Low IPC + high LLC miss | Improve locality, prefetch/layout tuning | Cache-aware design reviews |\n| CPU throttling | `cpu.stat` throttled counters increasing | Raise limits / tune requests | CPU limit policy aligned to workload |\n| IRQ storm | High softirq/irq on limited cores | Rebalance IRQ affinity, tune NIC settings | Host tuning baselines and IRQ alerts |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- Throughput/latency SLO breach persists >15 minutes without narrowing.\n- Kernel/driver/IRQ anomalies suspected.\n- Multi-service cascade likely from shared CPU starvation.\n\nEscalate to:\n- Service owner for hotspot/lock fixes.\n- Platform team for cgroup and host scheduling policy.\n- Kernel/network specialist for IRQ/syscall-heavy regressions.\n\nBring:\n- `perf` artifacts (record/report summary).\n- IPC/cache and run-queue metrics.\n- cgroup throttle counters.\n- Confirmed/rejected hypothesis branches.\n\n## Debrief\n- Was saturation distinguished from high utilization early?\n- Which metric predicted incident earliest (run queue, IPC, throttle)?\n- Was lock contention visible in standard dashboards?\n- Did autoscaling trigger appropriately or hide root cause?\n- What benchmark/regression test should be added?\n\n## References\n- [linux/ebpf-and-perf.md](../linux/ebpf-and-perf.md)\n- [linux/scheduler.md](../linux/scheduler.md)\n- [hardware/hardware-observability.md](../hardware/hardware-observability.md)\n- [systems-programming/performance-engineering.md](../systems-programming/performance-engineering.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

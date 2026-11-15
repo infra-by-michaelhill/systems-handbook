@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-papers-systems-performance",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-systems-performance",
+  "pagePath": "foundational-texts/papers-systems-performance.md",
+  "title": "Papers Systems Performance",
+  "estimatedDuration": "7m",
+  "script": "Performance papers are useful because they stop tuning from becoming superstition. They give you bounding models for what can matter before you dive into counters and profilers.\n\nRoofline teaches you to ask whether a kernel is compute-bound or bandwidth-bound. Amdahl reminds you that strong scaling is capped by the serial fraction, no matter how much hardware you add. The Memory Wall literature reminds you that moving data often costs more than doing arithmetic. NUMA literature reminds you that locality and placement can dominate performance even when aggregate CPU metrics look healthy.\n\nThese models do not replace measurement. They tell you which classes of optimization are plausible. If a workload is clearly memory-bound, you should spend effort on locality and bytes moved rather than debating micro-optimizations in arithmetic. If the effective serial fraction is large, adding more GPUs or cores will not fix the schedule. If remote memory traffic dominates, CPU-only dashboards will lie to you.\n\nThe right way to use these papers is as triage tools. Before changing code or hardware policy, ask what the theoretical ceiling says. Then measure whether reality is consistent with that ceiling. This habit keeps performance engineering grounded in first principles rather than cargo-cult tuning.",
+  "sections": [
+    {
+      "title": "Models Before Tuning",
+      "text": "Performance papers provide ceilings and tradeoff models that help you decide what kind of optimization can matter before you start tweaking details.",
+      "startPercent": 0
+    },
+    {
+      "title": "Movement Often Dominates",
+      "text": "Many regressions are driven by bandwidth, locality, or serialization limits rather than by raw arithmetic throughput.",
+      "startPercent": 35
+    },
+    {
+      "title": "Use Theory To Guide Measurement",
+      "text": "The goal is to combine first-principles bounds with real counters so performance work stays disciplined instead of speculative.",
+      "startPercent": 71
+    }
+  ]
+}

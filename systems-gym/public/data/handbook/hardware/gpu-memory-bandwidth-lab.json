@@ -1,0 +1,96 @@
+{
+  "id": "hardware/labs/gpu-memory-bandwidth-lab",
+  "topic": "hardware",
+  "pageId": "hardware/labs/gpu-memory-bandwidth-lab",
+  "pagePath": "hardware/labs/gpu-memory-bandwidth-lab.md",
+  "title": "Lab: GPU Memory Bandwidth",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "hardware/gpu-architecture.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: GPU Memory Bandwidth\n\n**Type**: Hands-on Lab\n**Section**: hardware/gpu-architecture.md\n**Difficulty**: Intermediate\n**Time**: 30–45 min\n**Requirements**: 1× NVIDIA GPU with ≥8 GB VRAM (preferred); CPU-only fallback with numpy\n\n## Objective\n\nMeasure memory bandwidth at array sizes from 1 KB to 1 GB and observe the transition from L2-cache-bound (flat, fast) to HBM-bound (plateau at peak bandwidth). You will identify the L2 cache capacity of your GPU from the bandwidth curve shape alone, compare your measured peak against the HBM spec, and understand why this bandwidth ceiling — not compute — is the binding constraint for memory-bound operations like single-token decode in inference.\n\n## Prerequisites\n\n### Software\n\n```bash\npip install torch==2.2.0 numpy matplotlib\n```\n\nVerify CUDA:\n```bash\npython -c \"import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'no GPU')\"\n```\n\n### Hardware\n\n- **GPU path**: any NVIDIA GPU with ≥8 GB VRAM. Results most interesting on A100 or H100; consumer GPUs (RTX 3090, 4090) also work.\n- **CPU fallback**: any machine with ≥16 GB RAM; measures DRAM bandwidth instead of HBM.\n\n### Prior Reading\n\n- [GPU Architecture](../gpu-architecture.md) — HBM, L2 cache, memory hierarchy, roofline model\n\n## Setup\n\n```bash\nmkdir -p ~/labs/gpu-membw && cd ~/labs/gpu-membw\n```\n\n## Exercises\n\n### Exercise 1: Run the bandwidth sweep\n\n```bash\ncat > membw_bench.py << 'EOF'\n\"\"\"\nGPU memory bandwidth benchmark.\nSweeps array sizes from 1 KB to 1 GB; measures copy bandwidth at each size.\n\"\"\"\nimport torch\nimport time\nimport math\n\nDEVICE = \"cuda\" if torch.cuda.is_available() else \"cpu\"\nDTYPE  = torch.float32  # 4 bytes per element\nWARMUP = 20\nITERS  = 100\n\n# Known HBM peak bandwidth (GB/s) for common GPUs — update for your hardware\nGPU_SPECS = {\n    \"H100 SXM5\":     3350,\n    \"A100-SXM4-80GB\": 2000,\n    \"A100-SXM4-40GB\": 1555,\n    \"A10\":             600,\n    \"V100-SXM2-32GB\":  900,\n    \"RTX 4090\":        1008,\n    \"RTX 3090\":         936,\n}\n\nif DEVICE == \"cuda\":\n    gpu_name = torch.cuda.get_device_name(0)\n    # Try to match name to spec\n    peak_bw = None\n    for spec_name, bw in GPU_SPECS.items():\n        if any(part in gpu_name for part in spec_name.split(\"-\")):\n            peak_bw = bw\n            break\n    if peak_bw is None:\n        peak_bw = 1000  # fallback guess — update manually\n    print(f\"GPU: {gpu_name}\")\n    print(f\"Theoretical HBM peak: {peak_bw} GB/s (update GPU_SPECS if wrong)\")\nelse:\n    peak_bw = 50  # typical DRAM bandwidth\n    print(f\"Device: CPU  |  Expected DRAM peak: ~{peak_bw} GB/s\")\n\nprint()\n\ndef bench_copy(num_bytes):\n    \"\"\"Measure bandwidth for a device-to-device copy of num_bytes.\"\"\"\n    numel = num_bytes // 4  # float32\n    src = torch.ones(numel, dtype=DTYPE, device=DEVICE)\n    dst = torch.empty(numel, dtype=DTYPE, device=DEVICE)\n\n    # Warmup\n    for _ in range(WARMUP):\n        dst.copy_(src)\n    if DEVICE == \"cuda\":\n        torch.cuda.synchronize()\n\n    # Timed runs\n    if DEVICE == \"cuda\":\n        start_event = torch.cuda.Event(enable_timing=True)\n        end_event   = torch.cuda.Event(enable_timing=True)\n        start_event.record()\n        for _ in range(ITERS):\n            dst.copy_(src)\n        end_event.record()\n        torch.cuda.synchronize()\n        elapsed_s = start_event.elapsed_time(end_event) / 1000  # ms → s\n    else:\n        t0 = time.perf_counter()\n        for _ in range(ITERS):\n            dst.copy_(src)\n        elapsed_s = time.perf_counter() - t0\n\n    # Each copy reads src and writes dst → 2 × num_bytes transferred\n    bytes_transferred = 2 * num_bytes * ITERS\n    bw_gbs = bytes_transferred / elapsed_s / 1e9\n    return bw_gbs\n\nprint(f\"{'Size':>12}  {'BW (GB/s)':>10}  {'% of peak':>10}  {'Cache?':>8}\")\nprint(\"-\" * 50)\n\nresults = []\nfor exp in range(10, 31):  # 1 KB to 1 GB\n    num_bytes = 2 ** exp\n    if num_bytes > 1 * 1024**3:\n        break\n    bw = bench_copy(num_bytes)\n    pct = bw / peak_bw * 100\n    size_str = f\"{num_bytes // 1024} KB\" if num_bytes < 1024**2 else f\"{num_bytes // 1024**2} MB\"\n    # Classify: if bandwidth is >>peak_bw, it's L2 cached; if ≈peak_bw, it's HBM\n    cache_label = \"L2\" if bw > peak_bw * 1.5 else (\"HBM\" if pct > 60 else \"HBM\")\n    print(f\"{size_str:>12}  {bw:>10.1f}  {pct:>9.1f}%  {cache_label:>8}\")\n    results.append((num_bytes, bw, pct))\n\nprint()\npeak_measured = max(r[1] for r in results)\nprint(f\"Peak measured bandwidth: {peak_measured:.1f} GB/s  ({peak_measured/peak_bw*100:.1f}% of spec)\")\n\n# Save for plotting\nimport json\nwith open(\"membw_results.json\", \"w\") as f:\n    json.dump({\"results\": results, \"peak_bw\": peak_bw, \"device\": str(DEVICE)}, f)\nprint(\"Results saved to membw_results.json\")\nEOF\n\npython membw_bench.py\n```\n\nExpected output on an A100-80GB:\n```\nGPU: NVIDIA A100-SXM4-80GB\nTheoretical HBM peak: 2000 GB/s\n\n        Size   BW (GB/s)   % of peak    Cache?\n--------------------------------------------------\n        1 KB    7842.3     392.1%        L2\n        2 KB    8103.1     405.2%        L2\n        4 KB    8241.8     412.1%        L2\n        8 KB    8318.4     415.9%        L2\n       16 KB    8409.2     420.5%        L2\n       32 KB    8512.1     425.6%        L2\n       64 KB    8198.3     409.9%        L2\n      128 KB    6841.2     342.1%        L2\n      256 KB    4122.4     206.1%        L2\n      512 KB    2817.6     140.9%        L2\n        1 MB    2143.8     107.2%        L2\n        2 MB    1976.4      98.8%       HBM\n        4 MB    1921.3      96.1%       HBM\n        8 MB    1907.8      95.4%       HBM\n       16 MB    1891.2      94.6%       HBM\n       32 MB    1884.7      94.2%       HBM\n      256 MB    1878.3      93.9%       HBM\n     1024 MB    1876.1      93.8%       HBM\n\nPeak measured bandwidth: 8512.1 GB/s  (425.6% of HBM spec)\n```\n\n**What to observe**:\n- Small arrays (< ~1 MB): bandwidth far exceeds HBM spec → data is served from L2 cache, not HBM. The A100 has 40 MB of L2 cache; arrays smaller than ~40 MB fit entirely in L2.\n- Large arrays (> ~2 MB): bandwidth plateaus near the HBM spec. This is the true HBM bandwidth ceiling.\n- The transition point identifies your GPU's effective L2 cache capacity.\n\n> **Note**: the \"% of peak\" column exceeds 100% for L2-cached data because the spec is HBM bandwidth, not L2 bandwidth. L2 bandwidth is typically 4–10× higher than HBM bandwidth.\n\n### Exercise 2: Identify the L2 cache capacity from the curve\n\n```python\npython3 - << 'EOF'\nimport json\n\nwith open(\"membw_results.json\") as f:\n    data = json.load(f)\n\nresults = data[\"results\"]\npeak_bw = data[\"peak_bw\"]\n\n# Find the inflection point: where bandwidth first drops below 2× HBM peak\n# (i.e., transitions from L2-dominated to HBM-dominated)\nl2_boundary = None\nfor i in range(1, len(results)):\n    _, bw, _ = results[i]\n    _, prev_bw, _ = results[i-1]\n    if bw < peak_bw * 1.5 and prev_bw >= peak_bw * 1.5:\n        size_bytes = results[i][0]\n        l2_boundary = size_bytes\n        print(f\"L2→HBM transition at: {size_bytes // 1024**2} MB ({size_bytes:,} bytes)\")\n        break\n\nif l2_boundary is None:\n    print(\"No L2→HBM transition found — all sizes may be HBM-bound (very large L2, or no L2)\")\n\n# L2 cache sizes for common GPUs:\nprint()\nprint(\"Reference L2 cache sizes:\")\nprint(\"  H100 SXM5:       50 MB\")\nprint(\"  A100-SXM4-80GB:  40 MB\")\nprint(\"  A10:             24 MB\")\nprint(\"  V100-SXM2:        6 MB\")\nprint(\"  RTX 4090:        72 MB\")\nprint(\"  RTX 3090:         6 MB\")\nEOF\n```\n\n### Exercise 3: Understand the operational implication for inference\n\n```python\npython3 - << 'EOF'\nimport json\n\nwith open(\"membw_results.json\") as f:\n    data = json.load(f)\n\npeak_hbm_gbs = data[\"peak_bw\"]\n\nprint(\"Memory-bandwidth bound operations at inference time:\")\nprint()\n\n# KV cache read per decode step for various models\n# Each decode step reads all KV cache for in-flight requests\nmodels = [\n    (\"Llama-3 8B\",   32,  8, 128),   # layers, kv_heads, head_dim\n    (\"Llama-3 70B\",  80,  8, 128),\n    (\"Llama-3 405B\", 126, 8, 128),\n    (\"GPT-4 class\",  96, 16, 128),\n]\n\nprint(f\"{'Model':20s}  {'KV/token (KB)':>13}  {'Max tok/s @ 1 req':>18}  {'Max tok/s @ 32 req':>19}\")\nprint(\"-\" * 78)\nfor name, layers, kv_heads, head_dim in models:\n    kv_bytes_per_token = 2 * layers * kv_heads * head_dim * 2  # BF16\n    kv_kb = kv_bytes_per_token / 1024\n\n    # At 1 request with 2048-token context: read kv_bytes_per_token * 2048 bytes\n    ctx = 2048\n    bytes_per_step_1req = kv_bytes_per_token * ctx\n    tok_per_sec_1req = (peak_hbm_gbs * 1e9) / bytes_per_step_1req\n\n    # At 32 concurrent requests, 2048 context each\n    bytes_per_step_32req = kv_bytes_per_token * ctx * 32\n    tok_per_sec_32req = (peak_hbm_gbs * 1e9) / bytes_per_step_32req\n\n    print(f\"{name:20s}  {kv_kb:13.1f}  {tok_per_sec_1req:18,.0f}  {tok_per_sec_32req:19,.0f}\")\n\nprint()\nprint(f\"(Using measured HBM peak: {peak_hbm_gbs} GB/s)\")\nprint()\nprint(\"Interpretation:\")\nprint(\"  Single request decode is severely memory-bandwidth bound.\")\nprint(\"  Batching 32 requests together amortizes the KV cache load —\")\nprint(\"  the GPU reads KV cache once and produces 32 tokens, not 1.\")\nprint(\"  This is why throughput scales with batch size up to compute-bound regime.\")\nEOF\n```\n\nExpected output (A100, 2000 GB/s):\n```\nMemory-bandwidth bound operations at inference time:\n\nModel                 KV/token (KB)   Max tok/s @ 1 req  Max tok/s @ 32 req\n------------------------------------------------------------------------------\nLlama-3 8B                      1.0          1,953,125              61,035\nLlama-3 70B                     5.0            390,625              12,207\nLlama-3 405B                   16.1            124,014               3,875\nGPT-4 class                    12.0            162,760               5,086\n\n(Using measured HBM peak: 2000 GB/s)\n\nInterpretation:\n  Single request decode is severely memory-bandwidth bound.\n  Batching 32 requests together amortizes the KV cache load —\n  the GPU reads KV cache once and produces 32 tokens, not 1.\n  This is why throughput scales with batch size up to compute-bound regime.\n```\n\n### Exercise 4: Plot the bandwidth curve (optional, requires matplotlib)\n\n```python\npython3 - << 'EOF'\nimport json, matplotlib.pyplot as plt, math\n\nwith open(\"membw_results.json\") as f:\n    data = json.load(f)\n\nresults = data[\"results\"]\npeak_bw = data[\"peak_bw\"]\n\nsizes_mb = [r[0] / 1024**2 for r in results]\nbws = [r[1] for r in results]\n\nfig, ax = plt.subplots(figsize=(10, 5))\nax.semilogx(sizes_mb, bws, 'b-o', markersize=5, label='Measured bandwidth')\nax.axhline(y=peak_bw, color='r', linestyle='--', label=f'HBM spec ({peak_bw} GB/s)')\nax.axhline(y=peak_bw * 2, color='orange', linestyle=':', alpha=0.5, label='2× HBM (L2 threshold)')\n\nax.set_xlabel('Array size (MB, log scale)')\nax.set_ylabel('Bandwidth (GB/s)')\nax.set_title('GPU Memory Bandwidth vs Array Size')\nax.legend()\nax.grid(True, alpha=0.3)\nax.set_xscale('log', base=2)\n\nplt.tight_layout()\nplt.savefig('membw_curve.png', dpi=150)\nprint(\"Saved membw_curve.png\")\nEOF\n```\n\nThe plot shows a characteristic shape:\n- **Flat high plateau** (small sizes): L2 cache bandwidth, 4–10× HBM spec\n- **Steep drop**: L2 cache capacity exceeded; data must come from HBM\n- **Lower plateau** (large sizes): HBM bandwidth ceiling\n\n### Exercise 5: CPU DRAM baseline (no GPU required)\n\n```python\npython3 - << 'EOF'\n\"\"\"\nDRAM bandwidth benchmark using numpy — CPU-only fallback.\n\"\"\"\nimport numpy as np\nimport time\n\nprint(\"CPU DRAM bandwidth benchmark (numpy)\")\nprint()\nprint(f\"{'Size':>12}  {'BW (GB/s)':>10}  {'Note'}\")\nprint(\"-\" * 45)\n\nfor exp in range(10, 30):\n    num_bytes = 2 ** exp\n    if num_bytes > 512 * 1024**2:\n        break\n    numel = num_bytes // 4\n    src = np.ones(numel, dtype=np.float32)\n    dst = np.empty(numel, dtype=np.float32)\n\n    ITERS = max(5, 500 // (num_bytes // 1024))\n    t0 = time.perf_counter()\n    for _ in range(ITERS):\n        np.copyto(dst, src)\n    elapsed = time.perf_counter() - t0\n\n    bw = 2 * num_bytes * ITERS / elapsed / 1e9\n    size_str = f\"{num_bytes // 1024} KB\" if num_bytes < 1024**2 else f\"{num_bytes // 1024**2} MB\"\n    note = \"L3 cache\" if num_bytes < 32 * 1024**2 else \"DRAM\"\n    print(f\"{size_str:>12}  {bw:>10.1f}  {note}\")\nEOF\n```\n\nExpected (modern laptop):\n```\nCPU DRAM bandwidth benchmark (numpy)\n\n        Size   BW (GB/s)  Note\n---------------------------------------------\n        1 KB     4821.3  L3 cache\n        4 KB     4918.7  L3 cache\n       64 KB     4203.1  L3 cache\n      512 KB     3812.4  L3 cache\n        4 MB     1024.3  L3 cache\n       16 MB       42.1  DRAM\n       64 MB       38.7  DRAM\n      256 MB       39.2  DRAM\n```\n\nCPU DRAM bandwidth (~40 GB/s) is 50× less than A100 HBM (~2000 GB/s) and 80× less than H100 HBM (~3350 GB/s). This is why moving inference from CPU to GPU is not merely faster — it changes which operations are feasible at all.\n\n## Validation\n\n```bash\npython3 - << 'EOF'\nimport json, sys\n\nwith open(\"membw_results.json\") as f:\n    data = json.load(f)\n\nresults = data[\"results\"]\npeak_bw = data[\"peak_bw\"]\ndevice = data[\"device\"]\n\npeak_measured = max(r[1] for r in results)\n\nif device == \"cpu\":\n    print(f\"CPU DRAM peak measured: {peak_measured:.1f} GB/s\")\n    print(\"PASS: CPU baseline complete (GPU required for HBM spec comparison)\")\n    sys.exit(0)\n\npct = peak_measured / peak_bw * 100\nprint(f\"Peak HBM bandwidth measured: {peak_measured:.1f} GB/s\")\nprint(f\"HBM spec peak:               {peak_bw:.0f} GB/s\")\nprint(f\"Utilization:                 {pct:.1f}%\")\n\nif pct < 70:\n    print(f\"FAIL: achieved only {pct:.1f}% of spec — expected ≥70%\")\n    print(\"Check: is another process using the GPU? Is the GPU in power-save mode?\")\n    print(\"Check: nvidia-smi -q -d PERFORMANCE for clock throttle state\")\nelse:\n    print(f\"PASS: {pct:.1f}% of HBM spec peak\")\n\n# Check L2 transition was observed\nhigh_bw_sizes = [r for r in results if r[1] > peak_bw * 1.5]\nif high_bw_sizes:\n    print(f\"PASS: L2 cache effect observed (bandwidth {high_bw_sizes[0][1]:.0f} GB/s > 1.5× HBM spec at small sizes)\")\nelse:\n    print(\"NOTE: L2 cache effect not clearly visible — may need smaller array sizes or different GPU\")\nEOF\n```\n\n## Teardown\n\n```bash\ncd ~\nrm -rf ~/labs/gpu-membw\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **L2 cache bandwidth is 4–10× HBM bandwidth.** Small arrays that fit in L2 are served at far higher bandwidth than the HBM spec suggests. The cache inflection point directly reveals L2 capacity — a useful diagnostic when you don't have the GPU spec sheet.\n\n2. **HBM bandwidth saturates at a surprisingly small array size.** For an A100, arrays larger than ~2 MB hit the HBM ceiling. Most neural network weight matrices and KV cache tensors are far larger than this — they are all HBM-bound.\n\n3. **Measured peak is 90–95% of spec, not 100%.** The remaining gap is overhead: kernel launch latency, memory controller scheduling, and the fact that a simple copy doesn't perfectly saturate all HBM channels simultaneously. In production training, achieved bandwidth is typically 70–85% of spec due to access pattern irregularities.\n\n4. **Single-request inference is severely memory-bandwidth bound.** The inference math in Exercise 3 shows that a single request at 2048 context uses only a tiny fraction of available compute while saturating memory bandwidth. Batching multiple requests is the primary lever for improving GPU utilization at inference time — and HBM bandwidth is the ceiling that batching allows you to amortize.\n\n**Production implication**: when a model deployment is underperforming, measure whether the workload is compute-bound or memory-bandwidth-bound using this technique. If achieved bandwidth is near the HBM ceiling and GPU SM utilization is low, the bottleneck is memory bandwidth — batching, quantization (fewer bytes/token), or speculative decoding are the right interventions. If SM utilization is high and bandwidth is low, you have a compute bottleneck and need more FLOP/s or model distillation.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "hardware",
+      "title": "Hardware",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-run-the-bandwidth-sweep",
+      "title": "Exercise 1: Run the bandwidth sweep",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-l2-cache-capacity-from-the-curve",
+      "title": "Exercise 2: Identify the L2 cache capacity from the curve",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-understand-the-operational-implication-for-inference",
+      "title": "Exercise 3: Understand the operational implication for inference",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-plot-the-bandwidth-curve-optional-requires-matplotlib",
+      "title": "Exercise 4: Plot the bandwidth curve (optional, requires matplotlib)",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-cpu-dram-baseline-no-gpu-required",
+      "title": "Exercise 5: CPU DRAM baseline (no GPU required)",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

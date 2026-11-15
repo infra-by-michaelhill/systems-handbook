@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-gpu-clusters",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-clusters",
+  "pagePath": "compute-platforms/gpu-clusters.md",
+  "title": "GPU Clusters",
+  "estimatedDuration": "8m",
+  "script": "This lesson explains why GPU clusters are not just CPU clusters with expensive accelerators. GPU fleets are shaped by topology, memory pressure, interconnect behavior, and capacity fragmentation in ways that make ordinary scheduling instincts incomplete.\n\nA good operator starts with the job shape. How many GPUs, what locality, which network path, and what checkpoint or restart tolerance does the workload need? That determines whether the cluster should optimize for latency-sensitive inference, tightly coupled training, or shared batch throughput.\n\nThe next mental move is to separate allocated GPUs from useful GPUs. A cluster can show high occupancy while wasting time in collectives, starving on input pipelines, or scheduling jobs onto poor network layouts. That is why delivered useful GPU-hours are usually more informative than simple allocation counts.\n\nGPU clusters also force discipline around node classes and policy. If training, inference, and system work all land on the same generalized pool, expensive hardware turns into a noisy shared substrate. Pool design, topology awareness, and health gates are what keep the fleet economically and operationally coherent.",
+  "sections": [
+    {
+      "title": "Job Shape Drives Platform Shape",
+      "text": "GPU cluster operations begin by matching workload locality, scale, and restart tolerance to the right placement and capacity model.",
+      "startPercent": 0
+    },
+    {
+      "title": "Allocated Is Not Useful",
+      "text": "High occupancy can still hide bad topology, slow collectives, data starvation, or poor delivered throughput.",
+      "startPercent": 37
+    },
+    {
+      "title": "Policy Protects Expensive Hardware",
+      "text": "Separate pools, health gates, and workload classes keep specialized GPU fleets from degrading into noisy general-purpose infrastructure.",
+      "startPercent": 72
+    }
+  ]
+}

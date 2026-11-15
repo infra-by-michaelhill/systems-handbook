@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-trees-graphs",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/trees-graphs",
+  "pagePath": "software-engineering/trees-graphs.md",
+  "title": "Trees and Graphs",
+  "estimatedDuration": "7m",
+  "script": "Trees and graphs are relationship models. The main implementation work is choosing a representation that makes edges obvious, picking the right traversal frontier, and maintaining visited or component state correctly. Trees feel simpler because recursive structure is natural. General graphs force more explicit state because revisits, cycles, and disconnected components are normal.\n\nBreadth-first search is the right shortest-path tool for unweighted graphs because it explores in layers. Depth-first search is often simpler for reachability, component discovery, and recursive structure. Topological ordering adds another useful pattern: if indegree never reaches zero for some nodes, the dependency graph has a cycle.\n\nThese ideas show up constantly in systems work. Dependency ordering, rollout planning, ownership graphs, and configuration reachability all map naturally to graph reasoning. The useful habit is to be precise about representation and visited-state timing before you start traversing.",
+  "sections": [
+    {
+      "title": "Relationships Need Representation",
+      "text": "Good graph work starts with choosing whether adjacency, edges, or some other structure best exposes the problem.",
+      "startPercent": 0
+    },
+    {
+      "title": "Traversal Matches Goal",
+      "text": "BFS, DFS, and indegree-driven traversal answer different operational questions and fail differently when state is mishandled.",
+      "startPercent": 37
+    },
+    {
+      "title": "Systems Work Is Full Of Graphs",
+      "text": "Dependencies, rollout order, and ownership maps often become much clearer once they are treated as graph problems explicitly.",
+      "startPercent": 73
+    }
+  ]
+}

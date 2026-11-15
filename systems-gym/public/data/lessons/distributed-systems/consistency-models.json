@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-consistency-models",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/consistency-models",
+  "pagePath": "distributed-systems/consistency-models.md",
+  "title": "Consistency Models",
+  "estimatedDuration": "8m",
+  "script": "Consistency is a contract about what writes a read may observe and in what order. It is not a single quality score. The main practical skill is mapping an API or storage path to its real read and write behavior instead of accepting vague words like strong or eventual.\n\nLinearizability gives the single-copy illusion for an operation: once a write completes, later reads must reflect it in real-time order. Sequential consistency preserves program order without guaranteeing wall-clock freshness. Causal consistency preserves cause and effect without forcing a global order for concurrent writes. Session guarantees, like read-your-writes and monotonic reads, exist because many applications only need client-local consistency rather than global total order.\n\nThe operational cost comes from coordination. Stronger models need more leader, quorum, or timestamp machinery and generally give up availability or latency under partition. Weaker models reduce coordination cost but push burden into merge logic, session routing, or user-visible conflict handling. Eventual consistency says almost nothing about how stale the data may be, only that convergence should happen if updates stop.\n\nThis is why consistency bugs are often path bugs. A system may support linearizable reads, but only on a specific code path. A session guarantee may fail when clients bounce between lagging replicas. A last-write-wins system may appear simple until clock skew causes the wrong winner. The right debugging question is always: what ordering metadata exists, what read source was used, and what conflict policy actually ran?",
+  "sections": [
+    {
+      "title": "Contracts Not Labels",
+      "text": "Consistency models define which writes a read may see and in what order, so words like strong or eventual are only useful if tied to a specific path.",
+      "startPercent": 0
+    },
+    {
+      "title": "Coordination Costs",
+      "text": "Stronger guarantees buy simpler application behavior at the cost of more coordination, while weaker guarantees move complexity into clients and merge logic.",
+      "startPercent": 35
+    },
+    {
+      "title": "Debug The Path",
+      "text": "Most real consistency surprises come from reading through the wrong replica, skipping a strict mode, or relying on a conflict policy that behaves differently under skew.",
+      "startPercent": 71
+    }
+  ]
+}

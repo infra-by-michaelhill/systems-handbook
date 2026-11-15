@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-data-pipelines",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/data-pipelines",
+  "pagePath": "ml-systems/data-pipelines.md",
+  "title": "Data Pipelines",
+  "estimatedDuration": "8m",
+  "script": "Training data pipelines are not just throughput machinery. They are also quality-control systems. Ordering, shuffling, tokenization, packing, filtering, and domain mixing all affect model behavior, not just job speed.\n\nA useful mental model is that the pipeline has two responsibilities. First, keep GPUs fed faster than they consume batches. Second, preserve the intended statistical and semantic properties of the training stream. A pipeline that is fast but biased, nondeterministic, or incorrectly packed can quietly degrade model quality.\n\nThat is why shuffle windows, tokenizer determinism, cross-document attention masking, and domain sampling strategy matter. Input starvation wastes compute. Incorrect packing or tokenization can waste the run. The same pipeline stage can therefore be both a performance bottleneck and a correctness risk.\n\nOperationally, this means pipeline work belongs in model reliability, not just data engineering. The right questions are: can the pipeline keep up, and can you trust what it is feeding the model?",
+  "sections": [
+    {
+      "title": "Pipelines Serve Two Masters",
+      "text": "A training data pipeline must deliver batches quickly enough for throughput while also preserving the intended statistical and semantic properties of the dataset.",
+      "startPercent": 0
+    },
+    {
+      "title": "Correctness Lives In The Feed Path",
+      "text": "Shuffle quality, tokenizer determinism, packing logic, and domain mixture all influence model behavior even when the hardware looks healthy.",
+      "startPercent": 35
+    },
+    {
+      "title": "Fast But Wrong Is Still Failure",
+      "text": "The input path should be treated as both a performance subsystem and a model-quality subsystem because errors there can poison an otherwise expensive run.",
+      "startPercent": 71
+    }
+  ]
+}

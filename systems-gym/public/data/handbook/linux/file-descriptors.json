@@ -1,0 +1,139 @@
+{
+  "id": "linux/file-descriptors",
+  "topic": "linux",
+  "pageId": "linux/file-descriptors",
+  "pagePath": "linux/file-descriptors.md",
+  "title": "File Descriptors",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why do two processes after `fork()` share file offset state, and how does that create subtle logging or stream-corruption bugs?",
+    "What is the exact difference between descriptor flags (`FD_CLOEXEC`) and file status flags (`O_NONBLOCK`, `O_APPEND`, etc.)?",
+    "Why is `open(..., O_CLOEXEC)` safer than `open()` followed by `fcntl(F_SETFD, FD_CLOEXEC)` in multithreaded programs?",
+    "Why does `epoll` scale better than `select`/`poll` for high-connection services, and what workloads still get it wrong?",
+    "How do `EPOLLET`, `EPOLLONESHOT`, and `EPOLLEXCLUSIVE` change correctness and tail-latency behavior?",
+    "When should you use `sendfile`, `splice`, `tee`, or `MSG_"
+  ],
+  "rawMarkdown": "# File Descriptors\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Why do two processes after `fork()` share file offset state, and how does that create subtle logging or stream-corruption bugs?\n2. What is the exact difference between descriptor flags (`FD_CLOEXEC`) and file status flags (`O_NONBLOCK`, `O_APPEND`, etc.)?\n3. Why is `open(..., O_CLOEXEC)` safer than `open()` followed by `fcntl(F_SETFD, FD_CLOEXEC)` in multithreaded programs?\n4. Why does `epoll` scale better than `select`/`poll` for high-connection services, and what workloads still get it wrong?\n5. How do `EPOLLET`, `EPOLLONESHOT`, and `EPOLLEXCLUSIVE` change correctness and tail-latency behavior?\n6. When should you use `sendfile`, `splice`, `tee`, or `MSG_ZEROCOPY`, and what are their failure modes?\n7. How do you prove an FD leak, identify the leaking code path, and separate per-process (`EMFILE`) from system-wide (`ENFILE`) exhaustion?\n8. Where does `io_uring` fit relative to epoll-based architectures for network and storage heavy infrastructure?\n\n## Mental Model\nAn FD is a process-local integer handle. It is not the file object itself.\n\nAt runtime, Linux resolves an FD through layered tables:\n\n1. Per-process FD table (`fd` -> pointer).\n2. Open file description (`struct file` in kernel open-file table).\n3. Underlying inode/socket/pipe object.\n\nThis layering explains most surprising behavior:\n\n- `dup()` aliases the same open file description.\n- `fork()` copies FD table entries that still point to shared open file descriptions.\n- `open()` creates a new open file description.\n\n## Control Flow / Architecture\n1. Creation:\n   - `open`, `socket`, `pipe`, `accept`, `eventfd`, `timerfd_create`, etc. allocate a new FD entry.\n2. Mapping:\n   - FD entry points to a `struct file` with file position, flags, and operations.\n3. Sharing:\n   - `dup`/`dup2`/`dup3` alias existing `struct file`.\n   - `fork` duplicates FD table references; child and parent still share `struct file` state.\n4. Eventing:\n   - Readiness is polled via `select`/`poll`/`epoll`.\n5. Data movement:\n   - Standard read/write copies through userspace.\n   - Zero-copy paths (`sendfile`, `splice`, `tee`, `MSG_ZEROCOPY`) reduce copies/context switches.\n6. Lifecycle:\n   - `close` decrements references; object is released when last reference drops.\n\n## Internal Mechanics\n### FD table -> `struct file` -> inode/socket\nCore data-path model:\n\n- Per-process table maps integers to open-file references.\n- `struct file` tracks state for that open description:\n  - `f_pos` (file offset)\n  - `f_flags` (status flags)\n  - `f_op` (file operation callbacks)\n  - `f_count` (reference count)\n- Final object is inode (regular file/device), socket, pipe, eventfd counter, etc.\n\nWhy offset sharing happens:\n\n- `fork()` and `dup()` share the same `struct file`, so they share `f_pos` and status flags.\n- Separate `open()` calls get distinct `struct file` objects and independent offsets.\n\n`dup` vs `dup2` vs `open`:\n\n- `dup(oldfd)`: lowest available new FD aliasing `oldfd`'s `struct file`.\n- `dup2(oldfd, newfd)`: force alias into exact FD number (closing `newfd` first if needed).\n- `open(...)`: allocates a new open file description (new `struct file`).\n\n### FD flags vs file status flags\nDescriptor flags (`fcntl(F_GETFD/F_SETFD)`):\n\n- `FD_CLOEXEC`: close FD across successful `execve`.\n\nFile status flags (`fcntl(F_GETFL/F_SETFL)`):\n\n- `O_NONBLOCK`\n- `O_APPEND`\n- `O_ASYNC`\n- `O_DIRECT`\n- `O_SYNC`\n- `O_DSYNC`\n\nKey distinction:\n\n- Descriptor flags are per FD entry.\n- File status flags live in the shared open file description (`struct file`) and affect all aliases.\n- `F_SETFL` can change only a subset in practice (for example `O_NONBLOCK`, `O_APPEND`, `O_ASYNC`, `O_DIRECT`); creation-time semantics like access mode and sync mode are generally fixed at `open()`.\n\n`O_CLOEXEC` race\n\n- Unsafe pattern: `open(path, ...)` then `fcntl(fd, F_SETFD, FD_CLOEXEC)`.\n- In multithreaded code, another thread may `fork/exec` between those calls, leaking FD into child image.\n- Safe pattern: set close-on-exec atomically at creation (`open(..., O_CLOEXEC)`, `accept4(..., SOCK_CLOEXEC)`, `pipe2(..., O_CLOEXEC)`, etc.).\n\n### `select`, `poll`, `epoll`\n`select`:\n\n- Bitmap (`fd_set`) scanned linearly.\n- O(n) scan per call.\n- Fixed `FD_SETSIZE` limit (often 1024).\n\n`poll`:\n\n- Array of `pollfd` structs.\n- O(n) scan per wait.\n- No fixed FD ceiling like `select`, but still linear overhead.\n\n`epoll`:\n\n- Persistent interest set + readiness queue.\n- API: `epoll_create1`, `epoll_ctl(ADD/MOD/DEL)`, `epoll_wait`.\n- Typical cost tracks number of ready events instead of full FD set size.\n\n`epoll` internals (conceptual):\n\n- Registered interests tracked in an RB-tree keyed by FD/entry.\n- Ready entries queued on a ready list consumed by `epoll_wait`.\n\nLevel-triggered vs edge-triggered:\n\n- Level-triggered (default): event repeats while condition remains true.\n- Edge-triggered (`EPOLLET`): event delivered on state transition; consumer must drain until `EAGAIN`.\n\nImportant modes:\n\n- `EPOLLONESHOT`: deliver one event, then require re-arm via `epoll_ctl(..., MOD, ...)`.\n- `EPOLLEXCLUSIVE`: reduce thundering herd across multiple waiters on same target.\n\n### Zero-copy data paths\n`sendfile(2)`:\n\n- Moves data from file FD to socket FD without userspace bounce buffer.\n\n`splice(2)`:\n\n- Moves data between FDs using a pipe buffer as kernel-side intermediary.\n\n`tee(2)`:\n\n- Duplicates data from one pipe buffer to another without consuming source.\n\n`MSG_ZEROCOPY` (socket send path):\n\n- Asynchronous copy avoidance for large sends; completion notifications arrive on error queue.\n\nWhen to use:\n\n- High-throughput static content, proxying, log shipping, packet pipelines.\n- Measure end-to-end, because syscall count and copy reduction do not always dominate latency.\n\n### Special FD types\n`eventfd(2)`:\n\n- 64-bit counter FD for low-overhead notifications, common in event loops and io_uring integration.\n\n`signalfd(2)`:\n\n- Receive signals as readable records; integrates with `epoll` and avoids async handler complexity.\n\n`timerfd_create(2)`:\n\n- Timers as FD readiness events; good for unified event loops.\n\n`memfd_create(2)`:\n\n- Anonymous RAM-backed file with optional sealing (`F_ADD_SEALS`), useful for shared blobs/safe handoff.\n\n`userfaultfd(2)`:\n\n- User-space page fault handling; used in live migration, demand paging, CRIU-like flows.\n\n### Passing FDs via `SCM_RIGHTS`\nMechanism:\n\n- Unix domain sockets + `sendmsg`/`recvmsg` ancillary data (`CMSG`) with `SCM_RIGHTS`.\n\nOperational use cases:\n\n- Privilege separation (broker process opens privileged resource, worker receives FD).\n- Socket activation and handoff.\n- Capability-style delegation without sharing global namespace permissions.\n\n### Limits and leak detection\nSystem-wide limit:\n\n- `/proc/sys/fs/file-max`\n\nPer-process limit:\n\n- shell `ulimit -n`\n- `/proc/<pid>/limits`\n\nInspection surfaces:\n\n- `/proc/<pid>/fd/`\n- `/proc/<pid>/fdinfo/`\n- `lsof -p <pid>`\n\nLeak workflow:\n\n1. Sample FD count over time.\n2. Break down by type (sockets/files/pipes/eventfds).\n3. Correlate growth with traffic pattern and code path.\n4. Confirm close path and error handling.\n\n### `io_uring` (brief)\nModel:\n\n- Submission Queue (SQ) and Completion Queue (CQ) shared rings between userspace and kernel.\n- Batched submission/completion reduces per-I/O syscall overhead (`io_uring_enter`).\n\nKey features:\n\n- Registered files and fixed buffers reduce repeated setup overhead.\n- SQPOLL mode allows a kernel polling thread to consume submissions.\n\nWhere it helps:\n\n- High-IOPS storage engines.\n- Network servers with heavy async I/O and tight tail-latency targets.\n\nTradeoff:\n\n- Greater complexity and stricter correctness requirements than basic blocking I/O.\n\n## Operational Relevance\n- AI and HPC data planes hit FD scaling limits quickly (worker sockets, logs, telemetry streams).\n- Quant and low-latency services are sensitive to event-loop mistakes (`EPOLLET` drains, thundering herd).\n- Distributed systems often fail first on descriptor hygiene before CPU saturation.\n- Privilege-separation and secure FD handoff patterns are central for multitenant control planes.\n- io_uring can materially reduce syscall overhead, but only when paired with disciplined architecture and observability.\n\n## Debugging / Failure Scenarios\n### 1) `EMFILE` or `ENFILE`\n```bash\nulimit -n\ncat /proc/sys/fs/file-max\ncat /proc/<pid>/limits | rg 'open files'\nls /proc/<pid>/fd | wc -l\nlsof -p <pid> | head -n 40\n```\nDiagnosis:\n\n- `EMFILE`: per-process exhaustion.\n- `ENFILE`: system-wide file table exhaustion.\n\n### 2) epoll edge-triggered stall\nSymptoms:\n\n- Event loop stops progressing under load.\n\nChecklist:\n\n```bash\nstrace -ff -e trace=epoll_wait,epoll_ctl,read,write -p <pid>\n```\n\nRoot cause pattern:\n\n- Handler reads/writes once and returns without draining until `EAGAIN` in `EPOLLET` mode.\n\n### 3) FD leaks across `exec`\nSymptoms:\n\n- Child process unexpectedly holds parent sockets/files.\n\nChecklist:\n\n```bash\nls -l /proc/<child_pid>/fd\ncat /proc/<child_pid>/fdinfo/<fd>\n```\n\nRoot cause pattern:\n\n- Missing close-on-exec because FD created without `O_CLOEXEC` (or equivalent atomic API).\n\n### 4) Shared offset corruption after `fork`\nSymptoms:\n\n- Interleaved logs or corrupt stream reads across parent/child workers.\n\nChecklist:\n\n- Verify whether workers inherited same FD via `fork` instead of opening independently.\n- Use separate opens or `pread/pwrite` style APIs when offset sharing is unsafe.\n\n### 5) Thundering herd on accept/readiness\nSymptoms:\n\n- Many workers wake for one event.\n\nChecklist:\n\n- Validate use of `EPOLLEXCLUSIVE` where appropriate.\n- Review listener sharding (`SO_REUSEPORT`) and worker model.\n\n## Observability\nCore inspection commands:\n\n```bash\n# Per-process FD inventory\nls -l /proc/<pid>/fd\nls -l /proc/<pid>/fdinfo\nlsof -p <pid>\n\n# Limits\ncat /proc/<pid>/limits | rg 'open files'\ncat /proc/sys/fs/file-max\n\n# Socket state summary\nss -s\nss -tanp | head -n 40\n\n# Event-loop syscall view\nstrace -ff -e trace=epoll_wait,epoll_ctl,read,write -p <pid>\n```\n\nSignals worth alerting on:\n\n- FD count growth slope per process.\n- `EMFILE`/`ENFILE` errors.\n- Rising `TIME_WAIT`/`CLOSE_WAIT` with matching FD growth.\n- Event-loop stalls where wakeups continue but throughput drops.\n\n## References\n- man page: `open(2)`: https://man7.org/linux/man-pages/man2/open.2.html\n- man page: `fcntl(2)`: https://man7.org/linux/man-pages/man2/fcntl.2.html\n- man page: `dup(2)`: https://man7.org/linux/man-pages/man2/dup.2.html\n- man page: `select(2)`: https://man7.org/linux/man-pages/man2/select.2.html\n- man page: `poll(2)`: https://man7.org/linux/man-pages/man2/poll.2.html\n- man page: `epoll(7)`: https://man7.org/linux/man-pages/man7/epoll.7.html\n- man page: `sendfile(2)`: https://man7.org/linux/man-pages/man2/sendfile.2.html\n- man page: `splice(2)`: https://man7.org/linux/man-pages/man2/splice.2.html\n- man page: `tee(2)`: https://man7.org/linux/man-pages/man2/tee.2.html\n- man page: `eventfd(2)`: https://man7.org/linux/man-pages/man2/eventfd.2.html\n- man page: `signalfd(2)`: https://man7.org/linux/man-pages/man2/signalfd.2.html\n- man page: `timerfd_create(2)`: https://man7.org/linux/man-pages/man2/timerfd_create.2.html\n- man page: `memfd_create(2)`: https://man7.org/linux/man-pages/man2/memfd_create.2.html\n- man page: `userfaultfd(2)`: https://man7.org/linux/man-pages/man2/userfaultfd.2.html\n- man page: `unix(7)` (`SCM_RIGHTS`): https://man7.org/linux/man-pages/man7/unix.7.html\n- man pages: `io_uring_setup(2)` and `io_uring_enter(2)`: https://man7.org/linux/man-pages/man2/io_uring_setup.2.html and https://man7.org/linux/man-pages/man2/io_uring_enter.2.html\n- liburing project/docs: https://github.com/axboe/liburing and https://github.com/axboe/liburing/wiki\n- Cloudflare: io_submit vs epoll context: https://blog.cloudflare.com/io_submit-the-epoll-alternative-youve-never-heard-about/\n- Cloudflare: socket balancing and epoll wakeup behavior: https://blog.cloudflare.com/the-sad-state-of-linux-socket-balancing/\n- NGINX architecture/performance model: https://www.nginx.com/blog/inside-nginx-how-we-designed-for-performance-scale/\n- LWN: io_uring enters mainline: https://lwn.net/Articles/776703/\n- LWN: io_uring performance evolution: https://lwn.net/Articles/810414/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from File Descriptors on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where File Descriptors is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where File Descriptors is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "fd-table-struct-file-inodesocket",
+      "title": "FD table -> `struct file` -> inode/socket",
+      "level": 3
+    },
+    {
+      "id": "fd-flags-vs-file-status-flags",
+      "title": "FD flags vs file status flags",
+      "level": 3
+    },
+    {
+      "id": "select-poll-epoll",
+      "title": "`select`, `poll`, `epoll`",
+      "level": 3
+    },
+    {
+      "id": "zero-copy-data-paths",
+      "title": "Zero-copy data paths",
+      "level": 3
+    },
+    {
+      "id": "special-fd-types",
+      "title": "Special FD types",
+      "level": 3
+    },
+    {
+      "id": "passing-fds-via-scm_rights",
+      "title": "Passing FDs via `SCM_RIGHTS`",
+      "level": 3
+    },
+    {
+      "id": "limits-and-leak-detection",
+      "title": "Limits and leak detection",
+      "level": 3
+    },
+    {
+      "id": "io_uring-brief",
+      "title": "`io_uring` (brief)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-emfile-or-enfile",
+      "title": "1) `EMFILE` or `ENFILE`",
+      "level": 3
+    },
+    {
+      "id": "2-epoll-edge-triggered-stall",
+      "title": "2) epoll edge-triggered stall",
+      "level": 3
+    },
+    {
+      "id": "3-fd-leaks-across-exec",
+      "title": "3) FD leaks across `exec`",
+      "level": 3
+    },
+    {
+      "id": "4-shared-offset-corruption-after-fork",
+      "title": "4) Shared offset corruption after `fork`",
+      "level": 3
+    },
+    {
+      "id": "5-thundering-herd-on-acceptreadiness",
+      "title": "5) Thundering herd on accept/readiness",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,667 @@
+{
+  "topic": "data-systems",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "data-systems-foundations-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/foundations",
+      "pagePath": "data-systems/foundations.md",
+      "pageTitle": "Data Systems Foundations",
+      "question": "When should a platform choose a relational database, a key-value store, a log, or object storage instead of forcing one system to do all four jobs?",
+      "answer": "Choose based on the real data model, access pattern, consistency requirement, and operating burden. Relational systems fit transactional integrity and rich query semantics. Key-value systems fit low-latency point access and ephemeral state. Logs fit ordered append and replay. Object storage fits large immutable artifacts and checkpoints. Teams usually pay later when they reuse the familiar system for the wrong workload shape.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "foundations",
+        "tradeoffs",
+        "storage-models"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/postgresql.md",
+        "data-systems/kafka.md",
+        "data-systems/object-storage.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Taxonomy and intended use",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "match the system type to workload shape",
+        "include consistency and operator burden in the decision"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-foundations-q02",
+      "topic": "data-systems",
+      "pageId": "data-systems/foundations",
+      "pagePath": "data-systems/foundations.md",
+      "pageTitle": "Data Systems Foundations",
+      "question": "Which ACID property is usually under direct pressure when a team lowers isolation to improve throughput?",
+      "answer": "Isolation is the property under direct pressure. Lower isolation permits more overlap between concurrent transactions, which improves throughput but allows anomalies that stricter isolation would block. The real trade is not 'faster database' versus 'slower database.' It is concurrency versus what partial effects other transactions may observe.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "acid",
+        "isolation",
+        "throughput"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "ACID as costed guarantees"
+      ],
+      "answerChecklist": [
+        "the direct trade is on isolation",
+        "throughput gains come with anomaly risk"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-foundations-q03",
+      "topic": "data-systems",
+      "pageId": "data-systems/foundations",
+      "pagePath": "data-systems/foundations.md",
+      "pageTitle": "Data Systems Foundations",
+      "question": "Why do B-tree engines and LSM engines fail differently under pressure, and why does that matter operationally?",
+      "answer": "B-tree systems usually pay their costs in page splits, bloat, random-write amplification, and maintenance such as vacuum or index repair. LSM systems absorb writes efficiently up front but later pay compaction debt, tombstone handling, and read amplification. This matters because the operator burden is different even when both systems claim to store the same logical records. The right first diagnosis depends on the storage-engine model, not the generic label 'database.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "b-tree",
+        "lsm",
+        "storage-engines"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "B-tree vs LSM engines",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "B-tree systems tend toward bloat and random-write costs",
+        "LSM systems tend toward compaction and read amplification costs"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-foundations-q04",
+      "topic": "data-systems",
+      "pageId": "data-systems/foundations",
+      "pagePath": "data-systems/foundations.md",
+      "pageTitle": "Data Systems Foundations",
+      "question": "What anomalies become possible when an application reads from an asynchronously replicated follower?",
+      "answer": "The application can observe stale data, miss its own recent writes, make duplicate uniqueness decisions, or take workflow actions based on state that is already outdated on the primary. Async follower reads are only safe when the product can tolerate temporary staleness. Replica routing is therefore a correctness policy, not just a load-balancing trick.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "replication",
+        "staleness",
+        "follower-reads"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "data-systems/operational-patterns.md",
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Replication patterns",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "follower reads may be stale",
+        "read-after-write and workflow correctness can break"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-foundations-q05",
+      "topic": "data-systems",
+      "pageId": "data-systems/foundations",
+      "pagePath": "data-systems/foundations.md",
+      "pageTitle": "Data Systems Foundations",
+      "question": "During a network partition, why does one storage system reject writes while another accepts conflicting writes?",
+      "answer": "Because their replication models choose different failure semantics. CP-style systems reject writes without enough agreement so they preserve one authoritative order. AP-style systems preserve write availability by accepting divergence and repairing or reconciling later. The operational choice is whether you want an error now or a conflict-resolution problem later.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cap",
+        "partitions",
+        "replication"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/foundations.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "BASE vs ACID",
+        "CAP in operations"
+      ],
+      "answerChecklist": [
+        "CP rejects writes to preserve one authoritative history",
+        "AP accepts divergence and shifts cost to reconciliation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-operational-patterns-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/operational-patterns",
+      "pagePath": "data-systems/operational-patterns.md",
+      "pageTitle": "Operational Patterns",
+      "question": "Why can an autoscaling application fleet overwhelm a database even when per-instance query rate looks modest?",
+      "answer": "Because pool size multiplies across the whole fleet. Application-side connections that look harmless per replica can explode into a global connection storm long before the database host is CPU-bound. The real boundary to manage is total connection budget across the fleet, often with smaller pools, proxy pooling, or autoscaling rules that respect database limits.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "connection-pooling",
+        "autoscaling",
+        "boundary-failures"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/operational-patterns.md",
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Connection pooling patterns",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "pool size multiplies across application replicas",
+        "global connection budgeting matters more than per-instance rate"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "data-systems-operational-patterns-q02",
+      "topic": "data-systems",
+      "pageId": "data-systems/operational-patterns",
+      "pagePath": "data-systems/operational-patterns.md",
+      "pageTitle": "Operational Patterns",
+      "question": "Why is a 'successful backup' operationally meaningless until restore has been tested?",
+      "answer": "Because backup completion only proves that bytes were written somewhere. It does not prove the snapshot is consistent, complete, recent enough, decryptable, or restorable within the recovery time objective. The real guarantee is exercised restore plus verified recovery procedure, not a green backup job.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "backups",
+        "restore",
+        "recovery"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "data-systems/operational-patterns.md",
+        "data-systems/object-storage.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Backup and restore strategy",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "backup completion is not restore proof",
+        "RTO and restore procedure are part of the guarantee"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-postgresql-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/postgresql",
+      "pagePath": "data-systems/postgresql.md",
+      "pageTitle": "PostgreSQL",
+      "question": "Why does too many client connections hurt PostgreSQL even before CPU looks saturated?",
+      "answer": "Because PostgreSQL uses a process-per-connection execution model. High connection count consumes memory, scheduler attention, and context-switch overhead even when individual queries are not compute-heavy. Pooling is therefore part of capacity management, not just an application convenience.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "postgresql",
+        "connections",
+        "pooling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/postgresql.md",
+        "data-systems/operational-patterns.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Connection pooling and PgBouncer",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "PostgreSQL is process-per-connection",
+        "connection count creates memory and scheduler overhead before CPU saturation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-postgresql-q02",
+      "topic": "data-systems",
+      "pageId": "data-systems/postgresql",
+      "pagePath": "data-systems/postgresql.md",
+      "pageTitle": "PostgreSQL",
+      "question": "Why can a table keep bloating even though autovacuum is visibly running?",
+      "answer": "Because autovacuum running does not mean it is reclaiming dead tuples fast enough or that dead tuples are even reclaimable yet. Long-running transactions can pin old versions, churn can outrun worker capacity, scale factors may be too loose, and indexes can stay bloated even after heap cleanup. The right question is whether vacuum progress matches write churn and visibility constraints, not whether autovacuum merely exists.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "postgresql",
+        "autovacuum",
+        "bloat"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/postgresql.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "autovacuum presence does not prove enough progress",
+        "long transactions and write churn can still preserve bloat"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "data-systems-kafka-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/kafka",
+      "pagePath": "data-systems/kafka.md",
+      "pageTitle": "Kafka",
+      "question": "Why are partitions the unit of both ordering and parallelism in Kafka?",
+      "answer": "Because Kafka only guarantees order within a partition, and each partition can be consumed independently. Adding partitions increases parallel work capacity, but it also changes per-key placement and can change ordering properties across the topic as a whole. Partition count is therefore a correctness and throughput decision at the same time.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kafka",
+        "partitions",
+        "ordering"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "data-systems/kafka.md",
+        "data-systems/batch-and-stream-processing.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "ordering is only guaranteed within a partition",
+        "parallelism scales with partition count"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-kafka-q02",
+      "topic": "data-systems",
+      "pageId": "data-systems/kafka",
+      "pagePath": "data-systems/kafka.md",
+      "pageTitle": "Kafka",
+      "question": "What does `acks=all` protect you from, and what still breaks writes if ISR shrinks too far?",
+      "answer": "`acks=all` asks the leader to wait for all in-sync replicas, which reduces the risk that an acknowledged write is lost when the leader fails. But if the in-sync replica set shrinks below `min.insync.replicas`, writes fail instead of being acknowledged. The protection is stronger durability, not immunity from write unavailability.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "kafka",
+        "durability",
+        "isr"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/kafka.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "acks=all reduces acknowledged-write loss on leader failure",
+        "writes can still fail when ISR falls below the minimum"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-redis-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/redis",
+      "pagePath": "data-systems/redis.md",
+      "pageTitle": "Redis",
+      "question": "Why can one slow Redis command stall every client even when average CPU usage does not look alarming?",
+      "answer": "Because Redis executes commands against shared state on a single command-execution thread. One blocking or high-work command can monopolize that thread, so all other clients queue behind it even if average host CPU looks moderate. The important latency metric is not just CPU percentage. It is how long the command path stays occupied.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "redis",
+        "latency",
+        "single-threaded"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/redis.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Redis command execution is serialized on one shared thread",
+        "one expensive command can queue every other client"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-object-storage-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/object-storage",
+      "pagePath": "data-systems/object-storage.md",
+      "pageTitle": "Object Storage",
+      "question": "A job reports 'object not found' immediately after a successful write to modern Amazon S3. What are the most likely causes now?",
+      "answer": "Since Amazon S3 now provides strong consistency for `PUT`, `GET`, and `LIST`, the likely causes are no longer generic propagation delay. The more likely causes are wrong bucket or prefix, wrong region or endpoint, reading through a stale manifest or metadata layer, using the wrong credentials, or checking before a multipart upload was actually completed. The debugging split is naming and control-plane mistakes first, not eventual-consistency folklore.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "object-storage",
+        "s3",
+        "consistency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/object-storage.md",
+        "data-systems/data-lakes-and-table-formats.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "modern S3 read-after-write is strongly consistent",
+        "look for naming, endpoint, manifest, or multipart-completion errors first"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "data-systems-coordination-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/coordination-and-metadata",
+      "pagePath": "data-systems/coordination-and-metadata.md",
+      "pageTitle": "Coordination and Metadata",
+      "question": "Why are small coordination systems often more operationally critical than much larger data stores?",
+      "answer": "Because they hold the state that many other systems treat as truth: leadership, membership, shard maps, locks, config, and task ownership. The data volume is tiny, but stale or conflicting metadata can make healthy data-plane systems act inconsistently. Small coordination stores are therefore control-plane truth systems, not just tiny databases.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "coordination",
+        "metadata",
+        "control-plane"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/coordination-and-metadata.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "coordination stores hold truth for leadership and ownership",
+        "metadata divergence can break healthy data-plane systems"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-coordination-q02",
+      "topic": "data-systems",
+      "pageId": "data-systems/coordination-and-metadata",
+      "pagePath": "data-systems/coordination-and-metadata.md",
+      "pageTitle": "Coordination and Metadata",
+      "question": "Why is fencing usually the real safety mechanism after leases or leader election, rather than the lease alone?",
+      "answer": "Because a process can keep acting after its lease should have expired if it is paused, partitioned, or slow to observe reality. Fencing gives downstream systems a monotonic token or generation check so stale owners cannot continue writing after a newer owner takes over. Without fencing, lease expiry alone is often only a hope that stale actors will behave.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "coordination",
+        "leases",
+        "fencing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/coordination-and-metadata.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "stale leaders can keep acting after lease loss",
+        "fencing makes downstream writes reject stale owners"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-batch-stream-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/batch-and-stream-processing",
+      "pagePath": "data-systems/batch-and-stream-processing.md",
+      "pageTitle": "Batch and Stream Processing",
+      "question": "Why is 'exactly once' usually a boundary contract rather than a property of one engine flag?",
+      "answer": "Because the guarantee only holds if input consumption, state updates, checkpointing, and sink writes line up across the whole processing boundary. An engine can deduplicate part of the path, but if the downstream sink is not idempotent or commit order is not coordinated, duplicates or gaps still appear. The meaningful question is where the end-to-end commit boundary really is.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "stream-processing",
+        "exactly-once",
+        "boundaries"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/batch-and-stream-processing.md",
+        "data-systems/workflow-orchestration-and-backfills.md",
+        "data-systems/kafka.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "exactly-once depends on the whole boundary",
+        "input, state, checkpoints, and sink commits must align"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-data-lakes-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/data-lakes-and-table-formats",
+      "pagePath": "data-systems/data-lakes-and-table-formats.md",
+      "pageTitle": "Data Lakes and Table Formats",
+      "question": "Why do small files become a metadata and control-plane problem before they become a raw storage-capacity problem?",
+      "answer": "Because the real cost shows up in file enumeration, manifests, planning time, object-store request count, open-file overhead, and commit metadata churn long before the bytes themselves dominate storage cost. A lake full of tiny files can make query planning, compaction, and snapshot management expensive even if total stored data is modest. Small-file pathology is therefore mostly a control-plane scaling problem.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "data-lakes",
+        "small-files",
+        "metadata"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/data-lakes-and-table-formats.md",
+        "data-systems/object-storage.md",
+        "data-systems/spark-and-cluster-execution.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "small files increase planning and metadata overhead",
+        "the early pain is control-plane cost more than raw capacity"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "data-systems-spark-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/spark-and-cluster-execution",
+      "pagePath": "data-systems/spark-and-cluster-execution.md",
+      "pageTitle": "Spark and Cluster Execution",
+      "question": "Why does one skewed partition turn into long-tail task latency and poor cluster utilization in Spark?",
+      "answer": "Because Spark parallelizes work across partitions, and the slowest oversized partition leaves one or a few tasks running long after the rest of the cluster has finished their share. That creates a straggler tail where many executors sit idle waiting for a small number of hot partitions. The root problem is work-shape imbalance, not lack of total CPU.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "spark",
+        "skew",
+        "stragglers"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "data-systems/spark-and-cluster-execution.md",
+        "data-systems/batch-and-stream-processing.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Spark parallelism follows partition shape",
+        "one hot partition creates a straggler tail and idle executors"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "data-systems-workflow-q01",
+      "topic": "data-systems",
+      "pageId": "data-systems/workflow-orchestration-and-backfills",
+      "pagePath": "data-systems/workflow-orchestration-and-backfills.md",
+      "pageTitle": "Workflow Orchestration and Backfills",
+      "question": "Why is backfill concurrency one of the most dangerous knobs in a pipeline platform?",
+      "answer": "Because it multiplies pressure across storage, compute, metadata systems, and downstream sinks at once. A backfill that looks safe at one-run scale can overwhelm source tables, object-store request rates, shuffle capacity, or sink idempotence guarantees when many historical partitions are replayed in parallel. The dangerous part is cross-system amplification, not just the scheduler running more tasks.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "backfills",
+        "orchestration",
+        "replay"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "data-systems/workflow-orchestration-and-backfills.md",
+        "data-systems/batch-and-stream-processing.md",
+        "data-systems/spark-and-cluster-execution.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "backfill concurrency amplifies load across multiple systems",
+        "the risk is replay pressure plus downstream side effects"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

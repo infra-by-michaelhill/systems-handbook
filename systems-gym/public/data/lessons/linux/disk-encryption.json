@@ -1,0 +1,26 @@
+{
+  "id": "linux-disk-encryption",
+  "topic": "linux",
+  "pageId": "linux/disk-encryption",
+  "pagePath": "linux/disk-encryption.md",
+  "title": "Disk Encryption",
+  "estimatedDuration": "7m",
+  "script": "Linux disk encryption is a layered control plane. Device mapper provides the virtual block device, dm-crypt does the sector-level transform, LUKS manages keys and metadata, and TPM or network-bound systems decide when automated key release is allowed.\n\nThe data path after unlock is simple: filesystem traffic flows through dm-crypt to the underlying device. The hard part is key release policy and lifecycle. Adding a new passphrase does not re-encrypt all data; it adds another wrapped path to the same master key. LUKS2 improves this story with stronger metadata, more slots, and Argon2-based key derivation.\n\nBoot-time unlock is where trust and reliability collide. Secure Boot verifies what is loaded, measured boot records what happened, and TPM policy decides whether the current state is trusted enough to release keys. That means firmware updates, kernel changes, or PCR-policy mistakes can become availability incidents if recovery paths are weak.\n\nThe operational lesson is to design both trust and fallback. Automatic unlock is only safe if you know what state you are trusting and how operators recover when that trust path breaks.",
+  "sections": [
+    {
+      "title": "Encryption Is A Stack",
+      "text": "dm-crypt, LUKS, and TPM-backed release each solve different parts of the disk-encryption problem.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Hard Part Is Key Release",
+      "text": "At-rest encryption becomes an operational challenge when boot state, PCR bindings, and recovery workflows decide whether a node can come up safely.",
+      "startPercent": 37
+    },
+    {
+      "title": "Trust Needs Fallback",
+      "text": "A secure unlock path is only production-safe if broken measurements or updates do not strand the fleet without a recovery path.",
+      "startPercent": 73
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "networking-kernel-bypass-and-userspace-networking",
+  "topic": "networking",
+  "pageId": "networking/kernel-bypass-and-userspace-networking",
+  "pagePath": "networking/kernel-bypass-and-userspace-networking.md",
+  "title": "Kernel Bypass and Userspace Networking",
+  "estimatedDuration": "7m",
+  "script": "Kernel bypass removes some or all of the ordinary socket-stack path to reduce per-packet overhead, copies, interrupts, and queueing delay. That can improve latency and packet rate, but it moves more responsibility for queue management, pacing, observability, and safety into user space.\n\nThat means bypass is never free. DPDK, AF_XDP, and RDMA each remove different parts of the kernel path and each demand different operational tradeoffs around pinned memory, dedicated cores, and reduced visibility through normal policy hooks. If the real bottleneck is serialization, storage, or downstream latency, bypass only adds complexity.\n\nThe right mental model is subtraction of generic machinery in exchange for explicit ownership. You gain lower overhead and often lower jitter, but you lose some convenience, security integration, and generic debugging paths. That is why packet-path evidence must prove the kernel path is the problem before you decide to bypass it.\n\nOperationally, the question is not whether bypass is faster in a benchmark. It is whether the production bottleneck is truly packet-processing overhead and whether the team is willing to own the new responsibilities.",
+  "sections": [
+    {
+      "title": "Bypass Trades Machinery For Ownership",
+      "text": "Removing kernel-path overhead can improve performance, but it also shifts queueing, telemetry, and safety responsibilities into user space.",
+      "startPercent": 0
+    },
+    {
+      "title": "Different Bypass Models Remove Different Costs",
+      "text": "DPDK, AF_XDP, and RDMA each bypass different parts of the standard stack and therefore create different operational tradeoffs.",
+      "startPercent": 36
+    },
+    {
+      "title": "Benchmark Wins Are Not Enough",
+      "text": "The case for bypass is only strong when packet-path overhead is the real production limiter and the platform can support the added complexity.",
+      "startPercent": 72
+    }
+  ]
+}

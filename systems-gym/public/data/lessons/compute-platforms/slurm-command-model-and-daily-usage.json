@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-slurm-command-model-and-daily-usage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-command-model-and-daily-usage",
+  "pagePath": "compute-platforms/slurm-command-model-and-daily-usage.md",
+  "title": "Slurm Command Model and Daily Usage",
+  "estimatedDuration": "9m",
+  "script": "The Slurm CLI looks simple until you realize it is not one interface. It is several different views into several different state planes. Some commands ask the controller about live queue state. Some ask the accounting database about history and usage. Some expose raw controller objects. Some mutate policy or runtime state. If you ask the wrong plane the wrong question, the cluster appears contradictory even when it is behaving correctly.\n\nThat is why daily operational fluency is not about memorizing flags. It is about knowing which subsystem you are interrogating. `squeue` tells you what the scheduler believes is live right now. `sacct` tells you what accounting recorded historically. `sprio` explains the current priority composition. `sshare` explains fairshare position. `scontrol` exposes the rawer object view that often explains what summary commands hide. `sstat` gives you a live runtime window. `scancel` and `sacctmgr` mutate different kinds of state and should be treated with different levels of caution.\n\nThe most important distinction is between live state and historical truth. A job disappearing from `squeue` does not mean it vanished. It may simply have completed and moved into accounting. A policy issue visible in `sprio` will not necessarily show up in `srun` behavior, because step launch is a different layer from queue ranking. A job can be blocked by policy while the node pool looks healthy, or it can have a healthy allocation and still fail in the runtime layer.\n\nThis is why command choice is part of systems reasoning. When someone says, \"Slurm looks weird,\" the first question should be, \"which state plane are we trying to inspect?\" Live fit, historical usage, policy scoring, node inventory, and runtime progress are different questions. The CLI helps only if the operator chooses the command family that matches the question.\n\nThe command model also maps to failure domains. If `squeue` looks wrong for many users, suspect `slurmctld` or scheduler state first. If `sacct` is incomplete or delayed, suspect `slurmdbd` or accounting lag. If `srun` fails inside a valid allocation, shift attention to launch plumbing and node-local state. If `sshare` and `sprio` tell a story users dislike, the issue may be governance design rather than cluster health.\n\nThis is why `scontrol` is such an important operator tool. It is often the fastest way to move from vague complaint to mechanically correct explanation because it exposes what the controller actually knows about jobs, nodes, reservations, partitions, and steps. Summary commands are easier to read, but raw controller state is often what resolves ambiguity.\n\nThe staff-level lesson is to treat the CLI as a map of the control plane. Once you know which commands represent live scheduling, historical accounting, policy composition, and state mutation, Slurm becomes much more legible and much less mystical.",
+  "sections": [
+    {
+      "title": "The CLI Mirrors Multiple State Planes",
+      "text": "Different Slurm commands exist because they reveal different kinds of scheduler, policy, runtime, and accounting state.",
+      "startPercent": 0
+    },
+    {
+      "title": "Live State And Historical Truth Differ",
+      "text": "Using the wrong state view for the question wastes time and makes routine cluster behavior look mysterious.",
+      "startPercent": 29
+    },
+    {
+      "title": "Command Families Map To Failure Domains",
+      "text": "Controller problems, accounting lag, policy disputes, and launch failures each show up first in different command families.",
+      "startPercent": 58
+    },
+    {
+      "title": "Use The CLI As A Control-Plane Map",
+      "text": "Command choice is part of cluster reasoning, not just shell convenience, because it determines which subsystem you are actually interrogating.",
+      "startPercent": 84
+    }
+  ]
+}

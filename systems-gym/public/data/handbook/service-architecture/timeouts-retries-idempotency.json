@@ -1,0 +1,117 @@
+{
+  "id": "service-architecture/timeouts-retries-idempotency",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/timeouts-retries-idempotency",
+  "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+  "title": "Timeouts, Retries, and Idempotency",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "How should an end-to-end deadline be split across a call chain?",
+    "When does a retry help, and when does it turn a brownout into an outage?",
+    "Which operations must be idempotent before you can safely automate failover and replay?",
+    "Why do services with low error rates still melt down under timeout pressure?",
+    "When should hedged requests be used, and what do they cost downstream?",
+    "How do you stop duplicate writes when clients time out but the server eventually succeeds?",
+    "Which retry policies belong in clients, meshes, and libraries, and which should not exist at all?",
+    "How do you measure retry amplification instead of only the original user request rate?"
+  ],
+  "rawMarkdown": "# Timeouts, Retries, and Idempotency\n\n## Key Questions\n1. How should an end-to-end deadline be split across a call chain?\n2. When does a retry help, and when does it turn a brownout into an outage?\n3. Which operations must be idempotent before you can safely automate failover and replay?\n4. Why do services with low error rates still melt down under timeout pressure?\n5. When should hedged requests be used, and what do they cost downstream?\n6. How do you stop duplicate writes when clients time out but the server eventually succeeds?\n7. Which retry policies belong in clients, meshes, and libraries, and which should not exist at all?\n8. How do you measure retry amplification instead of only the original user request rate?\n\n## Mental Model\nTimeouts, retries, and idempotency form one control system. A timeout defines when work is no longer useful. A retry decides whether to spend more budget. Idempotency decides whether repeating the attempt is safe. If any of the three is implicit, the system will eventually duplicate work, waste capacity, or trap requests in long failure loops.\n\n## Control Flow / Architecture\nHealthy request path with bounded retries:\n\n1. Caller receives an end-to-end deadline.\n2. Caller assigns a smaller per-hop timeout and records remaining budget.\n3. Callee either completes, fails fast, or returns a retryable/transient error.\n4. Caller retries only if:\n   - budget remains\n   - operation is safe to repeat\n   - retry policy has not exceeded its cap\n5. Side-effecting writes use an idempotency key or version/fencing token so completion and replay converge to one result.\n\nBad path:\n\n1. No explicit deadline.\n2. Default client timeout is large or absent.\n3. Library retries automatically.\n4. Service retries downstream again.\n5. Duplicate side effects occur because write identity is not stable.\n\n## Internal Mechanics\n### Deadline hierarchy\n- End-to-end deadline should be owned by the caller or ingress layer.\n- Per-hop budgets should be strictly smaller than the remaining end-to-end budget.\n- Retries must consume from the same overall budget, not start a fresh clock.\n- A simple starting rule is: downstream timeout <= remaining caller budget - local processing cost. If the user-facing budget is 5 seconds and the current service already spends about 1 second locally, the next hop does not get another 5 seconds; it gets at most about 4 seconds, usually less after network and queue margin.\n\nIf a five-hop path gives every hop a 5-second timeout, the user does not have a 5-second service. They have an unpredictable 25-second failure path.\n\n### Retry policy\nRetries are useful when:\n- failures are transient\n- the downstream has spare capacity\n- the request is idempotent or otherwise safe to repeat\n\nRetries are dangerous when:\n- the downstream is overloaded\n- timeouts are caused by queueing saturation\n- every layer retries independently\n\nGood defaults:\n- small retry count, usually 1-3 total attempts\n- exponential backoff\n- full jitter, often randomizing over `[0, base_delay * 2^attempt]`\n- retry budget per caller or service\n\nDecision boundary: one layer should own automatic retries for a dependency path. If the client retries, the mesh and the downstream service should usually not retry the same failure class again.\n\n### Idempotency\nSafe replay requires stable identity:\n- request ID or idempotency key\n- compare-and-swap version\n- monotonic fencing token\n- job/run identifier for long-running workflows\n\nPatterns:\n- **Read**: naturally idempotent, but still costly under retries.\n- **Create**: use idempotency key tied to semantic operation.\n- **Update**: use expected version or conditional write.\n- **Async job submission**: deduplicate by job identity, not HTTP connection.\n\nFor externally initiated writes, keep deduplication state long enough to cover realistic replay windows. A common starting range is 24-72 hours for idempotency-key retention, then shorten or extend based on client behavior and business risk.\n\n### Hedging\nHedged requests can reduce tail latency when a small fraction of requests become stragglers. They are appropriate only when:\n- downstream has headroom\n- the operation is safe to duplicate\n- metrics show tail benefit exceeds extra load\n\nWithout tight control, hedging becomes preemptive overload.\n\n### Retry amplification math\nIf one user request crosses three layers and each layer makes up to three total attempts, one original failure path can inflate into 27 downstream attempts. Operators should measure:\n- original request rate\n- downstream attempt rate\n- retry rate\n- retry success rate\n- duplicate suppression rate\n\n## Operational Relevance\n- Timeout budgets are one of the clearest predictors of whether a service degrades cleanly.\n- Retry storms are often self-inflicted architecture failures, not \"network weirdness.\"\n- Idempotency is required for safe automation in queues, schedulers, and control planes.\n- AI training and HPC job control paths frequently rely on replay after leader failover, controller restart, or batch scheduler interruption; weak idempotency there causes expensive duplicate work.\n- Retry amplification should be part of incident review and capacity planning, not only application logic review.\n\n## Debugging / Failure Scenarios\n### Scenario: latency spikes, error rate modest, downstream CPU pinned\n- Likely retries inflating load.\n- A strong signature is p99 latency flattening at the configured timeout value, such as 2 seconds or 5 seconds exactly, while attempt rate climbs faster than user request rate.\n- Check:\n  - per-hop latency in distributed traces\n  - downstream attempt rate versus ingress request rate\n  - timeout counts and retry counts\n  - whether multiple layers retry the same failure\n\n### Scenario: client times out, then duplicate record appears\n- Server probably completed after the client gave up, and replay was not deduplicated.\n- Inspect:\n  - idempotency key presence\n  - write path uniqueness constraints\n  - request/response logs around timeout boundary\n\n### Scenario: mesh retries helped one service but hurt the fleet\n- Retry policy is detached from application semantics.\n- Validate:\n  - which status codes are retried\n  - whether non-idempotent methods are retried\n  - whether caller-specific budgets exist\n\n## Observability\n- end-to-end deadline exceeded counts\n- per-hop timeout counts\n- retries attempted, retries succeeded, retries exhausted\n- attempt rate versus original request rate\n- idempotency hit or dedupe count\n- duplicate write prevention count\n- circuit breaker trip rate\n- queue wait before timeout\n- downstream saturation during retry bursts\n\nHigh-signal dashboards:\n- original QPS vs downstream attempt QPS\n- p99 latency vs timeout count\n- duplicate suppression rate during incidents\n- retries by status code and method\n\n## References\n- [service-architecture/foundations.md](foundations.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- [sre/incident-management.md](../sre/incident-management.md)\n- [observability/alerting.md](../observability/alerting.md)\n- [networking/tcp-internals.md](../networking/tcp-internals.md)\n\n## Labs\n- Hands-on lab: [deadline-budget-lab.md](labs/deadline-budget-lab.md)\n- Incident drill: [retry-storm-incident-drill.md](labs/retry-storm-incident-drill.md)\n- Incident drill: [cascading-timeout-synthesis-drill.md](labs/cascading-timeout-synthesis-drill.md)\n- Design prompt: choose one write path you depend on and specify the exact idempotency key, retry budget, and timeout hierarchy that make it safe.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "deadline-hierarchy",
+      "title": "Deadline hierarchy",
+      "level": 3
+    },
+    {
+      "id": "retry-policy",
+      "title": "Retry policy",
+      "level": 3
+    },
+    {
+      "id": "idempotency",
+      "title": "Idempotency",
+      "level": 3
+    },
+    {
+      "id": "hedging",
+      "title": "Hedging",
+      "level": 3
+    },
+    {
+      "id": "retry-amplification-math",
+      "title": "Retry amplification math",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-latency-spikes-error-rate-modest-downstream-cpu-pinned",
+      "title": "Scenario: latency spikes, error rate modest, downstream CPU pinned",
+      "level": 3
+    },
+    {
+      "id": "scenario-client-times-out-then-duplicate-record-appears",
+      "title": "Scenario: client times out, then duplicate record appears",
+      "level": 3
+    },
+    {
+      "id": "scenario-mesh-retries-helped-one-service-but-hurt-the-fleet",
+      "title": "Scenario: mesh retries helped one service but hurt the fleet",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

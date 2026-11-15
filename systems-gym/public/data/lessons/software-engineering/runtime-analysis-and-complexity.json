@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-runtime-analysis-and-complexity",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/runtime-analysis-and-complexity",
+  "pagePath": "software-engineering/runtime-analysis-and-complexity.md",
+  "title": "Runtime Analysis and Complexity",
+  "estimatedDuration": "7m",
+  "script": "Complexity analysis is the fastest way to reject a bad solution shape before it becomes a production problem. The first question is what repeats. The second is which container or operation makes that repetition cheap or expensive. The third is how much extra state you keep while the algorithm runs.\n\nBig O is the coarse filter, but in Python the constant factors matter too. A supposedly linear approach can still feel bad if it repeatedly copies slices, rebuilds dictionaries, or burns interpreter overhead on tiny operations. Sorting is often the right engineering choice even when it is not asymptotically minimal, because it simplifies the whole problem and removes fragile online state.\n\nThe practical habit is to name the input size, identify the dominant loop, and inspect hidden costs in container operations. That catches accidental quadratic behavior early and makes code review more concrete than arguing from intuition.",
+  "sections": [
+    {
+      "title": "Count The Repetition",
+      "text": "Runtime analysis starts by naming the repeated work and the data structure choices that control its cost.",
+      "startPercent": 0
+    },
+    {
+      "title": "Big O And Python Reality",
+      "text": "Asymptotic complexity filters the search space, but interpreter overhead and container behavior still decide which acceptable solution is pleasant to run.",
+      "startPercent": 37
+    },
+    {
+      "title": "Catch Hidden Costs Early",
+      "text": "Slicing, repeated rebuilding, front pops, and accidental materialization are common sources of worse-than-expected behavior.",
+      "startPercent": 73
+    }
+  ]
+}

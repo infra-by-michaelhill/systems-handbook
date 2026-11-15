@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-threading-models",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/threading-models",
+  "pagePath": "systems-programming/threading-models.md",
+  "title": "Threading Models",
+  "estimatedDuration": "8m",
+  "script": "A threading model determines scheduling overhead, memory footprint, locality, and failure mode. OS threads are kernel-scheduled and integrate naturally with blocking APIs and affinity controls. Goroutines and async tasks are user-space scheduled, lighter per unit of concurrency, and depend on runtime cooperation to make progress.\n\nThe important distinction is between concurrency and parallelism. Async runtimes and goroutines are excellent for managing many waiting tasks. CPU-bound throughput still needs enough real operating-system threads and enough locality awareness to use cores effectively. Work stealing helps uneven loads but can hurt NUMA-sensitive workloads. Blocking in an async executor can starve unrelated work because the scheduler assumed cooperation that never happened.\n\nThe practical move is to pick the model that matches both the workload and the failure story. If cancellation, affinity, or blocking behavior are unclear, the model choice is not finished yet.",
+  "sections": [
+    {
+      "title": "Scheduling Model Shapes Failure",
+      "text": "Threading choices affect not only performance but also locality, blocking behavior, and the kinds of bugs that appear under load.",
+      "startPercent": 0
+    },
+    {
+      "title": "Concurrency Is Not Parallelism",
+      "text": "Cheap user-space tasks help with high I O concurrency, but CPU-bound work still needs real threads and hardware locality awareness.",
+      "startPercent": 37
+    },
+    {
+      "title": "Choose For Workload And Control",
+      "text": "A threading model is only appropriate when its timeout, cancellation, blocking, and scheduling assumptions match the real system.",
+      "startPercent": 73
+    }
+  ]
+}

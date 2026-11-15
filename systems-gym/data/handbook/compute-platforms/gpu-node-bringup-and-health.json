@@ -1,0 +1,111 @@
+{
+  "id": "compute-platforms/gpu-node-bringup-and-health",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/gpu-node-bringup-and-health",
+  "pagePath": "compute-platforms/gpu-node-bringup-and-health.md",
+  "title": "GPU Node Bring-Up and Health",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md",
+    "hardware/gpu-architecture.md"
+  ],
+  "keyQuestions": [
+    "What must be true before a fresh GPU node is allowed into production?",
+    "Which checks should happen at boot, which at admission, and which continuously?",
+    "How do you validate topology, driver stack, fabric path, and thermal behavior together?",
+    "Why are “GPU visible in `nvidia-smi`” and “node is production-ready” very different standards?",
+    "Which failures should block admission even if the node appears functional?",
+    "How do burn-in and benchmark checks reduce later cluster-wide incidents?",
+    "What is the minimal bring-up contract for a new node image or firmware cohort?",
+    "How do you keep health checks from becoming noisy enough that operators stop trusting them?"
+  ],
+  "rawMarkdown": "# GPU Node Bring-Up and Health\n\n## Key Questions\n1. What must be true before a fresh GPU node is allowed into production?\n2. Which checks should happen at boot, which at admission, and which continuously?\n3. How do you validate topology, driver stack, fabric path, and thermal behavior together?\n4. Why are “GPU visible in `nvidia-smi`” and “node is production-ready” very different standards?\n5. Which failures should block admission even if the node appears functional?\n6. How do burn-in and benchmark checks reduce later cluster-wide incidents?\n7. What is the minimal bring-up contract for a new node image or firmware cohort?\n8. How do you keep health checks from becoming noisy enough that operators stop trusting them?\n\n## Mental Model\nGPU node bring-up is an admission-control problem. The question is not whether the host booted. The question is whether the node can be trusted with expensive distributed work. That requires more than driver installation. It requires proven topology, device health, cooling, telemetry, scheduler integration, and communication performance under representative conditions.\n\n## Control Flow / Architecture\nUseful bring-up pipeline:\n\n1. firmware and BIOS baseline applied\n2. OS image and drivers installed\n3. GPU inventory and topology validated\n4. fabric and storage paths validated\n5. telemetry and health agents confirmed\n6. short burn-in and bandwidth tests run\n7. node admitted to scheduler or cluster\n\nHealth gates should exist at:\n- boot time\n- post-image or post-firmware rollout\n- periodic runtime validation\n- pre-return-to-service after fault\n\nTypical timing:\n\n- a useful post-image health run is often `5-15 minutes`, not a multi-hour burn-in\n- fast admission checks should still include topology, fabric, and telemetry, not only \"device is visible\"\n\n## Internal Mechanics\n### Admission checklist\nAt minimum:\n- all expected GPUs present\n- expected driver and runtime versions loaded\n- PCIe topology matches node design\n- NIC affinity and fabric devices match expected mapping\n- clocks, thermals, and power draw are sane under load\n- DCGM or equivalent telemetry functioning\n- short collective or bandwidth validation passes\n\n### Why simple presence checks are insufficient\n`nvidia-smi` can look fine while the node still has:\n- degraded PCIe link width\n- broken GPUDirect path\n- stale firmware\n- missing telemetry exporter\n- thermal or fan issues that only show under load\n\n### Burn-in and validation\nUseful short tests:\n- device memory test\n- GPU-to-GPU and GPU-to-NIC topology validation\n- small NCCL or bandwidth benchmark\n- telemetry collection sanity check\n\nThe goal is not exhaustive qualification at every boot. The goal is to catch the most expensive classes of bad admission.\n\nPractical quarantine rules:\n\n- any uncorrectable ECC event should block admission until hardware triage completes\n- NVLink or PCIe throughput materially below the known-good baseline, often on the order of `<80%` of expected, should keep the node out of distributed jobs\n- missing telemetry is an admission failure, not a nice-to-have warning\n\n### Return-to-service discipline\nAfter node faults:\n- clear reason for drain must be known\n- corrective action must be recorded\n- validation should be stricter than normal boot checks\n\nOtherwise the platform simply cycles bad nodes back into production.\n\n## Operational Relevance\n- Good node bring-up reduces recurring training failures more effectively than heroic mid-incident debugging.\n- Health policy should protect delivered GPU-hours, not just keep nominal capacity high.\n- Cohort-aware validation is especially important after firmware, driver, or image changes.\n- Elite GPU platform operations treat admission checks as production risk controls, not checklist theater.\n\nPractical baseline command set:\n\n```bash\nnvidia-smi topo -m\nnvidia-smi nvlink -s\nnvidia-smi -q -d ECC,PERFORMANCE,TEMPERATURE\ndcgmi diag -r 3\nibstat\n```\n\n## Debugging / Failure Scenarios\n### Scenario: new node cohort underperforms but never crashes\n- Likely bring-up gap:\n  - topology mismatch\n  - power profile mismatch\n  - fabric path issue\n  - one weak NVLink or PCIe path creating a persistent straggler rather than a hard fault\n\n### Scenario: repaired node keeps failing after re-admission\n- return-to-service validation too weak or wrong root cause fixed\n\n### Scenario: health checker noisy across entire cluster\n- may indicate baseline drift in telemetry or a rollout bug, not sudden fleet-wide hardware decay\n\n## Observability\n- admission pass/fail reasons\n- health-check failures by cohort\n- benchmark pass/fail and variance\n- topology mismatch count\n- post-admission incident rate by node cohort\n- time from drain to validated return\n\nHigh-signal views:\n- bad-node recurrence after return to service\n- delivered work per cohort after rollout\n- admission failures by failure class\n\n## References\n- [compute-platforms/cluster-lifecycle-and-provisioning.md](cluster-lifecycle-and-provisioning.md)\n- [hardware/gpu-reliability-and-failure-modes.md](../hardware/gpu-reliability-and-failure-modes.md)\n- [networking/rdma-and-hpc-fabric.md](../networking/rdma-and-hpc-fabric.md)\n- [hardware/numa-and-topology.md](../hardware/numa-and-topology.md)\n- [observability/gpu-health-and-failure-signals.md](../observability/gpu-health-and-failure-signals.md)\n\n## Labs\n- Cross-stack synthesis drill: [gpu-node-health-synthesis-drill.md](labs/gpu-node-health-synthesis-drill.md)\n- Design prompt: write the admission contract for a new GPU node in your environment, including which checks are mandatory before scheduler admission.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "admission-checklist",
+      "title": "Admission checklist",
+      "level": 3
+    },
+    {
+      "id": "why-simple-presence-checks-are-insufficient",
+      "title": "Why simple presence checks are insufficient",
+      "level": 3
+    },
+    {
+      "id": "burn-in-and-validation",
+      "title": "Burn-in and validation",
+      "level": 3
+    },
+    {
+      "id": "return-to-service-discipline",
+      "title": "Return-to-service discipline",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-new-node-cohort-underperforms-but-never-crashes",
+      "title": "Scenario: new node cohort underperforms but never crashes",
+      "level": 3
+    },
+    {
+      "id": "scenario-repaired-node-keeps-failing-after-re-admission",
+      "title": "Scenario: repaired node keeps failing after re-admission",
+      "level": 3
+    },
+    {
+      "id": "scenario-health-checker-noisy-across-entire-cluster",
+      "title": "Scenario: health checker noisy across entire cluster",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

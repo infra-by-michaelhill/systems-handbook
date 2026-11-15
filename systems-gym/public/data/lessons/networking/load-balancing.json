@@ -1,0 +1,26 @@
+{
+  "id": "networking-load-balancing",
+  "topic": "networking",
+  "pageId": "networking/load-balancing",
+  "pagePath": "networking/load-balancing.md",
+  "title": "Load Balancing",
+  "estimatedDuration": "8m",
+  "script": "Load balancing is placement plus state management. It is not just choosing a backend. It is deciding where flow or request state lives, how much protocol awareness the balancer needs, and how failure or backend churn will move traffic.\n\nThat is why L4 and L7 balancing are not just performance variants of the same idea. L4 gives simpler, faster forwarding with less application awareness. L7 adds richer routing and policy at the cost of more CPU, more state, and more operational complexity. Techniques like DSR, anycast, and consistent hashing solve specific problems, but each changes failure behavior as well.\n\nState is the hidden issue. Sticky sessions, connection tracking, and long-lived protocols make placement changes expensive. A pool can look healthy while users see resets or uneven load because connection state and drain behavior were handled badly. Health checks alone do not capture that.\n\nOperationally, treat balancing as a control plane for traffic placement. Good designs minimize disruption during backend churn and make state location explicit instead of accidental.",
+  "sections": [
+    {
+      "title": "Placement Is Only Half The Problem",
+      "text": "A load balancer must choose backends and also manage where connection, session, or request state lives during steady state and failure.",
+      "startPercent": 0
+    },
+    {
+      "title": "L4 And L7 Solve Different Problems",
+      "text": "Protocol awareness buys flexibility at the cost of extra hop state and CPU, while simpler forwarding buys throughput with less semantic control.",
+      "startPercent": 36
+    },
+    {
+      "title": "Drain And Churn Behavior Matter",
+      "text": "Operational correctness often depends more on how traffic moves during backend change than on how evenly it spreads when everything is healthy.",
+      "startPercent": 72
+    }
+  ]
+}

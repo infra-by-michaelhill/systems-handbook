@@ -1,0 +1,153 @@
+{
+  "id": "linux/ebpf-and-perf",
+  "topic": "linux",
+  "pageId": "linux/ebpf-and-perf",
+  "pagePath": "linux/ebpf-and-perf.md",
+  "title": "eBPF and perf",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "How do you isolate a production CPU spike to a specific function path without restarting a service?",
+    "When should you use a tracepoint instead of a kprobe, and what breaks if a kernel symbol changes?",
+    "Why can two systems with identical CPU utilization have very different IPC and tail latency?",
+    "How does the eBPF verifier enforce safety, and which verifier failures usually indicate design problems in the probe logic?",
+    "How do eBPF maps and ring buffers differ in data movement and overhead under high event rates?",
+    "What is the fastest workflow to move from \"high latency alert\" to a confirmed kernel/user-space bottleneck?",
+    "How does `io_uring` or network stack behavior show up in `perf` samples versus off-CPU traces?",
+    "How do you decide between `perf`, `bpftrace`, and `ftrace` for the same incident?",
+    "What is the operational difference between XDP `DROP`, `REDIRECT`, and `PASS` in a packet-drop event?",
+    "Which capability and kernel settings gate eBPF in production (`CAP_BPF`, `CAP_SYS_ADMIN`, unprivileged BPF disable)?"
+  ],
+  "rawMarkdown": "# eBPF and perf\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. How do you isolate a production CPU spike to a specific function path without restarting a service?\n2. When should you use a tracepoint instead of a kprobe, and what breaks if a kernel symbol changes?\n3. Why can two systems with identical CPU utilization have very different IPC and tail latency?\n4. How does the eBPF verifier enforce safety, and which verifier failures usually indicate design problems in the probe logic?\n5. How do eBPF maps and ring buffers differ in data movement and overhead under high event rates?\n6. What is the fastest workflow to move from \"high latency alert\" to a confirmed kernel/user-space bottleneck?\n7. How does `io_uring` or network stack behavior show up in `perf` samples versus off-CPU traces?\n8. How do you decide between `perf`, `bpftrace`, and `ftrace` for the same incident?\n9. What is the operational difference between XDP `DROP`, `REDIRECT`, and `PASS` in a packet-drop event?\n10. Which capability and kernel settings gate eBPF in production (`CAP_BPF`, `CAP_SYS_ADMIN`, unprivileged BPF disable)?\n\n## Mental Model\neBPF and `perf` are complementary layers of Linux observability:\n\n1. `perf` tells you where CPU and hardware events are consumed at sample scale.\n2. eBPF lets you attach logic to specific kernel/user events and collect custom, structured telemetry.\n3. `ftrace` provides low-level kernel execution tracing when you need function-level timing and sequencing.\n\nFor incident response:\n\n- Start broad with `perf stat` and high-level counters.\n- Narrow hot paths with `perf record/report` and flamegraphs.\n- Use eBPF (`bpftrace`/libbpf) to validate a specific hypothesis (latency distribution, lock wait, queue depth, drop reason).\n\n## Control Flow / Architecture\nTypical production workflow:\n\n1. Detect symptom (CPU saturation, p99 spike, packet drop, I/O wait increase).\n2. Characterize resource behavior with `perf stat` (instructions, cycles, IPC, cache misses, branch misses).\n3. Localize hot code with `perf record` + `perf report` (or flamegraph).\n4. Attach eBPF probes at relevant hooks (syscalls, scheduler, block I/O, TCP, app uprobes).\n5. Correlate kernel findings with application metrics (request class, queue depth, shard, GPU job stage).\n6. Apply fix and verify with the same probe set to avoid confirmation bias.\n\nExecution path of an eBPF program:\n\n1. Userspace loader (bpftrace/libbpf/bpftool/app) loads bytecode via `bpf(2)`.\n2. Kernel verifier proves safety and checks helper/map access.\n3. Optional JIT compiles bytecode to native instructions.\n4. Program is attached to hook (tracepoint, kprobe, XDP, tc, cgroup, etc.).\n5. On event, program runs in-kernel, reads context, updates map/ring buffer, returns action.\n6. Userspace reads maps/events and aggregates into metrics, logs, or traces.\n\n## Internal Mechanics\n### 1) eBPF architecture\n- eBPF is an in-kernel VM with a fixed register ISA: 11 x 64-bit registers (`r0-r10`), where `r10` is frame pointer.\n- Stack is bounded (commonly 512 bytes per program instance), which forces compact data handling.\n- Verifier safety model:\n  - Pre-Linux 5.3: loops were rejected.\n  - Linux 5.3+: bounded loops are accepted if verifier can prove finite execution.\n  - Verifier rejects illegal memory access, unchecked pointer arithmetic, and unsafe helper usage.\n- Modern kernels allow programs up to roughly `1M` verified instructions, far above the old `4096`-instruction limit. If you still hit verifier complexity limits, the usual problem is control-flow or pointer-proof shape, not lack of expressiveness.\n- JIT compiler translates eBPF bytecode to native machine code per architecture for lower runtime overhead.\n- Maps provide shared state between kernel and userspace and across program invocations.\n\nCommon map types and where they fit:\n\n| Map type | Typical use |\n|---|---|\n| `hash` / `LRU_hash` | Keyed counters, per-flow state, bounded cardinality with eviction |\n| `array` | Fixed-index counters/lookup tables |\n| `ringbuf` | Low-overhead event streaming to userspace |\n| `perf_event_array` | Per-CPU event output (legacy/common) |\n| `stack_trace` | Capturing stack IDs for profile aggregation |\n| `cgroup_array` | Policy lookup by cgroup |\n| `sockmap` | Socket redirection and policy in networking paths |\n\nMap sizing intuition:\n\n- many production-safe telemetry maps stay well below `256 MB`\n- very large maps are possible, but cardinality explosions make the probe become the incident\n\nCommon helpers to know:\n\n- `bpf_map_lookup_elem`\n- `bpf_get_current_pid_tgid`\n- `bpf_ktime_get_ns`\n- `bpf_perf_event_output`\n- `bpf_probe_read_kernel`\n- `bpf_trace_printk` (debug only; not production telemetry path)\n\nBTF and CO-RE:\n\n- BTF (BPF Type Format) exposes kernel type metadata.\n- CO-RE (Compile Once, Run Everywhere) uses BTF relocations so one probe binary can run across kernel versions without hard-coded structure offsets.\n\n### 2) eBPF program types\n- Tracing: `kprobe`, `kretprobe`, `uprobe`, `uretprobe`, `tracepoint`, raw tracepoint, perf-event programs.\n- Networking: XDP, TC classifier/action, socket filter, `sockops`, `sk_msg`.\n- Security: `bpf_lsm` (LSM hooks), seccomp-BPF filters in syscall path.\n- Cgroup: `cgroup_skb`, `cgroup_sock`, related attach families for policy/accounting.\n\n### 3) Tracing attachment points\n- `kprobe`: dynamic instrumentation at kernel symbol entry/exit; flexible but less ABI-stable.\n- `tracepoint`: static instrumentation with stable event schema; preferred when available.\n- USDT: user-space static tracepoints compiled into apps/runtimes.\n- `uprobe`/`uretprobe`: dynamic instrumentation of user-space functions/binaries.\n- `perf_event`: PMU counters, software events, and tracepoints via perf subsystem.\n\nOverhead intuition:\n\n- simple kprobe/tracepoint counters are often in the low hundreds of nanoseconds per hit\n- uprobes are usually costlier because they trap from userspace, often low microseconds per hit\n\nRule of thumb:\n\n- Prefer tracepoints over kprobes for long-lived production tooling.\n- Use kprobes when no tracepoint exists and symbol stability risk is acceptable.\n- Use `perf` first for broad low-overhead sampling, `bpftrace` for targeted event-driven hypotheses, and BCC/libbpf when the question is recurring enough to deserve a maintained tool.\n\n### 4) bpftrace\nSyntax model:\n\n```bash\nbpftrace -e 'probe /filter/ { action }'\n```\n\nUseful built-ins: `pid`, `tid`, `uid`, `comm`, `cpu`, `nsecs`, `arg0..argN`, `retval`, and map forms `@m`, `@m[key]`.\n\nEssential one-liners:\n\n```bash\n# Count syscall entries by process/tracepoint\nbpftrace -e 'tracepoint:syscalls:sys_enter_* { @[comm, probe] = count(); }'\n\n# Block I/O latency histogram (usec)\nbpftrace -e '\ntracepoint:block:block_rq_issue { @start[args->rq] = nsecs; }\ntracepoint:block:block_rq_complete /@start[args->rq]/ {\n  @lat_us = hist((nsecs - @start[args->rq]) / 1000);\n  delete(@start[args->rq]);\n}'\n\n# Wakeup latency by next task (usec)\nbpftrace -e '\ntracepoint:sched:sched_wakeup { @ts[args->pid] = nsecs; }\ntracepoint:sched:sched_switch /@ts[args->next_pid]/ {\n  @wakeup_us[args->next_comm] = hist((nsecs - @ts[args->next_pid]) / 1000);\n  delete(@ts[args->next_pid]);\n}'\n\n# File opens by process\nbpftrace -e 'tracepoint:syscalls:sys_enter_openat { printf(\"%s %s\\n\", comm, str(args->filename)); }'\n\n# TCP state transitions (new state = ESTABLISHED)\nbpftrace -e 'tracepoint:tcp:tcp_set_state /args->newstate == 1/ { printf(\"%s %d->%d\\n\", comm, args->sport, args->dport); }'\n\n# OOM kill events\nbpftrace -e 'kprobe:oom_kill_process { printf(\"OOM kill trigger by %s (pid=%d)\\n\", comm, pid); }'\n```\n\nFor repeatable operations, use `.bt` scripts with `BEGIN`, `END`, and `interval:s:N` blocks, and export histograms for dashboards.\n\n### 5) perf tool\n`perf stat` (resource characterization):\n\n```bash\nperf stat -e cycles,instructions,cache-misses,cache-references,branch-misses ./program\n```\n\nKey interpretation:\n\n- IPC (`instructions/cycles`) low + high cache misses often indicates memory stall.\n- High branch misses often correlates with branch-heavy or poorly predictable code paths.\n\nSampling-rate anchor:\n\n- a few-kHz-class sample rate is a common starting point for `perf record`; `4000 Hz` is a useful baseline to remember when trading overhead for fidelity\n\n`perf record` and `perf report` (hot-path localization):\n\n```bash\nperf record -F 99 -g -p <pid> -- sleep 30\nperf report\n```\n\nOther subcommands for incidents:\n\n- `perf top`: live per-function CPU consumers.\n- `perf trace`: syscall tracing with lower perturbation than `strace`.\n- `perf sched`: wakeup/scheduling latency and migration analysis.\n- `perf mem`: memory-access profiling (PEBS support dependent).\n- `perf lock`: lock contention and hold analysis.\n\nCall graph modes:\n\n- `--call-graph fp` (fast, needs frame pointers)\n- `--call-graph dwarf` (better unwind coverage, more overhead)\n- `--call-graph lbr` (Intel LBR-based branch history)\n\n### 6) Flamegraphs\nWhat flamegraphs show:\n\n- Width = aggregated time proportion.\n- X-axis is not time; it is aggregated stack space.\n- Wide plateau = dominant cost center.\n- Tall stack = deep call chain.\n\nCPU flamegraph workflow:\n\n```bash\nperf record -F 99 -g -p <pid> -- sleep 30\nperf script > out.perf\nstackcollapse-perf.pl out.perf > out.folded\nflamegraph.pl out.folded > cpu.svg\n```\n\nOff-CPU flamegraphs are often more useful for latency incidents because they expose blocking sites (I/O wait, futex wait, sleeps) instead of only on-CPU hotspots.\n\nShortcut:\n\n```bash\nperf script | perf-flamegraph.py > cpu.svg\n```\n\n### 7) ftrace\nftrace is kernel-native tracing under `/sys/kernel/debug/tracing/`.\n\nCapabilities:\n\n- `function` tracer: every kernel function call (very heavy).\n- `function_graph` tracer: call graph plus timing.\n- Event tracing: selected tracepoints with lower overhead.\n\nCommon workflow:\n\n```bash\ntrace-cmd record -e sched_switch -e sched_wakeup -e irq_handler_entry -e irq_handler_exit\ntrace-cmd report\n```\n\nUse ftrace when you need strict kernel sequencing/timing and eBPF probe tooling is unavailable or verifier limits block your approach.\n\n### 8) XDP (eXpress Data Path)\n- XDP runs eBPF in NIC driver receive path before SKB allocation.\n- Actions:\n  - `XDP_PASS`: continue normal stack processing.\n  - `XDP_DROP`: drop immediately.\n  - `XDP_TX`: transmit back out same interface.\n  - `XDP_REDIRECT`: redirect to another interface/CPU/socket map.\n  - `XDP_ABORTED`: error path.\n- Modes:\n  - Native (driver) mode: highest performance.\n  - Generic mode: works broadly, slower.\n  - Offload mode: SmartNIC offload where supported.\n\nOperationally, XDP is used for line-rate filtering, DDoS mitigation, and in-kernel load balancing. Tens of millions of packets per second are realistic on tuned commodity systems with compatible NICs.\n\n### 9) Production workflow pattern\n1. Symptom: high CPU / high p99 / packet loss / queue growth.\n2. `perf stat`: classify compute vs memory vs branch behavior.\n3. `perf record` + flamegraph: isolate hot path.\n4. `bpftrace` targeted script: measure latency distribution or drop reason.\n5. Correlate with app-level dimensions (endpoint, tenant, model, shard, cgroup).\n6. Validate after fix with same probes and SLO windows.\n\n### 10) Security and access control\n- Loading/attaching eBPF typically requires privilege.\n- Linux 5.8 introduced `CAP_BPF` and `CAP_PERFMON` to reduce dependence on broad `CAP_SYS_ADMIN` on modern kernels.\n- On older kernels and some attach paths, `CAP_SYS_ADMIN` is still required.\n- `kernel.unprivileged_bpf_disabled` controls unprivileged BPF access (`/proc/sys/kernel/unprivileged_bpf_disabled`).\n- Verifier is the primary safety boundary, but capability boundaries and cgroup/container isolation still determine blast radius.\n\n## Operational Relevance\nWhy this matters in AI/HPC/quant/distributed platforms:\n\n- AI/GPU clusters: isolate whether stalls are in storage/network ingress, scheduler wakeups, or user-space runtime dispatch.\n- HPC/quant latency workloads: quantify tail latency from kernel scheduling, IRQ noise, and lock contention before changing CPU pinning strategy.\n- Large distributed systems: debug noisy-neighbor effects by cgroup, identify syscall or TCP bottlenecks per service class, and validate mitigation quickly.\n\nWithout this toolchain, teams often guess based on top-level metrics and ship tuning changes that move load rather than fix root cause.\n\n## Debugging / Failure Scenarios\n### 1) CPU spike on one service shard\nGoal: prove hot code path and determine if issue is compute, cache, or syscall overhead.\n\n```bash\n# 1) Characterize\nperf stat -p <pid> -e cycles,instructions,cache-misses,branch-misses -- sleep 15\n\n# 2) Capture hot stacks\nperf record -F 99 -g -p <pid> -- sleep 30\nperf report\n\n# 3) Optional flamegraph\nperf script > out.perf\nstackcollapse-perf.pl out.perf > out.folded\nflamegraph.pl out.folded > cpu.svg\n```\n\nIf userspace stacks are shallow but kernel paths dominate, move to targeted eBPF probes around scheduler, futex, TCP, or block paths.\n\n### 2) Tail latency regression with low average CPU\nGoal: determine if time is spent off-CPU (locks, I/O wait, scheduler delay).\n\n```bash\n# Wakeup latency distribution\nbpftrace -e '\ntracepoint:sched:sched_wakeup { @ts[args->pid] = nsecs; }\ntracepoint:sched:sched_switch /@ts[args->next_pid]/ {\n  @wakeup_us = hist((nsecs - @ts[args->next_pid]) / 1000);\n  delete(@ts[args->next_pid]);\n}'\n\n# Syscall latency summary\nperf trace -p <pid> --duration 20\n```\n\nIf wakeup latency is high, investigate runqueue pressure, CPU affinity, IRQ placement, and cgroup CPU limits.\n\n### 3) Verifier rejects or symbols do not resolve\nGoal: decide whether the problem is probe design, symbol stability, or host metadata.\n\n```bash\nbpftrace -l 'kprobe:*tcp*'\nperf stat -e cycles,instructions,cache-misses -p <pid> -- sleep 10\nperf record -g -F 99 -p <pid> -- sleep 20\n```\n\nLikely causes:\n\n- verifier cannot prove loop or pointer safety\n- probe target changed across kernels\n- missing BTF or debuginfo on the host\n\n### 4) Packet drops under high ingress\nGoal: locate drop point and confirm if mitigation can move to XDP.\n\n```bash\n# Check TCP state transitions and churn\nbpftrace -e 'tracepoint:tcp:tcp_set_state { @[args->newstate] = count(); }'\n\n# Quick network path counters\nperf stat -a -e cycles,instructions,cache-misses -- sleep 10\n```\n\nThen evaluate XDP `DROP` or `REDIRECT` policy for early-path filtering/load distribution if the bottleneck is in later stack stages.\n\n### 5) OOM kills in mixed workloads\nGoal: identify kill trigger context and correlate with memory pressure timelines.\n\n```bash\n# OOM events\nbpftrace -e 'kprobe:oom_kill_process { printf(\"oom by %s pid=%d\\n\", comm, pid); }'\n\n# Combine with system metrics and cgroup memory telemetry\n```\n\nUse this with cgroup memory pressure metrics to distinguish true exhaustion from bursty allocator behavior.\n\n## Observability\nProduction signals to keep continuously available:\n\n1. `perf stat`-like counters from node exporters or agent sampling: cycles, instructions, IPC, cache misses, branch misses.\n2. Scheduler and runqueue telemetry: context switches, wakeup latency percentiles, migration rates.\n3. eBPF-derived distributions (histograms, not only averages): syscall latency, block I/O latency, TCP RTT/retransmits, lock hold/wait times.\n4. Packet path telemetry when using XDP/TC: drop/pass/redirect counts by reason and tenant.\n5. Probe health metrics: dropped events, ring buffer fill ratio, verifier/load failures, attach errors.\n\nOperational guardrails:\n\n- Keep always-on probes minimal and cardinality-controlled.\n- Use per-incident short-lived deep probes.\n- Version-control probe scripts and treat them as runbooks.\n\n## References\n- Linux kernel BPF docs: https://docs.kernel.org/bpf/index.html\n- Linux kernel BPF verifier docs: https://docs.kernel.org/bpf/verifier.html\n- Linux kernel BTF/CO-RE docs: https://docs.kernel.org/bpf/btf.html\n- `bpf(2)` man page: https://man7.org/linux/man-pages/man2/bpf.2.html\n- bpftrace docs: https://bpftrace.org/docs\n- bpftrace reference guide: https://github.com/bpftrace/bpftrace/blob/master/docs/reference_guide.md\n- Cilium BPF and XDP reference guide: https://docs.cilium.io/en/stable/reference-guides/bpf/#bpf-and-xdp-reference-guide\n- Brendan Gregg, BPF Performance Tools book: https://www.brendangregg.com/bpf-performance-tools-book.html\n- Brendan Gregg blog: https://www.brendangregg.com/blog/\n- Brendan Gregg talks (YouTube search): https://www.youtube.com/results?search_query=Brendan+Gregg+BPF\n- perf wiki: https://perf.wiki.kernel.org/index.php/Main_Page\n- `perf` man page index: https://man7.org/linux/man-pages/man1/perf.1.html\n- LWN, BPF for tracing: https://lwn.net/Articles/740157/\n- LWN, a BPF map overview: https://lwn.net/Articles/742082/\n- Netflix Tech Blog eBPF posts: https://netflixtechblog.com/tagged/ebpf\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from eBPF and perf on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where eBPF and perf is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where eBPF and perf is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-ebpf-architecture",
+      "title": "1) eBPF architecture",
+      "level": 3
+    },
+    {
+      "id": "2-ebpf-program-types",
+      "title": "2) eBPF program types",
+      "level": 3
+    },
+    {
+      "id": "3-tracing-attachment-points",
+      "title": "3) Tracing attachment points",
+      "level": 3
+    },
+    {
+      "id": "4-bpftrace",
+      "title": "4) bpftrace",
+      "level": 3
+    },
+    {
+      "id": "5-perf-tool",
+      "title": "5) perf tool",
+      "level": 3
+    },
+    {
+      "id": "6-flamegraphs",
+      "title": "6) Flamegraphs",
+      "level": 3
+    },
+    {
+      "id": "7-ftrace",
+      "title": "7) ftrace",
+      "level": 3
+    },
+    {
+      "id": "8-xdp-express-data-path",
+      "title": "8) XDP (eXpress Data Path)",
+      "level": 3
+    },
+    {
+      "id": "9-production-workflow-pattern",
+      "title": "9) Production workflow pattern",
+      "level": 3
+    },
+    {
+      "id": "10-security-and-access-control",
+      "title": "10) Security and access control",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-cpu-spike-on-one-service-shard",
+      "title": "1) CPU spike on one service shard",
+      "level": 3
+    },
+    {
+      "id": "2-tail-latency-regression-with-low-average-cpu",
+      "title": "2) Tail latency regression with low average CPU",
+      "level": 3
+    },
+    {
+      "id": "3-verifier-rejects-or-symbols-do-not-resolve",
+      "title": "3) Verifier rejects or symbols do not resolve",
+      "level": 3
+    },
+    {
+      "id": "4-packet-drops-under-high-ingress",
+      "title": "4) Packet drops under high ingress",
+      "level": 3
+    },
+    {
+      "id": "5-oom-kills-in-mixed-workloads",
+      "title": "5) OOM kills in mixed workloads",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

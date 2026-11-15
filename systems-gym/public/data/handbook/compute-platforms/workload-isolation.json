@@ -1,0 +1,177 @@
+{
+  "id": "compute-platforms/workload-isolation",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/workload-isolation",
+  "pagePath": "compute-platforms/workload-isolation.md",
+  "title": "workload-isolation",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "Two jobs meet their requested GPU count but both slow down periodically. How do you determine whether the interference is CPU, memory, network, or storage isolation failure?",
+    "Why is GPU device assignment alone not equivalent to strong multi-tenant isolation?",
+    "When should you use MIG instead of MPS for shared-GPU environments?",
+    "How do cgroup CPU pinning and NUMA placement affect NCCL and input pipeline performance?",
+    "What controls prevent one tenant from exhausting shared parallel filesystem capacity?",
+    "How do you validate that GPU memory is sanitized between job allocations?",
+    "When does SR-IOV materially improve isolation compared with namespace-only networking?",
+    "Which container runtime model is safer and more practical in HPC: rootless user identity mapping or privileged daemon model?",
+    "How do you design isolation policy without collapsing cluster utilization?",
+    "What observability proves that accounting reflects actual consumed resources rather than requested resources?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Two jobs meet their requested GPU count but both slow down periodically. How do you determine whether the interference is CPU, memory, network, or storage isolation failure?\n2. Why is GPU device assignment alone not equivalent to strong multi-tenant isolation?\n3. When should you use MIG instead of MPS for shared-GPU environments?\n4. How do cgroup CPU pinning and NUMA placement affect NCCL and input pipeline performance?\n5. What controls prevent one tenant from exhausting shared parallel filesystem capacity?\n6. How do you validate that GPU memory is sanitized between job allocations?\n7. When does SR-IOV materially improve isolation compared with namespace-only networking?\n8. Which container runtime model is safer and more practical in HPC: rootless user identity mapping or privileged daemon model?\n9. How do you design isolation policy without collapsing cluster utilization?\n10. What observability proves that accounting reflects actual consumed resources rather than requested resources?\n\n## Mental Model\nIsolation in compute clusters has three goals:\n\n1. Performance isolation: one job cannot steal shared bottleneck capacity unpredictably.\n2. Security isolation: one tenant cannot read or influence another tenant's data/processes.\n3. Accounting isolation: actual usage can be measured and enforced for quota/chargeback.\n\nIsolation is layered. No single mechanism solves all dimensions.\n\n- cgroups control CPU/memory/device access.\n- GPU partitioning and runtime policies control accelerator sharing behavior.\n- Network/storage controls constrain blast radius and contention.\n- Container/runtime controls constrain software environment and privilege.\n\n## Control Flow / Architecture\n### Isolation enforcement path\n1. Scheduler allocates resources and identity context.\n2. Node agent creates cgroup hierarchy and device ACLs for job/step/tasks.\n3. Runtime environment (container or bare process) launches under those controls.\n4. Periodic health/audit checks verify limits and detect policy drift.\n5. Post-job cleanup resets transient state (tmp dirs, GPU context/memory, mounts).\n\n### Primary enforcement domains\n- CPU and memory: cgroup v2, cpuset affinity, memory and CPU quota.\n- GPU: explicit device exposure, optional hardware partitioning (MIG), runtime multiplexing (MPS).\n- Network: PKeys/VLAN/subnet/namespace/SR-IOV controls.\n- Storage: quotas, per-job scratch, permissions.\n- Software environment: container image or managed package environment.\n\n## Internal Mechanics\n### Why isolation matters\n- Noisy-neighbor risks:\n  - Memory bandwidth saturation on shared sockets.\n  - Network bursts increasing collective latency.\n  - Shared filesystem metadata storms degrading all jobs.\n- Security risks:\n  - Residual data exposure on GPU or local scratch.\n  - Cross-tenant process/network reachability mistakes.\n- Governance risks:\n  - Inaccurate accounting if requests diverge from actual usage.\n\n### CPU and memory isolation (cgroup v2)\nTypical controls:\n\n- `cpuset.cpus`, `cpuset.mems`: bind execution and memory locality.\n- `memory.max`: hard memory cap; exceeding triggers OOM kill inside cgroup.\n- `cpu.max`: quota/period for CPU bandwidth control.\n\nBest practice for GPU jobs:\n\n- Pin CPU threads and memory to NUMA domain nearest assigned GPUs/NIC.\n- Avoid cross-socket memory traffic for dataloaders and comm threads.\n\n### GPU isolation\n#### Device assignment\n- Scheduler sets per-job visible devices (for example `CUDA_VISIBLE_DEVICES`).\n- Prevents accidental use of unallocated GPUs.\n\n#### MPS (software multiplexing)\n- Allows multiple clients to share a GPU execution context path.\n- Good for small inference kernels and throughput consolidation.\n- Does not provide memory isolation: GPU memory is **not cleared** between MPS client contexts. A process can read memory written by a prior tenant in the same MPS session.\n- MPS is unsafe for confidential multi-tenant workloads. Use only when all tenants sharing a GPU are mutually trusted (for example, same user's concurrent inference workers).\n- MPS server crash kills all client processes sharing that GPU.\n\n#### MIG (hardware partitioning)\n- Splits supported GPUs into isolated compute/memory instances with hardware-enforced boundaries.\n- Memory is fully isolated: one MIG instance cannot observe another's memory state.\n- Stronger isolation and deterministic slices for multi-tenant inference.\n- Reduced flexibility for large monolithic training jobs that cannot be sliced.\n- MIG partition sizes are fixed at configuration time; reconfiguring requires draining the GPU.\n\n#### Memory sanitization\n- For non-MIG workloads, GPU memory from a completed job persists until the device context is destroyed.\n- Prolog/epilog scripts must explicitly reset GPU state between allocations; CUDA context teardown does not guarantee scrub of device-visible memory.\n- Treat missing cleanup as both a security risk (prior job data readable) and a correctness risk (stale allocations affect subsequent job behavior).\n\n### Network isolation\n- InfiniBand partition keys (PKeys):\n  - Segment communication domains on fabric.\n- SR-IOV VFs:\n  - Hardware-enforced NIC function separation for VMs/containers.\n- Network namespaces:\n  - Per-workload stack isolation at OS namespace level.\n- IPoIB subnet design:\n  - Separate traffic classes (for example storage vs training control traffic) to reduce interference.\n\n### Storage isolation\n- Per-job scratch:\n  - Dedicated directories with cleanup guarantees and optional size controls.\n- Quotas:\n  - Per-user/project limits on shared filesystems.\n- Permission model:\n  - Shared POSIX storage often depends on Unix ACLs rather than hard tenancy walls.\n\n### Container and environment isolation in HPC\n- Singularity/Apptainer:\n  - User-identity execution model, widely adopted for HPC.\n- Enroot + Pyxis (common in GPU clusters):\n  - Lightweight container path integrated with scheduler workflows.\n- Spack:\n  - Environment/version isolation without full containerization.\n\nChoice depends on security posture, reproducibility needs, and performance overhead tolerance.\n\n## Operational Relevance\n- Isolation policy defines cluster trust model.\n- Stronger isolation usually reduces packing flexibility; weaker isolation increases performance variance and incident risk.\n- For mixed-trust multi-tenant clusters, GPU sharing without MIG and robust cleanup is usually unacceptable.\n- For single-tenant research clusters, looser isolation may be acceptable to maximize throughput.\n\nPractical operator controls:\n\n- Default to cgroup enforcement for all jobs.\n- Enforce NUMA-aware pinning templates for GPU partitions.\n- Maintain standardized prolog/epilog cleanup contracts.\n- Separate preemptable/experimental tenants from critical workloads via partitioning.\n\n## Debugging / Failure Scenarios\n### Scenario: periodic correlated slowdowns across co-located jobs\nPotential root causes:\n\n- Missing CPU pinning causing scheduler migration and cache thrash.\n- Memory bandwidth contention on shared NUMA socket.\n- Shared NIC queue contention from unmanaged traffic classes.\n\nChecks:\n\n1. Validate cpuset assignment and NUMA locality.\n2. Compare NIC queue/error/throughput per host.\n3. Check dataloader/storage spikes at slowdown intervals.\n\n### Scenario: job accesses unallocated GPU\nPotential causes:\n\n- Incorrect device cgroup rule.\n- Runtime environment overriding visibility variables.\n- Misconfigured container runtime GPU passthrough.\n\nActions:\n\n- Inspect job cgroup device whitelist.\n- Validate launch wrapper exports.\n- Run minimal verification job in same partition/runtime.\n\n### Scenario: tenant data exposure concern after job completion\nActions:\n\n1. Audit prolog/epilog cleanup logs.\n2. Confirm GPU reset/memory clear procedure.\n3. Verify scratch directory teardown and permission reset.\n4. Review container image and mount policy for residual artifacts.\n\n### Scenario: unexplained chargeback inflation\nPotential causes:\n\n- Accounting on requested rather than consumed resources.\n- Jobs bypassing limits in certain launch paths.\n- Cgroup hierarchy drift after daemon restart.\n\nActions:\n\n- Reconcile scheduler accounting with cgroup actual usage metrics.\n- Test enforcement on edge launch paths.\n- Restart and verify cgroup plugin behavior if drift detected.\n\n## Observability\n### Isolation compliance metrics\n- Jobs with valid cgroup attachment.\n- CPU/memory limit violation counts.\n- OOM events per partition/user.\n- Device ACL policy violations.\n\n### Performance isolation indicators\n- Co-located job slowdown correlation.\n- NUMA remote-memory access rate.\n- NIC queue drops/retransmits by tenant/job class.\n- Shared filesystem per-tenant IOPS/metadata rates.\n\n### Security isolation indicators\n- GPU reset/sanitization success rate.\n- Unauthorized device access attempts.\n- Cross-namespace communication violations.\n- Container runtime policy exceptions.\n\n### Accounting integrity\n- Requested vs actual CPU/GPU/memory usage deltas.\n- Quota violation and enforcement outcomes.\n- Chargeback reconciliation error rate.\n\n## References\n- Slurm cgroup plugin documentation: https://slurm.schedmd.com/cgroups.html\n- Linux cgroup v2 documentation: https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html\n- NVIDIA MIG User Guide.\n- NVIDIA MPS documentation.\n- Apptainer/Singularity documentation: https://apptainer.org/docs/\n- Enroot documentation: https://github.com/NVIDIA/enroot\n- InfiniBand partitioning (PKey) vendor documentation.\n- SR-IOV kernel documentation and vendor NIC guides.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Workload Isolation on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Workload Isolation is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Workload Isolation is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "isolation-enforcement-path",
+      "title": "Isolation enforcement path",
+      "level": 3
+    },
+    {
+      "id": "primary-enforcement-domains",
+      "title": "Primary enforcement domains",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "why-isolation-matters",
+      "title": "Why isolation matters",
+      "level": 3
+    },
+    {
+      "id": "cpu-and-memory-isolation-cgroup-v2",
+      "title": "CPU and memory isolation (cgroup v2)",
+      "level": 3
+    },
+    {
+      "id": "gpu-isolation",
+      "title": "GPU isolation",
+      "level": 3
+    },
+    {
+      "id": "device-assignment",
+      "title": "Device assignment",
+      "level": 4
+    },
+    {
+      "id": "mps-software-multiplexing",
+      "title": "MPS (software multiplexing)",
+      "level": 4
+    },
+    {
+      "id": "mig-hardware-partitioning",
+      "title": "MIG (hardware partitioning)",
+      "level": 4
+    },
+    {
+      "id": "memory-sanitization",
+      "title": "Memory sanitization",
+      "level": 4
+    },
+    {
+      "id": "network-isolation",
+      "title": "Network isolation",
+      "level": 3
+    },
+    {
+      "id": "storage-isolation",
+      "title": "Storage isolation",
+      "level": 3
+    },
+    {
+      "id": "container-and-environment-isolation-in-hpc",
+      "title": "Container and environment isolation in HPC",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-periodic-correlated-slowdowns-across-co-located-jobs",
+      "title": "Scenario: periodic correlated slowdowns across co-located jobs",
+      "level": 3
+    },
+    {
+      "id": "scenario-job-accesses-unallocated-gpu",
+      "title": "Scenario: job accesses unallocated GPU",
+      "level": 3
+    },
+    {
+      "id": "scenario-tenant-data-exposure-concern-after-job-completion",
+      "title": "Scenario: tenant data exposure concern after job completion",
+      "level": 3
+    },
+    {
+      "id": "scenario-unexplained-chargeback-inflation",
+      "title": "Scenario: unexplained chargeback inflation",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "isolation-compliance-metrics",
+      "title": "Isolation compliance metrics",
+      "level": 3
+    },
+    {
+      "id": "performance-isolation-indicators",
+      "title": "Performance isolation indicators",
+      "level": 3
+    },
+    {
+      "id": "security-isolation-indicators",
+      "title": "Security isolation indicators",
+      "level": 3
+    },
+    {
+      "id": "accounting-integrity",
+      "title": "Accounting integrity",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

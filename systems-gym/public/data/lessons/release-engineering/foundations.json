@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-foundations",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/foundations",
+  "pagePath": "release-engineering/foundations.md",
+  "title": "Release Engineering Foundations",
+  "estimatedDuration": "8m",
+  "script": "Release engineering is the system that moves a change from commit to user impact safely. The useful distinction is that deployment is not the same thing as release. Deployment means the new software is running somewhere. Release means users are actually exposed to its behavior. Feature flags, canaries, and staged rollout mechanisms exist to control that gap.\n\nThe full path is commit, build, test, artifact, promote, deploy, and release. Each stage is a gate with its own failure mode. That means pipeline reliability is part of production reliability. A flaky CI system slows delivery, reduces trust in test results, and forces engineers to route around automation. A slow rollback path turns routine defects into long incidents.\n\nThe practical lesson is to optimize for confidence and reversibility, not just speed. Build once and promote the same artifact. Separate deployment from exposure. Treat pipeline flakiness as a production problem. If a release goes bad, your control over blast radius and rollback time matters more than how elegant the pipeline looked on paper.",
+  "sections": [
+    {
+      "title": "Deployment Is Not Release",
+      "text": "Running new code in an environment is different from exposing users to new behavior, and modern release systems rely on that separation.",
+      "startPercent": 0
+    },
+    {
+      "title": "Pipeline As A Reliability System",
+      "text": "Build, test, artifact, promote, deploy, and release are all gates, and flakiness in any one of them degrades production delivery quality.",
+      "startPercent": 37
+    },
+    {
+      "title": "Optimize For Reversal",
+      "text": "The real measure of a release system is how confidently it moves change and how quickly it contains a bad change when confidence fails.",
+      "startPercent": 73
+    }
+  ]
+}

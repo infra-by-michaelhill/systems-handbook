@@ -1,0 +1,1669 @@
+{
+  "topic": "linux",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "linux-foundations-q01",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "What is the practical split between `/proc`, `/sys`, `/run`, and `/dev` when you are debugging a Linux host?",
+      "answer": "`/proc` is the kernel's process and runtime state view, so you use it to inspect PIDs, mounts, memory, sockets, and other live kernel-exported state. `/sys` is the device and driver model, so you use it for hardware topology, driver attributes, and kernel object configuration. `/run` is volatile runtime state created after boot, such as PID files, sockets, and service state. `/dev` is the device-node interface to kernel-managed devices. The useful habit is to ask whether you need live process state, kernel object state, runtime coordination state, or a device interface, then go to the matching tree.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "filesystem",
+        "procfs",
+        "sysfs",
+        "runtime-state"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/debugging.md"
+      ],
+      "sourceSections": [
+        "Filesystem Hierarchy",
+        "Key Files and Paths",
+        "Reference"
+      ],
+      "answerChecklist": [
+        "use /proc for live process and kernel-exported runtime state",
+        "use /sys for device and driver model state",
+        "use /run for volatile coordination state",
+        "use /dev for device interfaces"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-foundations-q02",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "A process is stuck in `D` state. What does that tell you, and why is it more serious than a process sleeping in `S`?",
+      "answer": "`D` means uninterruptible sleep, usually while waiting on kernel-mediated I/O or another lower-layer completion that the kernel cannot safely abort. That is more serious than ordinary sleeping in `S` because signals often do not help, user-space restarts may not clear it, and the real problem is usually in storage, network filesystems, block layers, or driver paths beneath the process. The important inference is that the process is not merely idle. It is pinned behind a kernel wait path.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "process-state",
+        "io-wait",
+        "kernel-waits"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/io-subsystem.md",
+        "linux/debugging.md"
+      ],
+      "sourceSections": [
+        "Process Fundamentals",
+        "Reference",
+        "What to Read Next"
+      ],
+      "answerChecklist": [
+        "D means uninterruptible kernel wait",
+        "signals usually do not clear it",
+        "suspect lower-layer I/O, filesystem, or driver problems"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-foundations-q03",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "Why is the distinction between real UID and effective UID operationally important?",
+      "answer": "Because access checks are usually made against the effective identity, not just the login identity that launched the process. A process can be started by one user and still execute privileged operations because its effective UID or capabilities are elevated. When behavior looks inconsistent with who launched the command, the correct question is which identity the kernel is using for permission checks right now, including supplementary groups and capabilities.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "identity",
+        "permissions",
+        "uids"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/permissions.md"
+      ],
+      "sourceSections": [
+        "User and Session Model",
+        "Basic Permissions",
+        "Reference"
+      ],
+      "answerChecklist": [
+        "effective identity drives access checks",
+        "include supplementary groups and capabilities in the check"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-foundations-q04",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "What problem do process groups and sessions solve in normal Linux operation?",
+      "answer": "They give the kernel and shell a way to manage related processes as one control unit for job control, signal delivery, terminal ownership, and daemon separation. A process group lets signals such as `SIGINT` or `SIGTERM` be applied to a job rather than one PID. A session gives a higher-level boundary around those groups and helps explain controlling terminals and why well-behaved daemons detach. When signal behavior seems surprising, process-group and session membership usually explain it.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "signals",
+        "job-control",
+        "sessions"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/signals-and-ipc.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "sourceSections": [
+        "Process Fundamentals",
+        "User and Session Model",
+        "Shell and Environment"
+      ],
+      "answerChecklist": [
+        "process groups group related work for signal delivery",
+        "sessions explain terminal control and daemon detachment"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-foundations-q05",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "Why is 'the process is running' a weak health signal for a Linux service?",
+      "answer": "Because process existence only proves that a PID exists, not that the service is ready, responsive, connected to its dependencies, or publishing useful work. A service can be alive while blocked in startup, stuck in crash loops, waiting on storage, or unable to accept traffic. Linux operations improve when you separate 'the kernel still has a process' from 'the service is actually ready and doing useful work.'",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "service-health",
+        "readiness",
+        "systemd"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "sourceSections": [
+        "systemd Basics",
+        "Reference",
+        "What to Read Next"
+      ],
+      "answerChecklist": [
+        "PID existence is not readiness",
+        "check responsiveness, dependency state, and useful work"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-foundations-q06",
+      "topic": "linux",
+      "pageId": "linux/foundations",
+      "pagePath": "linux/foundations.md",
+      "pageTitle": "Linux Foundations",
+      "question": "Why is `/run` the right home for sockets, PID files, and other boot-lifetime service state instead of writing them into persistent directories?",
+      "answer": "Because those artifacts describe transient runtime coordination state, not durable configuration or data. `/run` is cleared at boot and exists specifically for state that should disappear when the machine restarts, which prevents stale PID files and dead sockets from surviving across boots. If a file only makes sense while the current boot instance is alive, it belongs in `/run`.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "runtime-state",
+        "service-management",
+        "filesystem"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/foundations.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "sourceSections": [
+        "Filesystem Hierarchy",
+        "Key Files and Paths",
+        "systemd Basics"
+      ],
+      "answerChecklist": [
+        "runtime coordination state should not survive reboot",
+        "/run prevents stale PID files and dead sockets from persisting"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-processes-and-threads-q01",
+      "topic": "linux",
+      "pageId": "linux/processes-and-threads",
+      "pagePath": "linux/processes-and-threads.md",
+      "pageTitle": "Processes and Threads",
+      "question": "Why is `fork()` followed by `execve()` such a common Linux process pattern?",
+      "answer": "`fork()` creates a child that initially shares the parent's memory image through copy-on-write, which makes process creation cheap until pages are actually modified. `execve()` then replaces that child image with a new program while keeping the process identity and inherited file descriptors under explicit control. The combination gives Linux a clean split between process creation and program replacement, which is why shells, supervisors, and service managers use it constantly.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "fork",
+        "execve",
+        "copy-on-write"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/processes-and-threads.md",
+        "linux/file-descriptors.md",
+        "linux/syscalls.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "fork creates child state cheaply with copy-on-write",
+        "execve replaces the image while preserving process identity"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-processes-and-threads-q02",
+      "topic": "linux",
+      "pageId": "linux/processes-and-threads",
+      "pagePath": "linux/processes-and-threads.md",
+      "pageTitle": "Processes and Threads",
+      "question": "Why is `fork()` inside a multithreaded process risky if the child does much work before `execve()`?",
+      "answer": "Because only the calling thread survives in the child, while user-space state such as locks, allocators, and library internals may still reflect the old multithreaded world. The child can inherit mutexes in permanently inconsistent states and deadlock if it tries to do complex work. The safe pattern is to do as little as possible after `fork()` in a multithreaded process and move quickly to `execve()`.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "fork",
+        "threads",
+        "deadlocks"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/processes-and-threads.md",
+        "linux/synchronization.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios",
+        "Key Questions"
+      ],
+      "answerChecklist": [
+        "only one thread survives in the child",
+        "library and lock state may be inconsistent",
+        "the child should exec quickly"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-memory-management-q01",
+      "topic": "linux",
+      "pageId": "linux/memory-management",
+      "pagePath": "linux/memory-management.md",
+      "pageTitle": "Memory Management",
+      "question": "Why is Linux memory performance usually a locality and reclaim problem, not just a 'how much RAM is free' problem?",
+      "answer": "Because useful performance depends on where memory sits, how often translations and faults occur, and whether the kernel is reclaiming or compacting under pressure. A system can have nominal free memory and still perform badly because the working set is remote, the page-fault path is hot, the TLB churns, or reclaim is forcing expensive writeback and refault cycles. Free memory alone is a weak signal. The real question is whether the active working set can be served cheaply and locally.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "memory",
+        "locality",
+        "reclaim",
+        "numa"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/memory-management.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "memory performance depends on locality and translation cost",
+        "reclaim and refault pressure can dominate before OOM"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-memory-management-q02",
+      "topic": "linux",
+      "pageId": "linux/memory-management",
+      "pagePath": "linux/memory-management.md",
+      "pageTitle": "Memory Management",
+      "question": "What is the practical difference between hitting `memory.high` and hitting `memory.max` in cgroup v2?",
+      "answer": "`memory.high` is a pressure threshold that starts reclaim and throttling before the cgroup reaches a hard wall. It is a mechanism for slowing and correcting behavior. `memory.max` is the hard ceiling where allocations eventually fail and OOM outcomes become likely. Operators use `memory.high` to create early pressure and shape behavior before the system has to use the much harsher `memory.max` boundary.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "cgroup-v2",
+        "memory-high",
+        "memory-max",
+        "oom"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/memory-management.md",
+        "linux/namespaces-cgroups.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "memory.high is a reclaim and throttling threshold",
+        "memory.max is a hard limit with allocation failure and OOM risk"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-network-stack-internals-q01",
+      "topic": "linux",
+      "pageId": "linux/network-stack-internals",
+      "pagePath": "linux/network-stack-internals.md",
+      "pageTitle": "Network Stack Internals",
+      "question": "Why is 'the network is dropping packets' too vague to be a useful diagnosis on Linux?",
+      "answer": "Because packets can be dropped at several distinct stages with different causes and fixes: the NIC ring, the softnet backlog, conntrack, qdisc layers, protocol queues, or socket buffers. Each stage represents a different resource boundary and a different owner. Good Linux network debugging asks where the queueing or drop is happening in the receive or transmit pipeline before deciding whether the problem is driver load, CPU budget, policy, queue sizing, or user-space consumption.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "network-stack",
+        "drops",
+        "queues",
+        "softirq"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/network-stack-internals.md",
+        "linux/interrupts-and-nic-tuning.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "drops can happen at multiple pipeline stages",
+        "the fix depends on where queueing or loss occurs"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "linux-network-stack-internals-q02",
+      "topic": "linux",
+      "pageId": "linux/network-stack-internals",
+      "pagePath": "linux/network-stack-internals.md",
+      "pageTitle": "Network Stack Internals",
+      "question": "What is the difference between a full SYN queue and a full accept queue, and why does that distinction matter?",
+      "answer": "A full SYN queue means the system is struggling before the TCP handshake is fully established, so the pressure is in connection setup and half-open tracking. A full accept queue means handshakes are completing but the application is not draining established connections fast enough. Those are different failure classes. One points to setup pressure and possibly SYN floods or listen backlog tuning, while the other points to application accept behavior or user-space saturation.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "tcp",
+        "listen-backlog",
+        "syn-queue",
+        "accept-queue"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/network-stack-internals.md",
+        "networking/tcp-internals.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "Observability",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "SYN queue pressure is pre-establishment pressure",
+        "accept queue pressure means the app is not draining established sockets"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-namespaces-cgroups-q01",
+      "topic": "linux",
+      "pageId": "linux/namespaces-cgroups",
+      "pagePath": "linux/namespaces-cgroups.md",
+      "pageTitle": "Namespaces and Cgroups",
+      "question": "Why is it wrong to explain container isolation with only namespaces?",
+      "answer": "Because namespaces only change what a process can see. They do not by themselves control resource consumption, privilege boundaries, or syscall surface. Real containment is the combination of namespaces for view isolation, cgroups for resource control, capabilities for privilege reduction, and often seccomp for syscall restriction. If one layer is missing, the isolation story is incomplete.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "containers",
+        "namespaces",
+        "cgroups",
+        "capabilities"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/namespaces-cgroups.md",
+        "linux/permissions.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "namespaces isolate visibility",
+        "cgroups control resources",
+        "capabilities and seccomp constrain privilege and syscall surface"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-namespaces-cgroups-q02",
+      "topic": "linux",
+      "pageId": "linux/namespaces-cgroups",
+      "pagePath": "linux/namespaces-cgroups.md",
+      "pageTitle": "Namespaces and Cgroups",
+      "question": "Why is `cpu.weight` a different control from `cpu.max` in cgroup v2?",
+      "answer": "`cpu.weight` controls relative entitlement when CPU time is contended, so it expresses fairness among peers. `cpu.max` imposes an absolute budget over time, so it acts more like a quota or cap. The operational difference is that `cpu.weight` matters when several groups compete for CPU, while `cpu.max` can throttle even when idle capacity exists if the cgroup has exhausted its configured budget.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cgroup-v2",
+        "cpu-weight",
+        "cpu-max",
+        "scheduling"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/namespaces-cgroups.md",
+        "linux/scheduler.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "cpu.weight is relative fairness under contention",
+        "cpu.max is an absolute budget or cap"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-scheduler-q01",
+      "topic": "linux",
+      "pageId": "linux/scheduler",
+      "pagePath": "linux/scheduler.md",
+      "pageTitle": "Linux Scheduler",
+      "question": "How does CFS decide who should run next, and why is that better understood as fairness debt than as a simple round-robin timeslice?",
+      "answer": "CFS tracks virtual runtime and prefers tasks that have received less normalized CPU service, which means it is trying to equalize fairness debt rather than blindly rotating fixed slices. That matters because task weight, sleep behavior, and topology all affect who looks owed CPU time. When scheduling looks surprising, the useful question is who has accumulated the least serviced virtual runtime, not who has waited the longest wall-clock time.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scheduler",
+        "cfs",
+        "vruntime",
+        "fairness"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/scheduler.md",
+        "linux/namespaces-cgroups.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Internal Mechanics",
+        "Key Questions"
+      ],
+      "answerChecklist": [
+        "CFS uses vruntime rather than fixed round-robin slices",
+        "the goal is fairness across weighted tasks"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-scheduler-q02",
+      "topic": "linux",
+      "pageId": "linux/scheduler",
+      "pagePath": "linux/scheduler.md",
+      "pageTitle": "Linux Scheduler",
+      "question": "If a workload shows low CPU utilization but very high voluntary context switches, what should you infer first?",
+      "answer": "Infer that the workload is repeatedly blocking or yielding rather than being starved by raw CPU scarcity. High voluntary context switches with low CPU usually means the job is waiting on locks, I/O, timers, or dependency responses, not that it needs more cores. This is a good example of why 'CPU is low' does not mean 'the workload is healthy.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "context-switches",
+        "blocking",
+        "scheduler"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/scheduler.md",
+        "linux/debugging.md"
+      ],
+      "sourceSections": [
+        "Observability",
+        "Debugging / Failure Scenarios",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "the workload is likely blocking or yielding",
+        "low CPU does not rule out a serious wait-path problem"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-syscalls-q01",
+      "topic": "linux",
+      "pageId": "linux/syscalls",
+      "pagePath": "linux/syscalls.md",
+      "pageTitle": "Syscalls",
+      "question": "Why are syscalls a useful place to reason about performance cliffs even when each individual syscall looks cheap?",
+      "answer": "Because the user-kernel boundary has fixed overhead, cache effects, and sometimes mitigation costs that compound quickly at high frequency. A syscall that costs little in isolation can become dominant when a program performs it millions of times per second or forces extra copies and wakeups. The performance question is not whether one syscall is expensive. It is whether the boundary is crossed often enough to become the bottleneck.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "syscalls",
+        "performance",
+        "kernel-boundary"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/syscalls.md",
+        "linux/ebpf-and-perf.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Operational Relevance",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "each syscall has fixed crossing cost",
+        "high frequency can turn a cheap syscall into the dominant cost"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-syscalls-q02",
+      "topic": "linux",
+      "pageId": "linux/syscalls",
+      "pagePath": "linux/syscalls.md",
+      "pageTitle": "Syscalls",
+      "question": "Why can a time query avoid a full syscall on modern Linux, and why does that matter?",
+      "answer": "Because the vDSO maps selected kernel-maintained time data into user space so the process can read it without paying the full privilege transition cost on every call. That matters because timing calls are extremely frequent in profilers, runtimes, and request handling loops. If those paths had to trap into the kernel every time, the boundary overhead would become visible much sooner.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "vdso",
+        "time",
+        "syscalls",
+        "performance"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/syscalls.md",
+        "linux/timekeeping-and-clocks.md"
+      ],
+      "sourceSections": [
+        "Internal Mechanics",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "vDSO avoids a full user-to-kernel transition for selected time reads",
+        "this matters because time reads are extremely frequent"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-systemd-and-service-lifecycle-q01",
+      "topic": "linux",
+      "pageId": "linux/systemd-and-service-lifecycle",
+      "pagePath": "linux/systemd-and-service-lifecycle.md",
+      "pageTitle": "systemd and Service Lifecycle",
+      "question": "Why is `Type=notify` often a better fit than `Type=simple` for production services with non-trivial startup?",
+      "answer": "`Type=simple` treats process start as service start, which means dependent units and operators can believe the service is ready while it is still warming caches, opening sockets, or waiting on dependencies. `Type=notify` lets the service explicitly signal readiness when it is actually prepared to do useful work. That closes the gap between 'PID exists' and 'service is operational,' which is one of the most common startup mistakes on Linux.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "systemd",
+        "readiness",
+        "service-lifecycle"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/systemd-and-service-lifecycle.md",
+        "linux/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Key Questions",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "Type=simple equates process start with readiness",
+        "Type=notify lets the service declare true readiness"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-timekeeping-and-clocks-q01",
+      "topic": "linux",
+      "pageId": "linux/timekeeping-and-clocks",
+      "pagePath": "linux/timekeeping-and-clocks.md",
+      "pageTitle": "Timekeeping and Clocks",
+      "question": "Why should timeout logic use a monotonic clock instead of wall time?",
+      "answer": "Because wall time can jump forward or backward when the system clock is corrected, stepped, or administratively changed. Timeout logic cares about elapsed duration, not calendar meaning, so it needs a clock that moves forward consistently with system uptime semantics. A monotonic clock protects timeout behavior from NTP corrections and clock steps that would otherwise cause premature expiry or unexpectedly long waits.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "timekeeping",
+        "monotonic",
+        "timeouts"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "linux/timekeeping-and-clocks.md",
+        "linux/syscalls.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "timeouts care about elapsed duration, not wall-clock meaning",
+        "wall time can jump under correction",
+        "monotonic time protects timeout correctness"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "linux-debugging-q01",
+      "topic": "linux",
+      "pageId": "linux/debugging",
+      "pagePath": "linux/debugging.md",
+      "pageTitle": "Linux Debugging",
+      "question": "What is the most important habit when debugging Linux incidents that span processes, memory, I/O, and the kernel boundary?",
+      "answer": "Keep one active hypothesis at a time and use the cheapest discriminating evidence to either narrow or kill it. Linux gives you many observability tools such as `/proc`, `strace`, `perf`, and `bpftrace`, but they are valuable only when tied to a clear layer hypothesis. Good Linux debugging is structured layer isolation, not command accumulation.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "debugging",
+        "hypotheses",
+        "strace",
+        "perf"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/debugging.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "High-Signal Commands",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "maintain one active hypothesis at a time",
+        "choose tools based on the layer you are trying to discriminate"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "linux-filesystem-internals-q01",
+      "topic": "linux",
+      "pageId": "linux/filesystem-internals",
+      "pagePath": "linux/filesystem-internals.md",
+      "pageTitle": "Filesystem Internals",
+      "question": "Why can deleting a giant log file fail to return disk space immediately even though `rm` succeeded?",
+      "answer": "Because unlinking removes a directory entry, not the underlying open file state. If a process still holds an open file description that points at the inode, the kernel cannot reclaim the storage yet because the data is still reachable through that live reference. The surprising part is that name lifetime, inode lifetime, and open-file lifetime are separate. Space returns only after the link count is zero and the last open reference is dropped.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "filesystem",
+        "inode",
+        "unlink",
+        "disk-space"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/filesystem-internals.md",
+        "linux/file-descriptors.md",
+        "linux/io-subsystem.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Inodes, hard links, symlinks, and deletion semantics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "unlink removes the name, not necessarily the storage",
+        "open file descriptions can keep the inode alive",
+        "space is reclaimed only after link count and open references both reach zero"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-filesystem-internals-q02",
+      "topic": "linux",
+      "pageId": "linux/filesystem-internals",
+      "pagePath": "linux/filesystem-internals.md",
+      "pageTitle": "Filesystem Internals",
+      "question": "Why is `fsync()` on the file alone insufficient for durable atomic replace patterns such as write-temp then rename?",
+      "answer": "Because the file's data and metadata durability does not automatically make the directory entry update durable. The rename changes directory metadata, and that name-to-inode binding must also reach stable storage. If the system crashes after the file was fsynced but before the parent directory metadata is durable, the rename can be lost even though the file contents themselves were safely written. Durable replace therefore depends on both inode state and directory state, not just the file's writeback path.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "filesystem",
+        "fsync",
+        "rename",
+        "durability"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/filesystem-internals.md",
+        "linux/io-subsystem.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "Control Flow / Architecture",
+        "ext4 internals",
+        "Disk format and block devices"
+      ],
+      "answerChecklist": [
+        "rename durability depends on directory metadata too",
+        "fsync on the file does not guarantee the parent directory entry is durable",
+        "atomic replace patterns need both file and directory durability steps"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-file-descriptors-q01",
+      "topic": "linux",
+      "pageId": "linux/file-descriptors",
+      "pagePath": "linux/file-descriptors.md",
+      "pageTitle": "File Descriptors",
+      "question": "Why is `open()` followed by `fcntl(F_SETFD, FD_CLOEXEC)` unsafe in multithreaded code even if the two calls are adjacent in the source?",
+      "answer": "Because the race is not in the source code ordering. It is between threads. Another thread can `fork()` and `execve()` after the FD is created but before close-on-exec is set, leaking the descriptor into the child image. Once that happens, the leak can keep sockets, files, or pipes alive in places the parent never intended. Atomic creation with `O_CLOEXEC`, `SOCK_CLOEXEC`, or `pipe2(..., O_CLOEXEC)` closes that window at the kernel boundary.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "file-descriptors",
+        "cloexec",
+        "fork-exec",
+        "races"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/file-descriptors.md",
+        "linux/processes-and-threads.md",
+        "linux/syscalls.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "sourceSections": [
+        "FD flags vs file status flags",
+        "O_CLOEXEC race",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "the race is between threads, not lines of code",
+        "fork-exec can occur before FD_CLOEXEC is set",
+        "atomic creation flags remove that leak window"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-file-descriptors-q02",
+      "topic": "linux",
+      "pageId": "linux/file-descriptors",
+      "pagePath": "linux/file-descriptors.md",
+      "pageTitle": "File Descriptors",
+      "question": "Why can FD exhaustion cause failures far beyond `accept()` returning `EMFILE`, and why do operators keep a reserve FD open on purpose?",
+      "answer": "Because once a process runs out of descriptors, recovery paths can also fail: it may not be able to open log files, connect to dependencies, resolve DNS through sockets, or even emit useful diagnostics. The process can become operationally blind at the exact moment it needs to shed load or report the leak. Keeping one reserve FD open gives the service one last handle to close so it can accept and reject gracefully, write an error, or complete a minimal recovery path before total descriptor starvation returns.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "file-descriptors",
+        "emfile",
+        "leaks",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/file-descriptors.md",
+        "linux/network-stack-internals.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "sourceSections": [
+        "Limits and leak detection",
+        "Creation",
+        "Lifecycle"
+      ],
+      "answerChecklist": [
+        "FD exhaustion breaks recovery and diagnostics paths, not just new accepts",
+        "a reserve FD creates a last-chance recovery mechanism",
+        "descriptor starvation is operationally wider than one syscall error"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-synchronization-q01",
+      "topic": "linux",
+      "pageId": "linux/synchronization",
+      "pagePath": "linux/synchronization.md",
+      "pageTitle": "Synchronization",
+      "question": "Why can lock-free code that appears stable on x86 still fail on ARM unless its publication and consumption edges use explicit acquire-release ordering?",
+      "answer": "Because x86's stronger ordering hides some broken assumptions that ARM's weaker model exposes. A producer may write data and then publish a pointer, while a consumer reads the pointer and then the data. Without release on publication and acquire on consumption, another core can legally observe the pointer update before the data writes become visible. The algorithm may look correct under one architecture's accidental guarantees and still be fundamentally unordered. The real contract is the memory model, not the machine you happened to test on first.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "synchronization",
+        "memory-ordering",
+        "arm",
+        "atomics"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/synchronization.md",
+        "hardware/cpu-architecture.md",
+        "systems-programming/concurrency-primitives.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Memory ordering and CPU guarantees",
+        "Atomic operations"
+      ],
+      "answerChecklist": [
+        "x86 can mask ordering bugs that ARM exposes",
+        "publication needs release and consumption needs acquire when visibility matters",
+        "correctness depends on explicit memory-order guarantees, not accidental architecture behavior"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-synchronization-q02",
+      "topic": "linux",
+      "pageId": "linux/synchronization",
+      "pagePath": "linux/synchronization.md",
+      "pageTitle": "Synchronization",
+      "question": "Why can tail latency stay bad after you shorten a critical section if the real cost is cache-line contention or futex wakeup behavior?",
+      "answer": "Because lock hold time is only one part of the synchronization path. If threads still bounce the same cache line across cores, or if they frequently fall off the userspace fast path into `futex()` sleep and wake cycles, the queueing and handoff cost can dominate even after the protected work shrinks. In that case the problem is placement, ownership churn, or wakeup policy more than the nominal code inside the lock. Shorter code under the mutex is helpful, but not sufficient when the handoff itself is expensive.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "synchronization",
+        "futex",
+        "false-sharing",
+        "tail-latency"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/synchronization.md",
+        "linux/processes-and-threads.md",
+        "hardware/numa-and-topology.md",
+        "systems-programming/performance-engineering.md"
+      ],
+      "sourceSections": [
+        "Control Flow / Architecture",
+        "Futex deep dive",
+        "Spinlocks"
+      ],
+      "answerChecklist": [
+        "critical-section length is not the whole synchronization cost",
+        "cache-line ping-pong and futex handoff can dominate tail latency",
+        "ownership placement and wakeup behavior matter as much as the protected code"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-signals-and-ipc-q01",
+      "topic": "linux",
+      "pageId": "linux/signals-and-ipc",
+      "pagePath": "linux/signals-and-ipc.md",
+      "pageTitle": "Signals and IPC",
+      "question": "Why is doing real work inside a signal handler a production reliability bug even when it seems to work in light testing?",
+      "answer": "Because a signal handler runs asynchronously with respect to the interrupted code and inherits whatever locks, allocator state, or library invariants were already in flight. Most functions are not async-signal-safe, so work that looks harmless in tests can deadlock, corrupt state, or reenter libc in a broken context under real load. The correct design is to keep the handler minimal, record intent safely, and hand real work back to the normal event loop or control path.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "signals",
+        "ipc",
+        "async-signal-safety",
+        "reliability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/signals-and-ipc.md",
+        "linux/file-descriptors.md",
+        "linux/processes-and-threads.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Signal handlers",
+        "Common signal patterns"
+      ],
+      "answerChecklist": [
+        "signal handlers run in an asynchronous interrupted context",
+        "most library calls are not async-signal-safe",
+        "real work should be deferred to a normal execution path"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-signals-and-ipc-q02",
+      "topic": "linux",
+      "pageId": "linux/signals-and-ipc",
+      "pagePath": "linux/signals-and-ipc.md",
+      "pageTitle": "Signals and IPC",
+      "question": "Why is shared memory alone an unsafe answer for high-throughput IPC, even though it avoids copies?",
+      "answer": "Because shared memory solves only the byte-placement problem. It does not solve coordination, visibility, ownership transfer, or reclamation. Without a correct synchronization protocol, producers and consumers can race on partially written data, reuse buffers too early, or observe updates in the wrong order. High-throughput shared memory designs therefore succeed only when their synchronization story is as explicit as their data layout.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "signals",
+        "ipc",
+        "shared-memory",
+        "synchronization"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/signals-and-ipc.md",
+        "linux/synchronization.md",
+        "systems-programming/concurrency-primitives.md"
+      ],
+      "sourceSections": [
+        "Signals and IPC",
+        "Shared memory",
+        "Futex (Fast Userspace Mutex)"
+      ],
+      "answerChecklist": [
+        "shared memory removes copies but not coordination problems",
+        "visibility and ownership transfer still need explicit synchronization",
+        "correctness failures come from missing protocol, not missing bandwidth"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-boot-process-q01",
+      "topic": "linux",
+      "pageId": "linux/boot-process",
+      "pagePath": "linux/boot-process.md",
+      "pageTitle": "Linux Boot Process",
+      "question": "Why can two machines with the same disk image diverge at boot when one uses UEFI and the other uses legacy BIOS?",
+      "answer": "Because the boot contract is not just the bytes on disk. BIOS and UEFI look for different boot artifacts, pass control differently, and depend on different state outside the root filesystem. A cloned image can therefore be perfectly fine at the storage layer while still failing because EFI NVRAM entries, Secure Boot policy, or GRUB installation mode do not match the host's firmware path. Boot behavior lives partly on disk and partly in firmware-managed state.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "boot",
+        "uefi",
+        "bios",
+        "firmware"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/boot-process.md",
+        "linux/systemd-and-service-lifecycle.md",
+        "hardware/firmware-and-platform.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Firmware: BIOS vs UEFI",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "UEFI and BIOS use different boot artifacts and control flow",
+        "firmware-managed state can invalidate an otherwise identical disk image",
+        "boot correctness depends on both disk contents and firmware mode"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-boot-process-q02",
+      "topic": "linux",
+      "pageId": "linux/boot-process",
+      "pagePath": "linux/boot-process.md",
+      "pageTitle": "Linux Boot Process",
+      "question": "Why is 'the kernel booted' still a weak milestone if the real failure is in initramfs or root handoff?",
+      "answer": "Because boot is a staged pipeline, and kernel execution only proves that one stage completed. The node is still unusable if initramfs cannot assemble storage, unlock encrypted volumes, bring up network root, or `switch_root` into the real filesystem. Operators who stop at 'the kernel started' miss the contract boundary where the system becomes able to mount real root and hand control to PID 1. In practice, many fleet boot failures are stage-handoff failures, not kernel panics.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "boot",
+        "initramfs",
+        "switch_root",
+        "rootfs"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/boot-process.md",
+        "linux/disk-encryption.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "initrd vs initramfs",
+        "PID 1 and boot graph execution"
+      ],
+      "answerChecklist": [
+        "boot is a multi-stage pipeline, not one milestone",
+        "kernel success does not prove initramfs and root handoff succeeded",
+        "many production boot outages occur at stage boundaries after the kernel starts"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-disk-encryption-q01",
+      "topic": "linux",
+      "pageId": "linux/disk-encryption",
+      "pagePath": "linux/disk-encryption.md",
+      "pageTitle": "Disk Encryption and TPM-Backed Unlock",
+      "question": "Why does adding a new LUKS passphrase not require re-encrypting all user data on disk?",
+      "answer": "Because the data is encrypted with the volume master key, not directly with each passphrase. A passphrase only protects one keyslot's wrapped copy of the master key through the KDF and slot metadata. Adding or rotating a passphrase changes how the master key is protected, not the ciphertext of every filesystem block. That design makes key management operationally tractable because access policy can change without rewriting the entire device.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "disk-encryption",
+        "luks",
+        "keyslots",
+        "dm-crypt"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/disk-encryption.md",
+        "linux/filesystem-internals.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "LUKS (Linux Unified Key Setup)",
+        "cryptsetup operations"
+      ],
+      "answerChecklist": [
+        "user data is encrypted with the master key, not directly by each passphrase",
+        "keyslots protect wrapped master-key material",
+        "adding a passphrase changes key management, not bulk ciphertext"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-disk-encryption-q02",
+      "topic": "linux",
+      "pageId": "linux/disk-encryption",
+      "pagePath": "linux/disk-encryption.md",
+      "pageTitle": "Disk Encryption and TPM-Backed Unlock",
+      "question": "Why can a routine firmware or bootloader update break TPM-backed auto-unlock even though the encrypted disk itself is healthy?",
+      "answer": "Because TPM auto-unlock is usually bound to measured boot state, not just disk identity. If the PCR values change due to firmware, Secure Boot, GRUB, or kernel-command-line differences, the TPM correctly refuses to unseal the secret until the policy matches again. From the storage point of view nothing is wrong, but from the trust-policy point of view the host is no longer in the expected state. That is why TPM unlock design must include recovery paths and update-aware policy management.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "disk-encryption",
+        "tpm",
+        "measured-boot",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/disk-encryption.md",
+        "linux/boot-process.md",
+        "security/supply-chain-security.md"
+      ],
+      "sourceSections": [
+        "TPM2 fundamentals",
+        "TPM-backed automatic LUKS unlock",
+        "Full stack integration and update lifecycle"
+      ],
+      "answerChecklist": [
+        "TPM unseal depends on measured boot state, not just disk presence",
+        "firmware or boot-chain changes can invalidate PCR-bound policy",
+        "auto-unlock needs fallback and lifecycle planning"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-permissions-q01",
+      "topic": "linux",
+      "pageId": "linux/permissions",
+      "pagePath": "linux/permissions.md",
+      "pageTitle": "Linux Permissions, Capabilities, and Isolation",
+      "question": "Why is `chmod 777` often the wrong fix when a process still gets denied access on Linux?",
+      "answer": "Because DAC bits are only one layer of the authorization path. The denial may instead be caused by effective UID or group mismatch, an ACL mask, missing capabilities, seccomp policy, or SELinux or AppArmor enforcement. Making the mode world-writable can widen blast radius without actually satisfying the layer that is denying the operation. Good permission debugging starts by identifying which control layer returned the denial, not by loosening the most visible one.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "permissions",
+        "acl",
+        "selinux",
+        "capabilities"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/permissions.md",
+        "security/foundations.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "SELinux basics (reference level)"
+      ],
+      "answerChecklist": [
+        "mode bits are only one authorization layer",
+        "MAC, ACL, capability, or identity context can still deny access",
+        "loosening DAC is a poor substitute for finding the real gate"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-permissions-q02",
+      "topic": "linux",
+      "pageId": "linux/permissions",
+      "pagePath": "linux/permissions.md",
+      "pageTitle": "Linux Permissions, Capabilities, and Isolation",
+      "question": "Why is giving a service `CAP_SYS_ADMIN` usually a design failure even if it makes the immediate permission error disappear?",
+      "answer": "Because `CAP_SYS_ADMIN` is an enormous grab-bag of privileged operations, so granting it usually destroys the least-privilege boundary the service should have had. It often fixes the symptom only by authorizing far more than the workload actually needs, making compromise or misuse much more dangerous. The better design is to identify the specific privileged operation and use a narrower capability, helper process, or pre-created resource. Operational convenience is a poor reason to collapse the privilege model.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "permissions",
+        "capabilities",
+        "least-privilege",
+        "containers"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/permissions.md",
+        "security/foundations.md",
+        "orchestration/kubernetes-security.md"
+      ],
+      "sourceSections": [
+        "Linux capabilities",
+        "Container relevance",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "CAP_SYS_ADMIN covers far more than one narrow operation",
+        "it often fixes the symptom by over-authorizing the service",
+        "least-privilege alternatives are usually the right design"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-ebpf-and-perf-q01",
+      "topic": "linux",
+      "pageId": "linux/ebpf-and-perf",
+      "pagePath": "linux/ebpf-and-perf.md",
+      "pageTitle": "eBPF and perf",
+      "question": "Why is starting with `perf stat` or broad counters usually a better first move than jumping straight to a highly specific eBPF probe?",
+      "answer": "Because incident response is mostly about narrowing the hypothesis tree cheaply before collecting expensive detail. Broad counters tell you whether the system is dominated by CPU retirement limits, cache or branch behavior, syscall churn, or likely off-CPU waiting. If you skip that step, you can build a precise probe for the wrong layer and spend time proving a narrow fact that does not matter. `perf stat` gives the direction of the bottleneck; eBPF should then validate the most credible specific path.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ebpf",
+        "perf",
+        "debugging",
+        "hypotheses"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/ebpf-and-perf.md",
+        "debugging/methodology.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Typical production workflow"
+      ],
+      "answerChecklist": [
+        "broad counters narrow the hypothesis tree cheaply",
+        "specific probes are most valuable after the likely layer is known",
+        "starting too narrow risks proving the wrong thing well"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-ebpf-and-perf-q02",
+      "topic": "linux",
+      "pageId": "linux/ebpf-and-perf",
+      "pagePath": "linux/ebpf-and-perf.md",
+      "pageTitle": "eBPF and perf",
+      "question": "Why is a tracepoint usually the safer long-lived production attachment than a kprobe when both could expose similar information?",
+      "answer": "Because tracepoints are designed as explicit, relatively stable observability contracts, while kprobes depend on internal symbol layout that can drift across kernel builds and versions. A kprobe may work today and silently become wrong or disappear after an upgrade, even if the underlying behavior did not conceptually change. For production tooling, that stability matters as much as flexibility. The safer default is to prefer the hook whose schema the kernel intended to expose.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "ebpf",
+        "tracepoints",
+        "kprobes",
+        "stability"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/ebpf-and-perf.md",
+        "linux/boot-process.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "Tracing attachment points",
+        "Rule of thumb",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "tracepoints provide a more stable observability contract",
+        "kprobes depend on internal symbol shape and can drift across kernels",
+        "production tooling should value hook stability as well as flexibility"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-interrupts-and-nic-tuning-q01",
+      "topic": "linux",
+      "pageId": "linux/interrupts-and-nic-tuning",
+      "pagePath": "linux/interrupts-and-nic-tuning.md",
+      "pageTitle": "Interrupts and NIC Tuning",
+      "question": "Why can one badly placed receive queue or IRQ create severe p99 regressions even when total host CPU and network throughput still look acceptable?",
+      "answer": "Because packet handling cost is local and queue-shaped, not evenly averaged across the machine. One overloaded queue pinned to the wrong CPU or NUMA domain can create cache misses, remote memory traffic, and bursty softirq delay for the flows assigned to it while the rest of the host remains underutilized. Aggregate CPU therefore hides the fact that one execution path is acting like a bottleneck. Tail latency follows the worst queue path, not the host average.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "interrupts",
+        "nic",
+        "irq-affinity",
+        "tail-latency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/interrupts-and-nic-tuning.md",
+        "linux/network-stack-internals.md",
+        "hardware/network-hardware.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "RSS and affinity",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "packet cost is concentrated along queue-local paths",
+        "one hot queue can dominate p99 while averages stay healthy",
+        "NUMA and IRQ placement matter more than host-wide averages suggest"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-interrupts-and-nic-tuning-q02",
+      "topic": "linux",
+      "pageId": "linux/interrupts-and-nic-tuning",
+      "pagePath": "linux/interrupts-and-nic-tuning.md",
+      "pageTitle": "Interrupts and NIC Tuning",
+      "question": "Why is interrupt moderation always a latency-versus-efficiency tradeoff instead of a pure optimization knob?",
+      "answer": "Because moderation intentionally delays some packet processing so the host can batch work and reduce interrupt overhead. That improves CPU efficiency and often throughput under load, but the same batching adds waiting time before packets are serviced. Lower moderation can help latency-sensitive flows while wasting more CPU; higher moderation can protect CPU while inflating jitter. The right setting depends on the workload's tolerance for waiting, not on an abstract idea of 'better tuning.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "interrupts",
+        "moderation",
+        "latency",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/interrupts-and-nic-tuning.md",
+        "networking/kernel-bypass-and-userspace-networking.md",
+        "observability/metrics.md"
+      ],
+      "sourceSections": [
+        "Interrupt moderation",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "moderation reduces interrupt overhead by batching work",
+        "the same batching increases wait time and jitter",
+        "the best setting depends on workload latency tolerance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-io-subsystem-q01",
+      "topic": "linux",
+      "pageId": "linux/io-subsystem",
+      "pagePath": "linux/io-subsystem.md",
+      "pageTitle": "I/O Subsystem",
+      "question": "Why is a successful `write()` such a weak durability signal for production systems?",
+      "answer": "Because on the common buffered path, `write()` usually means the kernel accepted bytes into page cache and marked pages dirty, not that the storage device made them durable. Real persistence still depends on writeback, filesystem ordering, journal behavior, and device flush semantics. Treating `write()` as a durability boundary collapses several asynchronous layers into one incorrect mental model and leads to lost data after crashes or power events.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "io",
+        "durability",
+        "page-cache",
+        "writeback"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/io-subsystem.md",
+        "linux/filesystem-internals.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Page cache",
+        "fsync durability semantics"
+      ],
+      "answerChecklist": [
+        "write usually acknowledges kernel buffering, not stable media",
+        "durability still depends on writeback and filesystem or device ordering",
+        "production correctness needs a stronger boundary than write success"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-io-subsystem-q02",
+      "topic": "linux",
+      "pageId": "linux/io-subsystem",
+      "pagePath": "linux/io-subsystem.md",
+      "pageTitle": "I/O Subsystem",
+      "question": "Why can aggressive `fsync` use collapse throughput even on fast NVMe hardware?",
+      "answer": "Because `fsync` forces the stack to honor durability and ordering boundaries that the buffered pipeline normally amortizes. Frequent flushes prevent batching, force journal or metadata progress, and expose the true tail cost of device cache flush and persistence guarantees. Fast media lowers the baseline, but it does not remove the coordination cost of making each operation durable right now. The bottleneck becomes ordering and flush cadence, not only raw device bandwidth.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "io",
+        "fsync",
+        "nvme",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/io-subsystem.md",
+        "linux/filesystem-internals.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "fsync durability semantics",
+        "Writeback",
+        "Block layer and I/O scheduling"
+      ],
+      "answerChecklist": [
+        "fsync defeats some batching and amortization in the buffered path",
+        "durability ordering has real coordination cost even on fast NVMe",
+        "flush frequency can dominate throughput before device bandwidth is saturated"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-monitoring-q01",
+      "topic": "linux",
+      "pageId": "linux/monitoring",
+      "pagePath": "linux/monitoring.md",
+      "pageTitle": "Linux Monitoring",
+      "question": "Why is `MemAvailable` usually a more useful operational signal than `MemFree` on Linux hosts?",
+      "answer": "Because Linux intentionally spends free RAM on useful caches and reclaimable kernel data, so a low `MemFree` value often reflects healthy memory use rather than imminent pressure. `MemAvailable` tries to estimate how much memory can be given to new work without heavy swapping or destructive reclaim. That makes it a better signal for whether the host is actually close to memory trouble. Reading only `MemFree` mistakes productive cache use for distress.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "monitoring",
+        "memory",
+        "memavailable",
+        "page-cache"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/monitoring.md",
+        "linux/memory-management.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Memory monitoring",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "low MemFree often reflects healthy cache use",
+        "MemAvailable estimates practical headroom before painful reclaim or swap",
+        "operational memory risk is better inferred from available than free"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-monitoring-q02",
+      "topic": "linux",
+      "pageId": "linux/monitoring",
+      "pagePath": "linux/monitoring.md",
+      "pageTitle": "Linux Monitoring",
+      "question": "Why are PSI metrics often a better early-warning signal than utilization alone for Linux performance trouble?",
+      "answer": "Because utilization tells you how busy a resource looked, while PSI tells you whether tasks were actually stalled waiting for that resource. A host can show moderate utilization and still hurt users if pressure and queueing are rising in memory, CPU, or I/O paths. PSI measures lost progress directly, which makes it a better leading indicator of user-visible pain than a busy percentage by itself. It turns 'resource activity' into 'resource-induced waiting.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "monitoring",
+        "psi",
+        "saturation",
+        "early-warning"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "linux/monitoring.md",
+        "observability/foundations.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Memory monitoring",
+        "USE Method (formal definition)"
+      ],
+      "answerChecklist": [
+        "utilization does not directly show waiting or stalled progress",
+        "PSI measures resource-induced stall behavior",
+        "pressure often becomes user-visible before raw utilization looks extreme"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-memory-management-q03",
+      "topic": "linux",
+      "pageId": "linux/memory-management",
+      "pagePath": "linux/memory-management.md",
+      "pageTitle": "Linux Memory Management",
+      "question": "A containerized process is OOM-killed despite the host having 50% free memory. Trace every layer that could cause this.",
+      "answer": "Start by separating host-wide free memory from the container's effective memory boundary. A process can die because its cgroup memory limit, memory plus swap policy, or Kubernetes request and limit contract was exhausted long before the host itself was short on RAM. Then examine how page cache, anonymous memory, tmpfs, pinned GPU buffers, and shared-memory segments are charged to that cgroup, and whether the kernel selected the victim through memcg OOM rather than global OOM. Finally connect the userspace runtime to the kernel decision: language allocators, fork behavior, mmap patterns, and orchestrator restarts can all make the container exceed its local budget while the node still looks comfortable. The incident is therefore about which layer owned the memory budget, not about whether the machine had spare DRAM in aggregate.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory-management",
+        "oom",
+        "cgroups",
+        "containers",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/memory-management.md",
+        "linux/namespaces-cgroups.md",
+        "orchestration/container-runtimes.md",
+        "linux/monitoring.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "cgroup memory limits",
+        "OOM behavior"
+      ],
+      "answerChecklist": [
+        "separate memcg OOM from host-wide OOM",
+        "identify the actual container or pod memory limit and swap policy",
+        "account for page cache, tmpfs, shared memory, and pinned allocations in cgroup usage",
+        "connect application allocation behavior to kernel charging and victim selection",
+        "treat aggregate host free memory as a weak signal when local memory budgets exist"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "linux-interrupts-and-nic-tuning-q03",
+      "topic": "linux",
+      "pageId": "linux/interrupts-and-nic-tuning",
+      "pagePath": "linux/interrupts-and-nic-tuning.md",
+      "pageTitle": "Interrupts and NIC Tuning",
+      "question": "Why can high softirq time on a subset of cores tank network throughput even when total CPU utilization is low?",
+      "answer": "Because network throughput depends on whether the packet-processing cores are the bottleneck, not on average CPU across the whole machine. If RSS, IRQ affinity, RPS, or queue mapping concentrate receive and softirq work onto a small set of cores, those cores can saturate in `ksoftirqd` or softirq context while the rest of the host sits mostly idle. Once that happens, packets queue and drop before application workers ever become the limiting stage. The right mental model is per-queue and per-core capacity, including NUMA locality and NIC-queue placement, not a single host utilization number. Low average CPU can therefore hide a severe packet-path hotspot.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "interrupts",
+        "softirq",
+        "networking",
+        "throughput",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/interrupts-and-nic-tuning.md",
+        "linux/network-stack-internals.md",
+        "hardware/network-hardware.md",
+        "observability/metrics.md"
+      ],
+      "sourceSections": [
+        "NAPI and softirq processing",
+        "RSS and queue placement",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "network bottlenecks are often per-core or per-queue, not host-average CPU bottlenecks",
+        "softirq concentration can saturate the packet path while other cores remain idle",
+        "RSS, IRQ affinity, RPS, and NUMA placement shape where work actually lands",
+        "packet queues and drops occur before application workers become obviously busy",
+        "average CPU utilization is too coarse to diagnose throughput collapse in this path"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

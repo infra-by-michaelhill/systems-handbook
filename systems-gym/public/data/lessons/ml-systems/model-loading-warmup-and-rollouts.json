@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-model-loading-warmup-and-rollouts",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/model-loading-warmup-and-rollouts",
+  "pagePath": "ml-systems/model-loading-warmup-and-rollouts.md",
+  "title": "Model Loading Warmup and Rollouts",
+  "estimatedDuration": "8m",
+  "script": "Model loading is not a prelude to serving. It is part of serving capacity. A worker that is still fetching artifacts, admitting memory, compiling kernels, or warming request paths is not a spare replica. It is a cost center that has not yet become useful.\n\nThe most important mental model is that startup happens in stages. Artifact availability, weight load, memory allocation, runtime initialization, and warmup all have different failure modes and different performance consequences. A process can be alive and still be operationally cold. That distinction is exactly why naïve readiness gates create rollout incidents.\n\nLarge models make this much sharper. Startup now consumes storage bandwidth, host memory, device memory, and often graph capture or runtime initialization cost before the worker can serve predictable traffic. If many replicas do this during a burst, the control plane believes it is scaling while the data plane is actually paying startup tax under load. The result looks like a capacity incident even when autoscaling technically worked.\n\nWarmup exists to prove more than process liveness. It should exercise tokenizer path, prompt path, prefill behavior, short decode behavior, and any engine-specific initialization that changes latency under the first real requests. A fake health probe that returns 200 on a trivial prompt is not enough if the first real user request still pays graph capture, cache priming, or memory-fragmentation cost.\n\nThis is why warm pools are an explicit economics tradeoff. They consume expensive idle or semi-idle capacity, but they buy safer rollouts, lower cold-start tail risk, and faster recovery during failover or burst. Whether they are worth it depends on SLO sensitivity and cold-start cost, not on whether idle capacity feels philosophically wasteful.\n\nRollouts and rollbacks should therefore be treated as data-plane migrations with model-aware readiness. New capacity should not receive real traffic until it is warm enough to keep latency promises. Old capacity should not be drained until the new pool proves it can absorb the load. And rollback is not real if the old version is technically running but no longer truly warm.\n\nThe staff-level lesson is simple: model rollout safety is mostly about respecting startup as a capacity event. If the platform ignores that, deployment incidents will keep masquerading as unexplained latency regressions.",
+  "sections": [
+    {
+      "title": "Startup Is Part Of Capacity",
+      "text": "A worker that is loading, compiling, or warming is consuming resources without yet delivering safe serving capacity.",
+      "startPercent": 0
+    },
+    {
+      "title": "Readiness Must Be Model Aware",
+      "text": "Artifact fetch, weight load, memory admission, and warmup are different stages, so process liveness is much weaker than operational readiness.",
+      "startPercent": 28
+    },
+    {
+      "title": "Warmup Proves Predictable Serving",
+      "text": "Real warmup should exercise the expensive request path so the first user request does not pay hidden initialization cost.",
+      "startPercent": 56
+    },
+    {
+      "title": "Rollout Safety Requires Warm Pools And Real Rollback",
+      "text": "Staged deployment only works when new capacity is truly warm and old capacity stays usable long enough for rollback to be operationally real.",
+      "startPercent": 82
+    }
+  ]
+}

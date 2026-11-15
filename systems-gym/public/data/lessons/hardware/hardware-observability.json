@@ -1,0 +1,26 @@
+{
+  "id": "hardware-hardware-observability",
+  "topic": "hardware",
+  "pageId": "hardware/hardware-observability",
+  "pagePath": "hardware/hardware-observability.md",
+  "title": "Hardware Observability",
+  "estimatedDuration": "6m",
+  "script": "Hardware observability is about seeing the machine as a system of bottlenecks and failure surfaces, not as a list of temperatures and utilization percentages.\n\nUseful hardware telemetry combines capacity signals, health signals, and topology context. CPU and GPU utilization without stall or bandwidth context can mislead. Power and thermal numbers without throttling state can hide the real limiter. PCIe and fabric counters without locality mapping can make a path problem look like an application problem.\n\nThis is why high-signal observability tends to be cross-layer. You want clocks, power, throttling reasons, ECC and error counters, bandwidth, latency, queue depth, and topology labels together. The point is to tell whether a component is saturated, degraded, mis-placed, or simply underfed by another layer.\n\nThe practical goal is faster branch reduction during incidents. Good hardware observability should let an operator say whether the problem is compute starvation, memory pressure, I O path trouble, thermal policy, or hardware health degradation within minutes.",
+  "sections": [
+    {
+      "title": "Telemetry Needs Context",
+      "text": "Raw utilization and temperature are weak signals unless they are joined with stall, bandwidth, health, and topology information.",
+      "startPercent": 0
+    },
+    {
+      "title": "Cross Layer Matters",
+      "text": "The most useful hardware dashboards connect compute, power, interconnect, and error signals so path and placement problems stand out quickly.",
+      "startPercent": 37
+    },
+    {
+      "title": "Observability Should Narrow Branches",
+      "text": "Good instrumentation tells you whether you are looking at saturation, degradation, misplacement, or starvation rather than just saying the host is busy.",
+      "startPercent": 73
+    }
+  ]
+}

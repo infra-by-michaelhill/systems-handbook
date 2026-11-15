@@ -1,0 +1,21 @@
+{
+  "id": "hardware-units-and-measurements",
+  "topic": "hardware",
+  "pageId": "hardware/units-and-measurements",
+  "pagePath": "hardware/units-and-measurements.md",
+  "title": "Units and Measurements",
+  "estimatedDuration": "5m",
+  "script": "This page is the conversion layer for the rest of the hardware section. Its purpose is to keep basic math mistakes from corrupting performance reasoning.\n\nSystems engineers need fluency across time, bandwidth, capacity, power, and thermal units at the same time. The common traps are mixing bits with bytes, decimal storage units with binary memory units, average power with peak power, and latency scales that differ by six orders of magnitude.\n\nUse this page whenever you need to sanity-check a bandwidth claim, convert line rate into payload rate, compare storage capacity numbers, or estimate whether a timing argument is physically plausible. Fast mental math here prevents slow, expensive mistakes elsewhere.",
+  "sections": [
+    {
+      "title": "This Page Prevents Bad Math",
+      "text": "The units reference exists so bandwidth, latency, capacity, and power discussions do not get derailed by preventable conversion mistakes.",
+      "startPercent": 0
+    },
+    {
+      "title": "Keep Domains Straight",
+      "text": "Bits versus bytes, decimal versus binary units, and microseconds versus milliseconds all change conclusions if they are mixed carelessly.",
+      "startPercent": 51
+    }
+  ]
+}

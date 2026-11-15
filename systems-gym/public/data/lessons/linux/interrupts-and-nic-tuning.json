@@ -1,0 +1,26 @@
+{
+  "id": "linux-interrupts-and-nic-tuning",
+  "topic": "linux",
+  "pageId": "linux/interrupts-and-nic-tuning",
+  "pagePath": "linux/interrupts-and-nic-tuning.md",
+  "title": "Interrupts and Nic Tuning",
+  "estimatedDuration": "7m",
+  "script": "Interrupt handling is where devices ask the CPU to pay attention. For network devices, the practical challenge is balancing low latency against sustainable packet rate and CPU overhead.\n\nIf too much work lands on one core, the host may show drops, softirq pressure, or poor tail latency even though link speed and application code look fine. If coalescing is too aggressive, latency rises. If it is too conservative, interrupt overhead rises. IRQ affinity, receive-side scaling, ring sizes, and NAPI behavior all shape where that tradeoff lands.\n\nThe key mental model is that packet processing is a pipeline from NIC queue, to interrupt or poll, to softirq, to socket buffers, to the application. Tuning is really about placing and batching work so no single stage becomes the pacing bottleneck.\n\nOperationally, most NIC tuning problems are locality and queue-distribution problems. Check interrupts, softirq load, queue ownership, and drops before assuming the network path outside the host is the only issue.",
+  "sections": [
+    {
+      "title": "Packets Need Cpu Attention",
+      "text": "NIC performance depends on how interrupt and polling work is distributed across cores and queues, not just on line rate.",
+      "startPercent": 0
+    },
+    {
+      "title": "Batching Versus Latency",
+      "text": "Coalescing, NAPI, and ring sizing determine whether the host spends too much time on per-packet overhead or adds too much delay.",
+      "startPercent": 36
+    },
+    {
+      "title": "Tune For Distribution And Locality",
+      "text": "IRQ affinity, receive-side scaling, and softirq visibility usually explain more than generic throughput metrics when a host-side network path is misbehaving.",
+      "startPercent": 72
+    }
+  ]
+}

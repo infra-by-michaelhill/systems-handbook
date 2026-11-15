@@ -1,0 +1,140 @@
+{
+  "id": "systems-programming/systems-tooling",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/systems-tooling",
+  "pagePath": "systems-programming/systems-tooling.md",
+  "title": "ASan + UBSan example",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "systems-programming/foundations.md"
+  ],
+  "keyQuestions": [
+    "TSan reports a race that only appears under high load. How do you build a deterministic repro path and validate the fix?",
+    "A fuzzer finds a crash. How do you minimize input, classify bug type, and decide exploit severity quickly?",
+    "ASan is too expensive for prod always-on. Which lower-overhead production options still provide useful memory fault signal?",
+    "A Bazel build remains 30 minutes despite remote cache. Which cache-miss causes are most common in practice?",
+    "`go pprof` shows large time in `runtime.mallocgc`. Is this allocator overhead or symptom of higher-level object churn?",
+    "When should you prefer `rr` over conventional debugger attachment for concurrency failures?",
+    "Why do static analyzers miss some runtime bugs but still provide high ROI in systems codebases?",
+    "How do you sequence sanitizer jobs in CI to maximize bug finding without exploding pipeline time?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. TSan reports a race that only appears under high load. How do you build a deterministic repro path and validate the fix?\n2. A fuzzer finds a crash. How do you minimize input, classify bug type, and decide exploit severity quickly?\n3. ASan is too expensive for prod always-on. Which lower-overhead production options still provide useful memory fault signal?\n4. A Bazel build remains 30 minutes despite remote cache. Which cache-miss causes are most common in practice?\n5. `go pprof` shows large time in `runtime.mallocgc`. Is this allocator overhead or symptom of higher-level object churn?\n6. When should you prefer `rr` over conventional debugger attachment for concurrency failures?\n7. Why do static analyzers miss some runtime bugs but still provide high ROI in systems codebases?\n8. How do you sequence sanitizer jobs in CI to maximize bug finding without exploding pipeline time?\n\n## Mental Model\nTooling is a layered assurance pipeline.\n\n- Build system: deterministic artifact graph and dependency control.\n- Static analysis: cheap broad bug surface checks.\n- Sanitizers/dynamic analysis: runtime correctness checks with overhead.\n- Fuzzing: input-space exploration over time.\n- Debuggers/tracing: root-cause extraction for concrete incidents.\n\nNo single tool catches all bug classes. Reliability comes from complementary coverage and repeatable workflows.\n\n## Control Flow / Architecture\n### Build systems as dependency graph engines\n- Make:\n  - Timestamp-based rule execution.\n  - Simple and transparent, weaker hermeticity.\n- CMake:\n  - Generator for backend build systems; target-based semantics matter.\n- Bazel:\n  - Hermetic graph with explicit inputs/outputs and cacheability.\n\nMonorepo behavior depends on graph quality (fine-grained deps, reproducible actions, stable toolchains).\n\n### Typical assurance pipeline\n1. Fast compile + lint/static checks on every change.\n2. Sanitizer matrix in CI/nightly.\n3. Continuous fuzzing with corpus persistence.\n4. Performance regression checks for hot binaries.\n5. Incident debugging workflow with core dumps and replay where possible.\n\n## Internal Mechanics\n### Build system mechanics and pitfalls\nMake:\n\n- `-j` parallelism speeds builds but requires accurate dependencies.\n- Missing deps cause flaky incremental builds.\n\nCMake:\n\n- Prefer target-scoped declarations (`target_link_libraries`, include dirs, compile defs).\n- Global commands (`link_libraries`) often cause hidden coupling.\n\nBazel:\n\n- Remote cache hit requires identical action key (inputs, env, toolchain, flags).\n- Common miss causes:\n  - Non-hermetic tools reading host state/time.\n  - Unstable generated files.\n  - Inconsistent compiler flags/toolchains.\n\n### Sanitizers (practical matrix)\n- ASan:\n  - Heap/stack/global overflows, UAF.\n  - Moderate overhead (~2x class).\n- UBSan:\n  - UB classes (overflow, invalid casts/alignment, etc).\n- TSan:\n  - Data races, high overhead.\n- MSan:\n  - Uninitialized reads. Requires that every library linked into the binary is also MSan-instrumented; a single uninstrumented dependency (including glibc in many configurations) produces false positives or silent false negatives. In practice this means maintaining a fully instrumented build of all dependencies, which is high-friction and is why MSan sees less CI use than ASan or TSan.\n\nRun separately; combining all often impractical.\n\nExample build flags:\n\n```bash\n# ASan + UBSan example\nclang -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer ...\n```\n\n### Static analysis scope\n- `clang-tidy`, `cppcheck`, commercial interprocedural tools, `go vet`, `staticcheck`.\n\nBest at:\n\n- API misuse patterns.\n- Nullability and basic flow defects.\n- Style and unsafe construct detection.\n\nWeak at:\n\n- Runtime environment-dependent failures.\n- Precise race timing.\n- Complex heap temporal bugs requiring execution context.\n\n### Fuzzing mechanics\n- libFuzzer:\n  - In-process, coverage-guided, fast iteration.\n- AFL++:\n  - Fork model, broader isolation, slower per test.\n- Go fuzzing:\n  - Native `go test -fuzz` integration.\n\nOperational requirements:\n\n- Corpus curation and minimization.\n- Crash deduplication by stack/input signature.\n- Regression tests for each fixed finding.\n\n### Debugger and replay tooling\n- `gdb`/`lldb`:\n  - Breakpoints, watchpoints, thread inspection, core analysis.\n- `dlv`:\n  - Go runtime/goroutine-aware debugging.\n- `rr`:\n  - Record/replay deterministic timeline for many nondeterministic bugs.\n\nCore dump workflow:\n\n1. Capture with symbols/build-id matching.\n2. Rehydrate exact binary and debug symbols.\n3. Inspect threads, stacks, registers, memory around fault.\n\n### Dynamic analysis and tracing\n- `strace`/`ltrace`: syscall/library call tracing (high overhead, targeted use).\n- Valgrind/Memcheck: deep memory diagnostics, very high overhead.\n- `heaptrack`: allocation profile with stack traces.\n- `perf mem`: memory access hotspot insight.\n- USDT + bpftrace: low-overhead production probes for targeted internals.\n- Go `runtime/trace`, Rust `tracing`: structured runtime diagnostics.\n\n### CI/CD patterns for systems code\n- Per-PR fast lane:\n  - compile, unit tests, lint/static.\n- Nightly heavy lane:\n  - sanitizer suites, fuzz budget, integration stress.\n- Performance lane:\n  - benchmark thresholds with noise controls.\n- Architecture lane:\n  - cross-compile and run on target arch/emulation to catch portability regressions.\n\n## Operational Relevance\n- Tooling quality determines mean-time-to-detect and mean-time-to-root-cause.\n- Deterministic build and symbol pipelines are prerequisites for trustworthy debugging.\n- Continuous fuzzing and sanitizer coverage catch classes of bugs before production.\n- Traceability from crash -> commit -> test prevents repeat incidents.\n\nUseful commands:\n\n```bash\n# C/C++ core analysis\ngdb ./bin core\n\n# Go profile capture\ngo test -run=NONE -bench=. -cpuprofile=cpu.out\n\ngo tool pprof cpu.out\n\n# Race detection\nTSAN_OPTIONS=\"halt_on_error=1\" ctest -R race\n```\n\n## Debugging / Failure Scenarios\n### Scenario: TSan race only at high load\n1. Reduce workload to minimal concurrent reproducer.\n2. Add deterministic scheduling pressure (cpu pinning, stress loops).\n3. Use `rr` when feasible to replay timeline.\n4. Fix synchronization edge, then verify with repeated stress + TSan.\n\n### Scenario: fuzzer crash triage\n1. Minimize input with built-in minimizer tools.\n2. Reproduce under ASan/UBSan for rich diagnostics.\n3. Classify bug class (OOB, UAF, integer overflow, parser logic).\n4. Assess exploitability and blast radius.\n5. Add regression corpus entry and test.\n\n### Scenario: Bazel cache not effective\nLikely causes:\n\n- Non-hermetic actions.\n- Env var/toolchain drift.\n- Timestamp/non-deterministic generated artifacts.\n\nActions:\n\n- Inspect action cache keys and differences.\n- Remove undeclared inputs.\n- Standardize toolchain containerization.\n\n### Scenario: `runtime.mallocgc` hotspot in Go\nLikely causes:\n\n- Excess short-lived allocations.\n- Boxing/interface conversions and escape-induced heap churn.\n\nActions:\n\n- Heap + alloc profiles to find allocation sites.\n- Reduce allocations via pooling/value types/reuse.\n- Re-run with realistic traffic profile.\n\n## Observability\n- Build pipeline:\n  - Cache hit rate, build duration by target, flaky target count.\n- Quality gates:\n  - Static analysis issue trend.\n  - Sanitizer failure counts by class.\n  - Fuzz crash discovery and fix SLA.\n- Runtime debugging readiness:\n  - Core dump availability and symbolization success rate.\n  - Trace/probe overhead and sampling budgets.\n- Performance regression:\n  - Benchmark delta dashboards with confidence bounds.\n  - Release-to-release p95/p99 resource usage shifts.\n\n## References\n- Clang/LLVM sanitizer docs.\n- libFuzzer docs and OSS-Fuzz best practices.\n- AFL++ documentation.\n- Bazel documentation and remote caching guides.\n- Modern CMake references and official docs.\n- Matloff and Salzman, \"The Art of Debugging\".\n- Brendan Gregg, \"BPF Performance Tools\" (USDT chapters).\n- Go `pprof`, `runtime/trace`, and `delve` documentation.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from ASan + UBSan example on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where ASan + UBSan example is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where ASan + UBSan example is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "build-systems-as-dependency-graph-engines",
+      "title": "Build systems as dependency graph engines",
+      "level": 3
+    },
+    {
+      "id": "typical-assurance-pipeline",
+      "title": "Typical assurance pipeline",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "build-system-mechanics-and-pitfalls",
+      "title": "Build system mechanics and pitfalls",
+      "level": 3
+    },
+    {
+      "id": "sanitizers-practical-matrix",
+      "title": "Sanitizers (practical matrix)",
+      "level": 3
+    },
+    {
+      "id": "static-analysis-scope",
+      "title": "Static analysis scope",
+      "level": 3
+    },
+    {
+      "id": "fuzzing-mechanics",
+      "title": "Fuzzing mechanics",
+      "level": 3
+    },
+    {
+      "id": "debugger-and-replay-tooling",
+      "title": "Debugger and replay tooling",
+      "level": 3
+    },
+    {
+      "id": "dynamic-analysis-and-tracing",
+      "title": "Dynamic analysis and tracing",
+      "level": 3
+    },
+    {
+      "id": "cicd-patterns-for-systems-code",
+      "title": "CI/CD patterns for systems code",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-tsan-race-only-at-high-load",
+      "title": "Scenario: TSan race only at high load",
+      "level": 3
+    },
+    {
+      "id": "scenario-fuzzer-crash-triage",
+      "title": "Scenario: fuzzer crash triage",
+      "level": 3
+    },
+    {
+      "id": "scenario-bazel-cache-not-effective",
+      "title": "Scenario: Bazel cache not effective",
+      "level": 3
+    },
+    {
+      "id": "scenario-runtimemallocgc-hotspot-in-go",
+      "title": "Scenario: `runtime.mallocgc` hotspot in Go",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

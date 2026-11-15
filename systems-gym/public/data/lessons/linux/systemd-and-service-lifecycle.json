@@ -1,0 +1,26 @@
+{
+  "id": "linux-systemd-and-service-lifecycle",
+  "topic": "linux",
+  "pageId": "linux/systemd-and-service-lifecycle",
+  "pagePath": "linux/systemd-and-service-lifecycle.md",
+  "title": "Systemd and Service Lifecycle",
+  "estimatedDuration": "7m",
+  "script": "systemd is not just a process launcher. It is a lifecycle manager, dependency resolver, and cgroup owner for services on the host.\n\nThat makes readiness and restart semantics critically important. A process existing is not the same thing as a service being ready. Unit type, dependency graph, restart policy, and shutdown behavior all shape what the rest of the system is allowed to assume. Many production incidents come from unit files that say active too early or restart aggressively in ways that hide real dependency or configuration failures.\n\nCgroups are the other half of the story. systemd does not only start services, it groups them for resource accounting and control. That makes system lifecycle and resource lifecycle one combined system, which is useful in incidents if you know to read it that way.\n\nOperationally, good systemd design means explicit readiness, clean shutdown, sane restart policy, and dependency edges that match reality. Poor unit design becomes invisible technical debt until a failure or reboot exposes it.",
+  "sections": [
+    {
+      "title": "Process Exists Is Not Ready",
+      "text": "Service lifecycle management depends on explicit readiness and dependency semantics rather than on whether a PID happens to be running.",
+      "startPercent": 0
+    },
+    {
+      "title": "systemd Owns More Than Startup",
+      "text": "Unit graph, restart logic, cgroup placement, and shutdown policy all live in systemd and all matter operationally.",
+      "startPercent": 36
+    },
+    {
+      "title": "Unit Files Encode Operational Truth",
+      "text": "A well-designed unit makes boot, restart, and shutdown predictable, while a bad one turns incidents into lifecycle surprises.",
+      "startPercent": 72
+    }
+  ]
+}

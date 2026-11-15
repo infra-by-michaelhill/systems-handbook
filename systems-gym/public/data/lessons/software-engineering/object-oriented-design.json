@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-object-oriented-design",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/object-oriented-design",
+  "pagePath": "software-engineering/object-oriented-design.md",
+  "title": "Object-Oriented Design",
+  "estimatedDuration": "7m",
+  "script": "Good Python design is about making ownership, invariants, and side effects obvious. Most systems-facing Python does not need elaborate object hierarchies. It needs clear data models, explicit boundaries for I O and time, and small components with narrow responsibilities.\n\nClasses help when state must live across multiple method calls, when an object owns a lifecycle, or when several methods share one invariant. Otherwise, plain functions are usually better. Composition is usually safer than inheritance because dependencies stay explicit and test seams are easier to reason about.\n\nThe practical rule is to refactor giant scripts into value objects, service objects, and boundary adapters only where those roles clarify the system. Good design reduces cognitive load during debugging. Bad abstraction moves behavior behind layers that look elegant until something breaks at three in the morning.",
+  "sections": [
+    {
+      "title": "Design For Obvious Ownership",
+      "text": "The main goal of structure is to make state, invariants, and side effects easy to locate and reason about.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Classes Only When They Earn Their Keep",
+      "text": "Classes help when lifecycle or shared invariants matter, but plain functions remain the right default for simple transforms.",
+      "startPercent": 37
+    },
+    {
+      "title": "Prefer Composition",
+      "text": "Explicit dependencies and small boundary objects are usually easier to test and debug than deep inheritance trees.",
+      "startPercent": 73
+    }
+  ]
+}

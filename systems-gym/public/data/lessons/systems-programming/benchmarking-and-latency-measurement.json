@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-benchmarking-and-latency-measurement",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/benchmarking-and-latency-measurement",
+  "pagePath": "systems-programming/benchmarking-and-latency-measurement.md",
+  "title": "Benchmarking and Latency Measurement",
+  "estimatedDuration": "8m",
+  "script": "Latency measurement is an experiment, not a stopwatch. The number you get depends on workload shape, queueing model, clock source, warmup state, CPU placement, and the noise around the system. A useful benchmark isolates the question being asked and states the hidden assumptions clearly.\n\nThis is why decorative microbenchmarks mislead so often. Closed-loop load can hide queueing through coordinated omission. Warm caches and friendly NUMA placement make tails look cleaner than reality. P50 improvements may mean almost nothing if p99 got worse under representative load. Even the choice of clock matters because wall time is for humans while monotonic time is for elapsed measurement.\n\nThe practical lesson is to define the question first, then choose a workload and load model that actually expose the behavior you care about. A benchmark that cannot explain its environment is only measuring hope.",
+  "sections": [
+    {
+      "title": "Benchmark As Controlled Experiment",
+      "text": "Good latency measurement starts with a clear question, a representative workload, and explicit control over the environment.",
+      "startPercent": 0
+    },
+    {
+      "title": "Tail Behavior Requires Honest Load",
+      "text": "Queueing, coordinated omission, warm state, and placement effects can hide the very latency behavior operators care about most.",
+      "startPercent": 37
+    },
+    {
+      "title": "Report Assumptions Not Just Numbers",
+      "text": "A latency result is only useful when the load model, clock choice, environment, and percentile story are all visible.",
+      "startPercent": 73
+    }
+  ]
+}

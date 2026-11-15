@@ -1,0 +1,107 @@
+{
+  "id": "orchestration/labs/mig-partition-lab",
+  "topic": "orchestration",
+  "pageId": "orchestration/labs/mig-partition-lab",
+  "pagePath": "orchestration/labs/mig-partition-lab.md",
+  "title": "Lab: MIG Partitioning and Device Plugin Validation",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "orchestration/gpu-operator-and-device-plugins.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: MIG Partitioning and Device Plugin Validation\n\n**Type**: Hands-on Lab\n**Section**: orchestration/gpu-operator-and-device-plugins.md\n**Difficulty**: Advanced\n**Time**: 60-90 min\n**Requirements**: Kubernetes cluster; `kubectl`; `helm`; one of:\n- real NVIDIA A100/H100-class MIG-capable GPU node\n- or a non-GPU test cluster where you will simulate the scheduling side with mock extended resources\n\n## Objective\n\nExpose how MIG-backed GPU resources become schedulable Kubernetes resources.\n\nYou will follow one of two paths:\n\n- Path A:\n  real MIG-capable hardware\n- Path B:\n  mock resource path for environments without MIG hardware\n\nIn both paths, the goals are the same:\n\n- surface distinct GPU resource names on a node\n- schedule a pod requesting a valid resource\n- observe a pod requesting an invalid or unavailable profile stay `Pending`\n- inspect the node and pod state to prove the scheduler decision\n\n## Prerequisites\n\n### Software\n\n- `kubectl`\n- `helm`\n- `jq`\n\n### Cluster prerequisites\n\nFor Path A:\n\n- Kubernetes access to a node with MIG-capable NVIDIA GPU\n- NVIDIA driver and container runtime integration already functional\n- permission to modify MIG configuration on the node\n\nFor Path B:\n\n- any Kubernetes cluster where you can create a test node label/taint and manually patch an extended resource on a disposable node for scheduling demonstration\n\n### Prior Reading\n\n- [GPU Operator and Device Plugins](../gpu-operator-and-device-plugins.md)\n\n## Setup\n\nCreate a working directory:\n\n```bash\nmkdir -p ~/labs/orchestration/mig\ncd ~/labs/orchestration/mig\n```\n\nCreate a namespace for the lab:\n\n```bash\nkubectl create namespace mig-lab\n```\n\nIf you are using the NVIDIA GPU Operator and plugin already, confirm the node software is healthy:\n\n```bash\nkubectl get nodes -o wide\nkubectl -n gpu-operator get pods -o wide\n```\n\nExpected output highlights:\n\n```text\nNAME           STATUS   ROLES   AGE   VERSION\ngpu-node-1     Ready    <none>  ...   ...\n\nNAME                                        READY   STATUS\nnvidia-device-plugin-daemonset-...          1/1     Running\nnvidia-dcgm-exporter-...                    1/1     Running\n```\n\n## Exercises\n\n### Exercise 1: Inspect current GPU inventory\n\nPick the target node:\n\n```bash\nGPU_NODE=$(kubectl get nodes -o name | head -n 1 | cut -d/ -f2)\necho \"$GPU_NODE\"\n```\n\nInspect allocatable resources:\n\n```bash\nkubectl describe node \"$GPU_NODE\" | sed -n '/Allocatable:/,/Events:/p'\n```\n\nOn a non-MIG node you may see:\n\n```text\nnvidia.com/gpu: 1\n```\n\nOn a MIG-configured node you may see resource names similar to:\n\n```text\nnvidia.com/mig-1g.10gb: 2\nnvidia.com/mig-2g.20gb: 1\nnvidia.com/mig-4g.40gb: 1\n```\n\nExact names and counts depend on hardware model, MIG layout, and device-plugin strategy.\n\n### Exercise 2A: Real hardware path — configure MIG partitions\n\nSkip this exercise if you are using the mock path.\n\nSSH to the GPU node or access it through your normal node-management path, then inspect the GPU:\n\n```bash\nsudo nvidia-smi -L\nsudo nvidia-smi mig -lgi\nsudo nvidia-smi mig -lci\n```\n\nIf MIG mode is not enabled, enable it on the target GPU:\n\n```bash\nsudo nvidia-smi -i 0 -mig 1\n```\n\nCreate the desired GPU instances.\n\nThe exact `-cgi` profile IDs vary by GPU model and MIG support matrix, so verify them on the node with the MIG user guide and `nvidia-smi mig -lgip`. The section spec for this lab uses profiles in the family of:\n\n- `1g.10gb`\n- `2g.20gb`\n- `4g.40gb`\n\nExample workflow on compatible hardware:\n\n```bash\nsudo nvidia-smi mig -lgip\nsudo nvidia-smi mig -cgi <profile-id>,<profile-id> -C\nsudo nvidia-smi mig -lgi\nsudo nvidia-smi mig -lci\n```\n\nAfter reconfiguration, allow the plugin/operator time to reconcile and re-check the node:\n\n```bash\nkubectl describe node \"$GPU_NODE\" | sed -n '/Capacity:/,/Allocatable:/p'\n```\n\nExpected result:\n\n- full `nvidia.com/gpu` count may change or disappear depending on plugin strategy\n- MIG profile resources appear as separate schedulable resource names\n\n### Exercise 2B: Mock path — simulate MIG-shaped extended resources\n\nIf you do not have real hardware, simulate the scheduling side by labeling one disposable node and patching extended resources for the lab.\n\nLabel the node:\n\n```bash\nkubectl label node \"$GPU_NODE\" mig-lab=true --overwrite\n```\n\nPatch mock extended resources onto the node status:\n\n```bash\nkubectl patch node \"$GPU_NODE\" --subresource=status --type merge -p '{\n  \"status\": {\n    \"capacity\": {\n      \"example.com/mig-1g.10gb\": \"2\",\n      \"example.com/mig-2g.20gb\": \"1\"\n    },\n    \"allocatable\": {\n      \"example.com/mig-1g.10gb\": \"2\",\n      \"example.com/mig-2g.20gb\": \"1\"\n    }\n  }\n}'\n```\n\nVerify:\n\n```bash\nkubectl describe node \"$GPU_NODE\" | sed -n '/Allocatable:/,/Events:/p'\n```\n\nExpected result:\n\n```text\nexample.com/mig-1g.10gb: 2\nexample.com/mig-2g.20gb: 1\n```\n\nThis does not validate driver isolation, but it does validate how the scheduler treats distinct integer extended resources.\n\n### Exercise 3: Schedule a pod requesting a valid MIG-style resource\n\nFor Path A, create `valid-mig-pod.yaml`:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: mig-valid\n  namespace: mig-lab\nspec:\n  restartPolicy: Never\n  nodeSelector:\n    kubernetes.io/hostname: REPLACE_NODE_NAME\n  containers:\n    - name: cuda\n      image: nvcr.io/nvidia/k8s/cuda-sample:vectoradd-cuda12.5.0\n      command: [\"bash\", \"-lc\", \"nvidia-smi -L && sleep 300\"]\n      resources:\n        limits:\n          nvidia.com/mig-1g.10gb: 1\n```\n\nReplace `REPLACE_NODE_NAME` with the value of `$GPU_NODE` and apply it:\n\n```bash\nsed \"s/REPLACE_NODE_NAME/$GPU_NODE/\" valid-mig-pod.yaml | kubectl apply -f -\nkubectl -n mig-lab get pod mig-valid -w\n```\n\nFor Path B, create the mock variant:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: mig-valid\n  namespace: mig-lab\nspec:\n  restartPolicy: Never\n  nodeSelector:\n    kubernetes.io/hostname: REPLACE_NODE_NAME\n    mig-lab: \"true\"\n  containers:\n    - name: pause\n      image: registry.k8s.io/pause:3.10\n      resources:\n        limits:\n          example.com/mig-1g.10gb: 1\n```\n\nApply it:\n\n```bash\nsed \"s/REPLACE_NODE_NAME/$GPU_NODE/\" valid-mig-pod.yaml | kubectl apply -f -\nkubectl -n mig-lab get pod mig-valid -w\n```\n\nExpected output:\n\n```text\nNAME        READY   STATUS    NODE\nmig-valid   1/1     Running   <gpu-node>\n```\n\n### Exercise 4: Verify isolation or resource shape\n\nPath A:\n\n```bash\nkubectl -n mig-lab exec mig-valid -- nvidia-smi -L\nkubectl -n mig-lab exec mig-valid -- nvidia-smi\n```\n\nExpected result:\n\n- the container sees only its assigned MIG slice or a MIG-specific visible device\n- reported memory should align with the selected profile family\n\nPath B:\n\n```bash\nkubectl -n mig-lab describe pod mig-valid\nkubectl describe node \"$GPU_NODE\" | sed -n '/Allocated resources:/,/Events:/p'\n```\n\nExpected result:\n\n- pod is admitted because the requested mock resource exists\n- node allocation reflects consumption of one `example.com/mig-1g.10gb`\n\n### Exercise 5: Request a profile that does not exist\n\nPath A invalid request:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: mig-invalid\n  namespace: mig-lab\nspec:\n  restartPolicy: Never\n  nodeSelector:\n    kubernetes.io/hostname: REPLACE_NODE_NAME\n  containers:\n    - name: cuda\n      image: nvcr.io/nvidia/k8s/cuda-sample:vectoradd-cuda12.5.0\n      command: [\"bash\", \"-lc\", \"sleep 300\"]\n      resources:\n        limits:\n          nvidia.com/mig-3g.40gb: 1\n```\n\nPath B invalid request:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: mig-invalid\n  namespace: mig-lab\nspec:\n  restartPolicy: Never\n  nodeSelector:\n    kubernetes.io/hostname: REPLACE_NODE_NAME\n    mig-lab: \"true\"\n  containers:\n    - name: pause\n      image: registry.k8s.io/pause:3.10\n      resources:\n        limits:\n          example.com/mig-4g.40gb: 1\n```\n\nApply the version matching your path:\n\n```bash\nsed \"s/REPLACE_NODE_NAME/$GPU_NODE/\" invalid-mig-pod.yaml | kubectl apply -f -\nkubectl -n mig-lab describe pod mig-invalid\n```\n\nExpected scheduler event highlights:\n\n```text\n0/1 nodes are available: 1 Insufficient nvidia.com/mig-3g.40gb.\n```\n\nor for the mock path:\n\n```text\n0/1 nodes are available: 1 Insufficient example.com/mig-4g.40gb.\n```\n\nThis is the key admission proof:\n\n- the pod is pending because the requested resource shape does not exist\n- not because Kubernetes is generically unhealthy\n\n### Exercise 6: Observe plugin or operator state\n\nIf you are using the NVIDIA stack, inspect plugin and operator components:\n\n```bash\nkubectl -n gpu-operator get pods -o wide\nkubectl -n gpu-operator logs ds/nvidia-device-plugin-daemonset --tail=50\n```\n\nUseful things to confirm:\n\n- plugin is running on the target node\n- MIG-capable resources are being enumerated\n- no obvious registration or health errors exist\n\n## Validation\n\nPass criteria:\n\n- node advertises distinct MIG-style resource names after real or mock configuration\n- valid pod reaches `Running`\n- invalid pod remains `Pending`\n- `kubectl describe pod` shows the pending reason as insufficient requested resource shape\n- on real hardware, `nvidia-smi` inside the pod shows only the allocated MIG slice or corresponding visible device set\n\nUseful validation commands:\n\n```bash\nkubectl describe node \"$GPU_NODE\"\nkubectl -n mig-lab get pods -o wide\nkubectl -n mig-lab describe pod mig-valid\nkubectl -n mig-lab describe pod mig-invalid\n```\n\n## Teardown\n\nDelete the lab pods and namespace:\n\n```bash\nkubectl delete namespace mig-lab\n```\n\nIf you used the mock path, remove the mock resources and label:\n\n```bash\nkubectl patch node \"$GPU_NODE\" --subresource=status --type json -p='[\n  {\"op\":\"remove\",\"path\":\"/status/capacity/example.com~1mig-1g.10gb\"},\n  {\"op\":\"remove\",\"path\":\"/status/capacity/example.com~1mig-2g.20gb\"},\n  {\"op\":\"remove\",\"path\":\"/status/allocatable/example.com~1mig-1g.10gb\"},\n  {\"op\":\"remove\",\"path\":\"/status/allocatable/example.com~1mig-2g.20gb\"}\n]'\nkubectl label node \"$GPU_NODE\" mig-lab-\n```\n\nIf you used the real MIG path, remove or restore the MIG layout according to your node operations policy. Example inspection commands:\n\n```bash\nsudo nvidia-smi mig -lgi\nsudo nvidia-smi mig -lci\n```\n\nDo not destroy production MIG layouts casually; restoring full-GPU mode may require node draining and an agreed maintenance workflow.\n\n## Discussion\n\nThis lab demonstrates the two most important truths about GPU scheduling in Kubernetes:\n\n- the scheduler only understands the resource names and counts it is given\n- MIG turns one physical GPU into multiple distinct schedulable resource shapes\n\nThe valid vs invalid pod comparison is operationally useful because it distinguishes:\n\n- resource-shape mismatch\n- from generic scheduler or node failure\n\nOn real hardware, the `nvidia-smi` check adds the second layer:\n\n- not only did the scheduler admit the pod\n- the runtime and plugin stack actually exposed the intended isolated GPU slice",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "cluster-prerequisites",
+      "title": "Cluster prerequisites",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-inspect-current-gpu-inventory",
+      "title": "Exercise 1: Inspect current GPU inventory",
+      "level": 3
+    },
+    {
+      "id": "exercise-2a-real-hardware-path-configure-mig-partitions",
+      "title": "Exercise 2A: Real hardware path — configure MIG partitions",
+      "level": 3
+    },
+    {
+      "id": "exercise-2b-mock-path-simulate-mig-shaped-extended-resources",
+      "title": "Exercise 2B: Mock path — simulate MIG-shaped extended resources",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-schedule-a-pod-requesting-a-valid-mig-style-resource",
+      "title": "Exercise 3: Schedule a pod requesting a valid MIG-style resource",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-verify-isolation-or-resource-shape",
+      "title": "Exercise 4: Verify isolation or resource shape",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-request-a-profile-that-does-not-exist",
+      "title": "Exercise 5: Request a profile that does not exist",
+      "level": 3
+    },
+    {
+      "id": "exercise-6-observe-plugin-or-operator-state",
+      "title": "Exercise 6: Observe plugin or operator state",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

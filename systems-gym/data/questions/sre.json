@@ -1,0 +1,895 @@
+{
+  "topic": "sre",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "sre-foundations-q01",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "Why is 100% reliability usually the wrong target for an SRE program?",
+      "answer": "Because reliability is negotiated against the value of change. Chasing perfect reliability leaves no budget for feature velocity and often over-invests in protection beyond what users need. Error budgets make that trade explicit by turning 'how much unreliability is acceptable' into an operational signal instead of a social argument.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "error-budgets",
+        "reliability",
+        "velocity",
+        "tradeoffs"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "sre/foundations.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Error budget derivation",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "perfect reliability suppresses useful change",
+        "error budget operationalizes reliability versus velocity"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-foundations-q02",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "What does the error budget actually change in day-to-day engineering decisions?",
+      "answer": "It provides a shared threshold for whether the right move is to ship or stabilize. With budget remaining, teams can take controlled change risk. With budget exhausted or burning too fast, risky changes should pause and engineering effort should shift toward reliability work. The budget is useful because it converts an abstract tradeoff into a concrete policy input.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "error-budgets",
+        "release-policy",
+        "stabilization",
+        "slo"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/change-management.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Error budget policy design",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-foundations-q03",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "Why is toil tracked as an engineering problem instead of treated as just part of being on call?",
+      "answer": "Because repeated manual work is a structural reliability tax that grows with the system and steals time from the engineering that would remove it. Measuring toil makes the cost visible and creates a trigger to automate or redesign the path. Without that feedback loop, the team silently degrades into operations firefighting.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "toil",
+        "automation",
+        "on-call",
+        "engineering-time"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/on-call-design.md"
+      ],
+      "sourceSections": [
+        "The 50% engineering cap",
+        "Toil: definition and measurement",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "toil is repetitive manual operational work",
+        "it consumes engineering capacity and scales badly",
+        "tracking it drives automation or redesign"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-foundations-q04",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "Why are latency SLOs often harder to achieve than availability SLOs at similar percentage targets?",
+      "answer": "Because tail latency is driven by rare events and compounds across distributed call chains. A service can return successful responses most of the time and still miss p99 goals due to queueing, GC pauses, cache misses, or slow downstreams. Availability is often easier to reason about; tail latency is more sensitive to composition and traffic shape.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "latency-slo",
+        "availability-slo",
+        "tail-latency",
+        "composition"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/foundations.md",
+        "debugging/high-latency.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Latency SLO vs availability SLO",
+        "Key Questions",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-foundations-q05",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "How should a team set an initial SLO for a brand-new service with no historical production data?",
+      "answer": "Start from user need, map that need to a measurable SLI, set a conservative target that the current system can plausibly meet, then validate it against dependency reliability. The first SLO is a provisional operating target, not a guess at an ideal world. It should be revisited once real traffic and incident data exist.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "slo-design",
+        "new-services",
+        "sli",
+        "dependencies"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/foundations.md",
+        "sre/production-readiness.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "SLO setting process for new services",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-incident-management-q01",
+      "topic": "sre",
+      "pageId": "sre/incident-management",
+      "pagePath": "sre/incident-management.md",
+      "pageTitle": "Incident Management",
+      "question": "Why should the Incident Commander own the process instead of also leading the technical debugging?",
+      "answer": "Because incidents fail operationally when process and debugging collapse into one overloaded mind. The IC must keep the timeline, communications, escalation, and decision cadence moving while the technical lead pursues the root problem. If the same person tries to do both, communication and coordination usually degrade first.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "incident-commander",
+        "roles",
+        "coordination",
+        "process"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "sre/incident-management.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Roles",
+        "Incident Commander responsibilities"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-incident-management-q02",
+      "topic": "sre",
+      "pageId": "sre/incident-management",
+      "pagePath": "sre/incident-management.md",
+      "pageTitle": "Incident Management",
+      "question": "Why is it usually correct for an IC to order a rollback even when the technical lead believes the deployment is not the cause?",
+      "answer": "Because rollback is a mitigation decision under uncertainty, not a declaration of proven root cause. If rollback is fast and reversible, the cost of an unnecessary rollback is often much lower than the cost of prolonged user impact while the team debates causality. The IC optimizes for impact reduction first and explanation second.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "rollback",
+        "mitigation",
+        "ic-authority",
+        "uncertainty"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/incident-management.md",
+        "sre/change-management.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "sourceSections": [
+        "Incident Commander responsibilities",
+        "Mitigation vs root cause",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-incident-management-q03",
+      "topic": "sre",
+      "pageId": "sre/incident-management",
+      "pagePath": "sre/incident-management.md",
+      "pageTitle": "Incident Management",
+      "question": "What does it usually mean when a customer reports an outage before any internal alert fires?",
+      "answer": "It means the monitoring system missed a user-visible failure. The problem may be a missing SLI, the wrong threshold, an overly wide alert window, muted alerts, or dependence on internal metrics that do not actually track customer experience. In postmortem terms, this is a detection gap, not just bad luck.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "monitoring-gaps",
+        "customer-reports",
+        "detection",
+        "alerting"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/incident-management.md",
+        "observability/alerting.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Communication cadence and channels",
+        "Observability",
+        "Timeline and hypothesis tracking"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-incident-management-q04",
+      "topic": "sre",
+      "pageId": "sre/incident-management",
+      "pagePath": "sre/incident-management.md",
+      "pageTitle": "Incident Management",
+      "question": "Why is the incident timeline the most important artifact produced during an incident?",
+      "answer": "Because it is the shared factual backbone for mitigation review, handoffs, and the later postmortem. Without an accurate timeline, teams re-litigate events from memory, miss detection gaps, and generate weak action items. Good timelines also preserve which hypotheses were tried and ruled out, which prevents repeated investigation loops.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "timelines",
+        "postmortems",
+        "handoffs",
+        "forensics"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/incident-management.md",
+        "sre/postmortems.md"
+      ],
+      "sourceSections": [
+        "Timeline and hypothesis tracking",
+        "Multi-hour incident handoffs",
+        "Mental Model"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-production-readiness-q01",
+      "topic": "sre",
+      "pageId": "sre/production-readiness",
+      "pagePath": "sre/production-readiness.md",
+      "pageTitle": "Production Readiness",
+      "question": "Why can a service pass every PRR checklist item and still fail the first real load test?",
+      "answer": "Because checklists verify presence, not calibration. Alerts can exist but be badly thresholded, load tests can run against non-representative environments, autoscaling may be too slow, and critical dependencies may never have been stressed. A checklist says the ingredients exist; it does not prove the reliability model is tuned correctly.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "prr",
+        "load-testing",
+        "checklists",
+        "calibration"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/production-readiness.md",
+        "sre/capacity-planning.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "How a service passes the PRR checklist but fails at 80% load",
+        "Mental Model",
+        "PRR dimensions"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-production-readiness-q02",
+      "topic": "sre",
+      "pageId": "sre/production-readiness",
+      "pagePath": "sre/production-readiness.md",
+      "pageTitle": "Production Readiness",
+      "question": "What is the real minimum you cannot cut from a rushed production-readiness review?",
+      "answer": "You still need at least one meaningful SLI, one tested alert, a working rollback path, an escalation path, and a runbook for the primary failure mode. Those are the minimum controls that let the team detect, understand, and mitigate production failure. Everything else may be phased, but cutting those removes operational ownership entirely.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "prr",
+        "minimum-viable-prr",
+        "rollback",
+        "runbooks"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/production-readiness.md",
+        "sre/on-call-design.md",
+        "sre/incident-management.md"
+      ],
+      "sourceSections": [
+        "Minimum viable PRR (2 weeks, 1 engineer)",
+        "PRR dimensions",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-production-readiness-q03",
+      "topic": "sre",
+      "pageId": "sre/production-readiness",
+      "pagePath": "sre/production-readiness.md",
+      "pageTitle": "Production Readiness",
+      "question": "Why is an unbounded or unknown timeout on a downstream dependency a PRR blocker rather than a minor implementation detail?",
+      "answer": "Because without an explicit timeout, a slowdown in that dependency can pin threads, connections, or goroutines indefinitely and turn one failing component into a cascading outage. Timeouts define the maximum damage a dependency can inflict on the caller. If the team cannot state those values, it does not understand its failure envelope well enough for production.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "timeouts",
+        "dependencies",
+        "cascading-failure",
+        "prr-blockers"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/production-readiness.md",
+        "service-architecture/timeouts-retries-idempotency.md",
+        "service-architecture/foundations.md"
+      ],
+      "sourceSections": [
+        "Failure mode enumeration",
+        "PRR blockers vs observations",
+        "Internal Mechanics"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-on-call-design-q01",
+      "topic": "sre",
+      "pageId": "sre/on-call-design",
+      "pagePath": "sre/on-call-design.md",
+      "pageTitle": "On-Call Design",
+      "question": "Why is an alert that auto-resolves within minutes usually a design problem instead of a normal page?",
+      "answer": "Because a page that rarely requires human judgment is toil, not response work. Either the service is unstable and needs engineering attention, or the alert is measuring noise instead of actionable user impact. Repeated auto-resolving pages train responders to distrust the signal and make real incidents harder to see.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "alert-noise",
+        "toil",
+        "on-call",
+        "signal-quality"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "sre/on-call-design.md",
+        "sre/foundations.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "The auto-resolving alert (the 40-page scenario)",
+        "Alert triage categories"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-on-call-design-q02",
+      "topic": "sre",
+      "pageId": "sre/on-call-design",
+      "pagePath": "sre/on-call-design.md",
+      "pageTitle": "On-Call Design",
+      "question": "What is the most important organizational response when an on-call engineer makes a mistake at 3 a.m. under pressure?",
+      "answer": "Treat it as a systems-design failure, not a character failure. The useful question is what tooling, runbook, confirmation step, or safety rail should have made that mistake hard to make or easy to catch. Blame does not improve the next shift; structural fixes do.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "blamelessness",
+        "on-call",
+        "human-factors",
+        "postmortems"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/on-call-design.md",
+        "sre/postmortems.md"
+      ],
+      "sourceSections": [
+        "Engineer makes a mistake at 3am",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-capacity-planning-q01",
+      "topic": "sre",
+      "pageId": "sre/capacity-planning",
+      "pagePath": "sre/capacity-planning.md",
+      "pageTitle": "Capacity Planning",
+      "question": "Why is reactive capacity expansion considered a reliability failure rather than merely an inconvenient procurement lag?",
+      "answer": "Because by the time capacity is visibly exhausted, lead times often exceed the remaining headroom window. Users experience queuing, throttling, or outright denial while the team waits for hardware or storage. Capacity planning exists specifically to prevent that surprise from becoming production impact.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "capacity-planning",
+        "lead-time",
+        "headroom",
+        "reliability"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "sre/capacity-planning.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Capacity planning cycle",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-capacity-planning-q02",
+      "topic": "sre",
+      "pageId": "sre/capacity-planning",
+      "pagePath": "sre/capacity-planning.md",
+      "pageTitle": "Capacity Planning",
+      "question": "Why can 85% utilization be healthy for one workload and dangerous for another?",
+      "answer": "Because the right ceiling depends on queue sensitivity, burst behavior, and provisioning latency. Batch systems can often run much hotter because queueing is acceptable and work is elastic. Latency-sensitive services need much more headroom because queue growth becomes nonlinear well before 100% utilization and user-visible latency collapses first.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "utilization",
+        "queueing",
+        "headroom",
+        "workload-shape"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/capacity-planning.md",
+        "service-architecture/rate-limiting-and-overload.md",
+        "ml-systems/fleet-management-and-capacity.md"
+      ],
+      "sourceSections": [
+        "The 85% GPU utilization question",
+        "M/M/1 queueing model and the 80% ceiling",
+        "Internal Mechanics"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-capacity-planning-q03",
+      "topic": "sre",
+      "pageId": "sre/capacity-planning",
+      "pagePath": "sre/capacity-planning.md",
+      "pageTitle": "Capacity Planning",
+      "question": "What does Little's Law tell you operationally that raw arrival rate alone does not?",
+      "answer": "It tells you how much work is actually in the system, not just how fast work arrives. Arrival rate alone does not reveal whether requests or jobs are spending a long time waiting or executing. Little's Law ties rate and service time together, which exposes required concurrency and how backlog will accumulate under current conditions.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "littles-law",
+        "queueing",
+        "concurrency",
+        "backlog"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/capacity-planning.md",
+        "service-architecture/caching-queues-and-backpressure.md"
+      ],
+      "sourceSections": [
+        "Little's Law",
+        "Control Flow / Architecture",
+        "Internal Mechanics"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-change-management-q01",
+      "topic": "sre",
+      "pageId": "sre/change-management",
+      "pagePath": "sre/change-management.md",
+      "pageTitle": "Change Management",
+      "question": "Why are blast radius and reversibility the two most important independent axes for judging production risk?",
+      "answer": "Because a change that touches many users is survivable if it can be reversed instantly, while a tiny change can still be dangerous if it is irreversible. Managing both dimensions separately is what drives canaries, feature flags, staged rollouts, and two-phase migrations. If you reason about only one axis, you will mis-size real risk.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "change-management",
+        "blast-radius",
+        "reversibility",
+        "risk"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/change-management.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Risk assessment matrix",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-change-management-q02",
+      "topic": "sre",
+      "pageId": "sre/change-management",
+      "pagePath": "sre/change-management.md",
+      "pageTitle": "Change Management",
+      "question": "Why is deploying less often usually the wrong response to a high change-failure rate?",
+      "answer": "Because batching more change together increases blast radius, complicates rollback, and makes causal attribution worse during incidents. The better fix is to make change smaller and safer with canaries, flags, better tests, and clearer rollback paths. Lower frequency with bigger batches usually buys false comfort at higher incident cost.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "deployment-frequency",
+        "batch-size",
+        "change-failure-rate",
+        "progressive-delivery"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/change-management.md",
+        "release-engineering/progressive-delivery.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "Change velocity and reliability",
+        "Operational Relevance",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-change-management-q03",
+      "topic": "sre",
+      "pageId": "sre/change-management",
+      "pagePath": "sre/change-management.md",
+      "pageTitle": "Change Management",
+      "question": "Why must a feature-flag service failure default to known-safe behavior instead of whatever state the new feature wanted?",
+      "answer": "Because a flag-system outage should not become an accidental 100%-blast-radius rollout. If the fallback defaults to unvalidated new behavior, then the control-plane failure effectively deploys risky behavior to everyone at once. Safe defaults preserve the pre-change state when the control mechanism disappears.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "feature-flags",
+        "safe-defaults",
+        "control-plane",
+        "blast-radius"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/change-management.md",
+        "service-architecture/sharding-discovery-and-config.md"
+      ],
+      "sourceSections": [
+        "Feature flag system unavailability",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-postmortems-q01",
+      "topic": "sre",
+      "pageId": "sre/postmortems",
+      "pagePath": "sre/postmortems.md",
+      "pageTitle": "Postmortems",
+      "question": "Why is 'human error' almost never an acceptable final root cause in a postmortem?",
+      "answer": "Because it does not produce a structural fix. Saying a person made a mistake usually implies the only action is 'be more careful,' which does not change the system. Useful postmortems ask what guardrail, workflow, naming, tooling, or confirmation step should have prevented the mistake from having production impact.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "postmortems",
+        "human-error",
+        "blamelessness",
+        "root-cause"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/postmortems.md",
+        "sre/on-call-design.md"
+      ],
+      "sourceSections": [
+        "Root cause attribution and the 'human error' problem",
+        "Mental Model",
+        "Postmortem lifecycle"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-postmortems-q02",
+      "topic": "sre",
+      "pageId": "sre/postmortems",
+      "pagePath": "sre/postmortems.md",
+      "pageTitle": "Postmortems",
+      "question": "What makes a postmortem action item good instead of theater?",
+      "answer": "It is specific, assigned to one named owner, time-bounded, and has a success condition that can be checked. 'Improve monitoring' is not enough. A good action item says which alert, metric, route, or workflow will change, by whom, and what evidence will prove that the change is real and useful.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "action-items",
+        "postmortems",
+        "ownership",
+        "follow-through"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/postmortems.md",
+        "observability/alerting.md"
+      ],
+      "sourceSections": [
+        "Action item quality standards",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "specific change",
+        "named owner",
+        "due date",
+        "measurable success condition"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "sre-postmortems-q03",
+      "topic": "sre",
+      "pageId": "sre/postmortems",
+      "pagePath": "sre/postmortems.md",
+      "pageTitle": "Postmortems",
+      "question": "Why is a 45-minute gap between incident start and the first alert one of the highest-value things to analyze in a postmortem?",
+      "answer": "Because it directly measures lost detection time, which usually translates into avoidable user impact. That gap may mean the threshold was too high, the wrong metric was watched, the window was too wide, or no alert existed at all. Fixing that gap often reduces future impact even if the underlying technical fault still occurs occasionally.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "mttd",
+        "alerting",
+        "postmortems",
+        "detection-gap"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "sre/postmortems.md",
+        "observability/alerting.md",
+        "sre/incident-management.md"
+      ],
+      "sourceSections": [
+        "Timeline reconstruction",
+        "The 45-minute monitoring gap",
+        "Contributing factors analysis"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-foundations-q06",
+      "topic": "sre",
+      "pageId": "sre/foundations",
+      "pagePath": "sre/foundations.md",
+      "pageTitle": "SRE Foundations",
+      "question": "Your error budget is 50% consumed with 80% of the quarter remaining. Walk through the decision framework for whether to freeze changes.",
+      "answer": "Do not jump straight from burn to a blanket freeze. First classify the burn: is it recent and acute, or a steady structural leak, and is it caused by changes, latent system debt, or demand and dependency behavior outside your immediate release stream? Then compare current burn rate to the remaining budget window, examine whether upcoming changes reduce risk or add it, and ask whether a freeze would actually protect the SLO or merely delay needed remediation. A mature decision framework ties error-budget policy to user harm, recovery confidence, release quality, and the availability of safer change mechanisms such as canaries or flags. The point of the budget is to force risk tradeoffs into the open, not to mechanically halt all progress whenever the line moves the wrong way.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "error-budgets",
+        "change-management",
+        "risk",
+        "governance",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/foundations.md",
+        "observability/slo-and-error-budgets.md",
+        "sre/change-management.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Error budget policy",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "classify whether the burn is acute, chronic, change-driven, or debt-driven",
+        "compare burn rate to the remaining quarter and remaining safe budget envelope",
+        "ask whether a freeze reduces risk or blocks necessary remediation and hardening",
+        "account for safer change paths such as canaries, flags, or targeted rollbacks",
+        "use the budget as a decision framework for user-risk tradeoffs, not a reflexive stop button"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-postmortems-q04",
+      "topic": "sre",
+      "pageId": "sre/postmortems",
+      "pagePath": "sre/postmortems.md",
+      "pageTitle": "Postmortems",
+      "question": "Why is 'this deployment caused the outage' often wrong, and how do you structure investigation to avoid confirmation bias?",
+      "answer": "Because deployments are visible events that correlate with many outages, but correlation is not enough to prove they created the failure. A deployment may have changed load shape, revealed latent capacity debt, triggered a control-plane race, or simply happened close to the moment an unrelated dependency or hidden bug surfaced. To avoid confirmation bias, structure the investigation around timelines, competing hypotheses, and disconfirming evidence: compare what changed, what failed, what user symptoms appeared first, and what would have to be true for the deployment to be the actual causal trigger. The goal is to distinguish 'the outage happened after a deploy' from 'the deploy introduced or activated the failure mechanism.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "postmortems",
+        "deployments",
+        "causality",
+        "incident-analysis",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/postmortems.md",
+        "sre/incident-management.md",
+        "sre/change-management.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Timeline reconstruction",
+        "Contributing factors analysis",
+        "Root cause attribution"
+      ],
+      "answerChecklist": [
+        "treat deployment timing as a hypothesis input, not proof of cause",
+        "compare symptom onset, dependency behavior, and system-state changes on a timeline",
+        "generate competing explanations and look for evidence that would falsify each one",
+        "distinguish trigger, amplifier, and latent condition instead of forcing one simple cause",
+        "structure the writeup so the team can see why the chosen causal chain beat the alternatives"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-change-management-q04",
+      "topic": "sre",
+      "pageId": "sre/change-management",
+      "pagePath": "sre/change-management.md",
+      "pageTitle": "Change Management",
+      "question": "Your error budget is 50% consumed with 80% of the quarter remaining. Walk through the decision framework for whether to freeze changes.",
+      "answer": "Start by asking what kind of error-budget burn you are seeing, not whether a freeze sounds strict enough. If half the budget is already gone early in the quarter, the key question is whether the service is on a path to overspend due to current change behavior, latent defects, dependency instability, or a one-time event that has already been contained. Then classify upcoming changes by risk, reversibility, and whether they reduce or increase reliability debt. A full freeze is justified when continued change is likely to worsen a service already running beyond its safe burn rate, but it is the wrong tool if the most important work is remediation, hardening, or safe risk reduction. The framework should convert budget position into explicit release policy, not into symbolic punishment for shipping too much.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "error-budget",
+        "change-management",
+        "release-governance",
+        "risk",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/change-management.md",
+        "observability/slo-and-error-budgets.md",
+        "release-engineering/progressive-delivery.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "Risk assessment matrix",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "classify whether the budget burn is structural, transient, change-driven, or dependency-driven",
+        "compare current burn rate with the remaining quarter and remaining reliability margin",
+        "separate risky feature work from reliability-improving or remediation changes",
+        "judge proposed changes by reversibility, blast radius, and confidence level",
+        "treat freeze policy as an operational control tied to user-risk, not a reflex or punishment"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "sre-postmortems-q05",
+      "topic": "sre",
+      "pageId": "sre/postmortems",
+      "pagePath": "sre/postmortems.md",
+      "pageTitle": "Postmortems",
+      "question": "Why is 'this deployment caused the outage' often wrong, and how do you structure investigation to avoid confirmation bias?",
+      "answer": "Because deployments are salient timeline events, and salient events attract blame even when they are only one ingredient in a larger failure chain. A deploy may have introduced the bug, exposed latent capacity debt, changed request mix, triggered a control-plane race, or merely happened near the time an unrelated dependency degraded. To avoid confirmation bias, structure the investigation around a timeline of observed symptoms, competing causal hypotheses, and explicit disconfirming checks for each one. That means distinguishing trigger from amplifier and underlying condition, then proving why the chosen explanation fits the evidence better than alternatives. The goal is not to defend the deployment. It is to prevent the incident review from collapsing into the first plausible story.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "postmortems",
+        "deployments",
+        "confirmation-bias",
+        "causality",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "sre/postmortems.md",
+        "sre/incident-management.md",
+        "sre/change-management.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Timeline reconstruction",
+        "Contributing factors analysis",
+        "Root cause attribution"
+      ],
+      "answerChecklist": [
+        "treat the deployment as a hypothesis input rather than automatic proof of causation",
+        "build a symptom and state-change timeline before selecting the causal chain",
+        "generate and test alternative explanations instead of only collecting supporting evidence",
+        "separate trigger, amplifier, and latent condition in the final explanation",
+        "make the chosen causal story win by evidence quality, not by convenience or salience"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

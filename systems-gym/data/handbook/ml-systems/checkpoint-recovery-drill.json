@@ -1,0 +1,61 @@
+{
+  "id": "ml-systems/labs/checkpoint-recovery-drill",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/labs/checkpoint-recovery-drill",
+  "pagePath": "ml-systems/labs/checkpoint-recovery-drill.md",
+  "title": "Incident Drill: Failed Training Recovery",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "ml-systems/checkpointing-at-scale.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Failed Training Recovery\n\n**Type**: Incident Drill\n**Section**: ml-systems/checkpointing-at-scale.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA long-running training job restarts after node loss, but loss immediately diverges and step counters no longer line up. The team insists “checkpoint restore worked.” You need to determine whether the restart was actually state-complete.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/ml-systems/checkpoint-recovery\ncd ~/labs/ml-systems/checkpoint-recovery\ncat > evidence.txt <<'EOF'\ncheckpoint files present: model.pt optimizer.pt\nrng_state missing\ndataloader position missing\nresumed job step counter restored to 18420\nloss before failure: 2.31\nloss after restore first step: 9.88\nthroughput normal\ncluster/fabric health normal\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the failure\nDecide whether this is more likely:\n- infrastructure instability\n- numerical instability already in progress\n- incomplete checkpoint state\n\n### Exercise 2: Explain the decisive clues\nWhy do normal throughput and missing RNG/data-loader state matter together?\n\n### Exercise 3: Choose the next action\nPick one:\n- keep training and hope it stabilizes\n- quarantine hardware\n- stop and fix checkpoint completeness before resuming again\n- only increase checkpoint frequency\n\n## Validation\nYou should conclude the restore path is incomplete and the run should not be treated as successfully recoverable until non-model state is captured and validated.\n\n## Discussion\nThe expensive mistake here is confusing “files existed” with “recovery semantics were correct.”",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-failure",
+      "title": "Exercise 1: Classify the failure",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-decisive-clues",
+      "title": "Exercise 2: Explain the decisive clues",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-next-action",
+      "title": "Exercise 3: Choose the next action",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

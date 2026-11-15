@@ -1,0 +1,113 @@
+{
+  "id": "distributed-systems/distributed-failures",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/distributed-failures",
+  "pagePath": "distributed-systems/distributed-failures.md",
+  "title": "Distributed Failures",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "A primary fails over, then duplicate records appear 30 seconds later. Was this split-brain, replay, or idempotency failure, and what do you inspect first?",
+    "How do you tell a crash-stop failure from a gray performance failure before triggering failover?",
+    "During asymmetric partition (A cannot reach B, B can reach A), why do health checks disagree and how should quorum logic behave?",
+    "Why can retry storms prevent a degraded service from recovering, even after the original fault is fixed?",
+    "Which metrics distinguish cache stampede from downstream database saturation?",
+    "How do fencing tokens prevent an old primary from writing after leader replacement?",
+    "Why do p50 and error-rate dashboards miss gray failures that are obvious in p99/p999?",
+    "How should timeout budgets be allocated across call chains to prevent systemic deadline collapse?",
+    "What mitigations actually reduce thundering herd effects in lock/cached-read heavy systems?",
+    "In an incident timeline with clock skew, how do you reconstruct causal order confidently?"
+  ],
+  "rawMarkdown": "# Distributed Failures\n\n## Key Questions\n1. A primary fails over, then duplicate records appear 30 seconds later. Was this split-brain, replay, or idempotency failure, and what do you inspect first?\n2. How do you tell a crash-stop failure from a gray performance failure before triggering failover?\n3. During asymmetric partition (A cannot reach B, B can reach A), why do health checks disagree and how should quorum logic behave?\n4. Why can retry storms prevent a degraded service from recovering, even after the original fault is fixed?\n5. Which metrics distinguish cache stampede from downstream database saturation?\n6. How do fencing tokens prevent an old primary from writing after leader replacement?\n7. Why do p50 and error-rate dashboards miss gray failures that are obvious in p99/p999?\n8. How should timeout budgets be allocated across call chains to prevent systemic deadline collapse?\n9. What mitigations actually reduce thundering herd effects in lock/cached-read heavy systems?\n10. In an incident timeline with clock skew, how do you reconstruct causal order confidently?\n\n## Mental Model\nDistributed failures are usually partial and ambiguous: one node may be slow to some peers, unreachable to others, and healthy to itself. The system must make irreversible decisions (failover, reject writes, retry) under uncertainty. Most severe outages come from control-loop mistakes after the initial fault: retries, elections, failovers, and load shifts amplify damage faster than the original component failure.\n\n## Control Flow / Architecture\nFailure-handling control path in production systems:\n1. Detect anomaly (timeout, heartbeat miss, latency SLO breach, error burst).\n2. Classify failure mode (crash, partition, omission, performance degradation).\n3. Execute policy:\n   - Quorum decision / leader election.\n   - Circuit-breaking or fail-fast.\n   - Traffic shift and load shedding.\n4. Apply safety guards:\n   - Fencing token checks.\n   - Lease expiry checks.\n   - STONITH/fencing for ambiguous ownership.\n5. Recover and reconcile:\n   - State catch-up, replay, anti-entropy.\n   - Duplicate suppression/idempotency checks.\n6. Validate convergence before reopening traffic.\n\nIf any stage is implicit or inconsistent across components, cascading failure risk rises.\n\n## Internal Mechanics\n### Failure Taxonomy\n1. **Crash-stop**:\n   - Node halts permanently.\n   - Easy to reason about; hardest part is availability impact.\n2. **Crash-recovery**:\n   - Node halts and returns with potentially stale/incomplete state.\n   - Most realistic in operational systems.\n3. **Omission failure**:\n   - Messages dropped, delayed beyond usefulness, or not responded to.\n   - Partitions are structured omission failures.\n4. **Byzantine**:\n   - Arbitrary/malicious behavior, including incorrect state claims.\n   - Relevant in adversarial or multi-trust domains.\n5. **Performance (gray) failure**:\n   - Node responds inconsistently slowly/incorrectly.\n   - Most dangerous operationally because binary health checks often pass.\n\n### Network Partition Semantics\nPartition definition:\n- Cluster graph splits such that some node sets cannot communicate.\n- Each side may still operate internally.\n\nSymmetry:\n- Symmetric: A↔B both broken.\n- Asymmetric: A→B broken, B→A works (common with ACL/routing/middlebox behavior).\n\nDuration classes:\n- Short partitions: ms-scale (routing reconvergence, transient control-plane changes).\n- Extended partitions: minutes/hours (link failures, misconfig, provider outage).\n\nConsistency behavior under partition:\n- CP systems (etcd/ZooKeeper): minority stalls writes (and strict reads) without quorum.\n- AP systems (Cassandra/DynamoDB eventual paths): continue serving with possible divergence/staleness.\n\n### Split-Brain\nDefinition:\n- Multiple nodes simultaneously believe they are authoritative leader/primary and accept writes.\n\nRoot cause:\n- Ambiguous reachability: each side interprets isolation as \"other side failed.\"\n\nConsequences:\n- Divergent histories.\n- Duplicate side effects.\n- Broken uniqueness/invariant constraints.\n- Painful manual reconciliation.\n\nPrevention mechanisms:\n1. **Quorum leadership**:\n   - Only majority-backed leader may write.\n2. **Fencing tokens**:\n   - Monotonic epoch attached to writes.\n   - Downstream rejects stale epochs from old leader.\n3. **STONITH**:\n   - Fence (power off/isolate) uncertain peer before continuing.\n4. **Lease-based leadership**:\n   - Leadership expires unless renewed.\n   - Partitioned leader must stop after lease timeout.\n\n### Cascading Failures\nDefinition:\n- Fault in one component increases load/latency elsewhere, triggering chain failure.\n\nCommon patterns:\n1. **Retry storm**:\n   - Timeouts cause retries, increasing load on already slow dependency.\n2. **Thread-pool exhaustion**:\n   - Slow downstream blocks worker threads; admission collapses.\n3. **Cache stampede**:\n   - Cache miss burst shifts traffic to origin DB/backends.\n\nControl patterns:\n1. **Circuit breaker**:\n   - Open after threshold failures; fail fast.\n   - Half-open probes after cooldown.\n2. **Bulkhead isolation**:\n   - Separate resource pools per dependency.\n3. **Timeout hierarchy**:\n   - End-to-end deadline, with shorter downstream budgets.\n   - Propagate context deadlines (e.g., gRPC).\n\n### Gray Failures\nDefinition:\n- Partial degradation (latency spikes, intermittent corruption/loss) without hard failure.\n\nWhy hard:\n- Health checks may pass.\n- Error rate can remain low while tail latency destroys SLOs.\n\nExamples:\n- Disk with sporadic slow reads.\n- NIC intermittent packet loss.\n- JVM long GC pauses.\n- CPU thermal throttling.\n\nDetection strategy:\n- Track p99/p999 latency by dependency and path.\n- Use percentile SLOs, not just averages.\n- Run synthetic canary transactions that traverse full dependency chain.\n- Correlate hardware-level signals (interrupt drops, throttling, iowait) with app latency.\n\n### Herd Behaviors\n1. **Thundering herd**:\n   - Simultaneous wakeup/retry/cache-expiry floods shared resource.\n2. **Leader election race**:\n   - Multiple candidates contend concurrently after heartbeat loss.\n3. **Cold start amplification**:\n   - Many new/restarted nodes request full state from healthy nodes.\n\nMitigations:\n- Jitter + exponential backoff.\n- Staggered TTL/refresh schedules.\n- Consistent hashing to spread load.\n- Randomized election timeout.\n- Throttled state transfer for joiners and bootstrap waves.\n\n### Debugging Distributed Failures\nCore workflow:\n1. **Trace correlation**:\n   - End-to-end trace IDs to locate latency/error origin.\n2. **Structured log join**:\n   - Request ID + trace ID across services.\n3. **State inspection across path**:\n   - Replication lag, queue depth, connection pool, thread pools, retries.\n4. **Timeline reconstruction**:\n   - Prefer monotonic/local clocks + logical sequence metadata.\n   - Account for wall-clock skew before declaring causal order.\n5. **Failure injection readiness**:\n   - Latency/drop/kill experiments via chaos tooling.\n   - Validate guardrails before production incidents force them.\n\n## Operational Relevance\n1. Failure mode classification should drive remediation path (restart vs failover vs isolation vs throttling).\n2. Quorum + fencing decisions are data-integrity controls, not only availability controls.\n3. Retry policies must be budgeted globally (max attempts + jitter + caps), not per-team defaults.\n4. Tail-latency observability should be first-class in SLIs for distributed services.\n5. Bulkheads and circuit breakers should align with real dependency boundaries.\n6. Election and lease parameters should be tested against real RTT/GC profiles.\n7. Cold-start orchestration should include staged rollout and transfer throttling.\n\n## Debugging / Failure Scenarios\n1. **Failover then duplicates**:\n   - Likely split-brain window or replay without idempotency key enforcement.\n   - First checks:\n     - Was old primary fenced?\n     - Epoch/fencing token monotonicity?\n     - Dedup/idempotency key logs in write path?\n\n2. **Asymmetric partition confusion**:\n   - Node A reports B down, B reports A healthy.\n   - Check directional packet loss, ACL/routing asymmetry, and leader quorum view.\n\n3. **Retry storm during dependency recovery**:\n   - Upstream timeout low, retries high, no jitter.\n   - Symptom: dependency CPU recovers then collapses repeatedly.\n\n4. **Thread pool collapse**:\n   - Slow DB calls pin workers; queue length rises; reject rate climbs.\n   - Mitigate with bulkhead pools + tighter downstream timeouts.\n\n5. **Cache stampede after node loss**:\n   - Massive miss burst overwhelms origin.\n   - Mitigate with request coalescing, stale-while-revalidate, staggered TTLs.\n\n6. **Gray NIC failure**:\n   - Moderate packet drops on one host produce p999 spikes only for flows hashed there.\n   - Health check still green; tail latency alarms catch it.\n\n7. **Leader election flaps**:\n   - Timeout too short vs transient latency.\n   - Symptom: term churn + write stalls.\n\n8. **Timeline misdiagnosis from skewed clocks**:\n   - Logs suggest impossible ordering.\n   - Reconstruct using monotonic timestamps and protocol sequence numbers.\n\n## Observability\nSignals to instrument continuously:\n1. **Failure detection**:\n   - Heartbeat RTT distributions.\n   - Suspected-failed node count.\n   - Election frequency / term changes.\n2. **Partition visibility**:\n   - Peer reachability matrix.\n   - Directional packet loss and RTT asymmetry.\n3. **Load-amplification indicators**:\n   - Retry rate and retry-depth histograms.\n   - Queue depth and thread pool utilization.\n   - Circuit breaker open/half-open states.\n4. **Tail behavior**:\n   - p95/p99/p999 latency by endpoint and dependency.\n   - Error budget burn by percentile class.\n5. **Replication and ownership safety**:\n   - Replication lag and apply delay.\n   - Fencing token monotonicity violations.\n   - Lease expiry/renew failures.\n6. **Cache and startup pressure**:\n   - Cache hit rate drop + origin QPS spike.\n   - Bootstrap transfer bandwidth and join backlog.\n\nOperational practice:\n- Correlate retries, queue depth, and tail latency to detect cascading failure onset early.\n- Run scheduled chaos experiments for latency injection, packet loss, and partition simulation.\n\n## References\n- Dean, J.; Barroso, L. A. \"The Tail at Scale.\" CACM 2013. https://research.google/pubs/pub40801/\n- Huang, P., et al. \"Gray Failure: The Achilles' Heel of Cloud-Scale Systems.\" HotOS 2017. https://www.microsoft.com/en-us/research/publication/gray-failure-the-achilles-heel-of-cloud-scale-systems/\n- Netflix Chaos Engineering principles: https://principlesofchaos.org/\n- Fowler, M. \"Circuit Breaker.\" https://martinfowler.com/bliki/CircuitBreaker.html\n- Kleppmann, M. *Designing Data-Intensive Applications*, Chapter 8.\n- Brooker, M. \"Timeouts, retries, and backoff with jitter.\" https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Distributed Failures on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Distributed Failures is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Distributed Failures is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "failure-taxonomy",
+      "title": "Failure Taxonomy",
+      "level": 3
+    },
+    {
+      "id": "network-partition-semantics",
+      "title": "Network Partition Semantics",
+      "level": 3
+    },
+    {
+      "id": "split-brain",
+      "title": "Split-Brain",
+      "level": 3
+    },
+    {
+      "id": "cascading-failures",
+      "title": "Cascading Failures",
+      "level": 3
+    },
+    {
+      "id": "gray-failures",
+      "title": "Gray Failures",
+      "level": 3
+    },
+    {
+      "id": "herd-behaviors",
+      "title": "Herd Behaviors",
+      "level": 3
+    },
+    {
+      "id": "debugging-distributed-failures",
+      "title": "Debugging Distributed Failures",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/binary-search-and-backtracking-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/binary-search-and-backtracking-lab",
+  "pagePath": "software-engineering/labs/binary-search-and-backtracking-lab.md",
+  "title": "Lab: Binary Search and Backtracking in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/recursion-search.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Binary Search and Backtracking in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/recursion-search.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nImplement correct lower-bound and upper-bound binary search helpers plus one backtracking solver with explicit state restoration.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Recursion and Search](../recursion-search.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/binary-search-backtracking\ncd ~/labs/software-engineering/binary-search-backtracking\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/searching.py tests/test_searching.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the functions\n\nCreate `src/searching.py`:\n\n```python\ndef lower_bound(nums: list[int], target: int) -> int:\n    left, right = 0, len(nums)\n    while left < right:\n        mid = (left + right) // 2\n        if nums[mid] < target:\n            left = mid + 1\n        else:\n            right = mid\n    return left\n\n\ndef upper_bound(nums: list[int], target: int) -> int:\n    left, right = 0, len(nums)\n    while left < right:\n        mid = (left + right) // 2\n        if nums[mid] <= target:\n            left = mid + 1\n        else:\n            right = mid\n    return left\n\n\ndef combinations(nums: list[int]) -> list[list[int]]:\n    result: list[list[int]] = []\n    path: list[int] = []\n\n    def visit(index: int) -> None:\n        if index == len(nums):\n            result.append(path.copy())\n            return\n        visit(index + 1)\n        path.append(nums[index])\n        visit(index + 1)\n        path.pop()\n\n    visit(0)\n    return result\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_searching.py`:\n\n```python\nfrom src.searching import combinations, lower_bound, upper_bound\n\n\ndef test_lower_bound_with_duplicates() -> None:\n    assert lower_bound([1, 2, 2, 4], 2) == 1\n\n\ndef test_upper_bound_with_duplicates() -> None:\n    assert upper_bound([1, 2, 2, 4], 2) == 3\n\n\ndef test_bounds_on_empty_input() -> None:\n    assert lower_bound([], 3) == 0\n    assert upper_bound([], 3) == 0\n\n\ndef test_combinations_are_isolated() -> None:\n    assert combinations([1, 2]) == [[], [2], [1], [1, 2]]\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\n### Exercise 3: Write down the invariant\n\nState explicitly in comments:\n\n- what is guaranteed to be true before `left`\n- what range may still contain the answer\n- why `path.pop()` is required for correctness\n\n## Validation\n\n- binary search helpers match `bisect_left` and `bisect_right` semantics\n- duplicate values behave correctly\n- backtracking results do not share leaked mutable state\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/binary-search-backtracking\n```\n\n## Discussion\n\nThis lab forces disciplined reasoning about invariants and state restoration, which is the core skill behind reliable recursive search code in Python.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-functions",
+      "title": "Exercise 1: Implement the functions",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-write-down-the-invariant",
+      "title": "Exercise 3: Write down the invariant",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

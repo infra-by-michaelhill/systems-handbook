@@ -1,0 +1,111 @@
+{
+  "id": "linux/systemd-and-service-lifecycle",
+  "topic": "linux",
+  "pageId": "linux/systemd-and-service-lifecycle",
+  "pagePath": "linux/systemd-and-service-lifecycle.md",
+  "title": "systemd and Service Lifecycle",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "What does systemd actually control during service startup, runtime, and shutdown?",
+    "Why do services that look healthy under `systemctl status` still fail operationally?",
+    "How do unit dependencies, restart policy, and readiness signaling interact?",
+    "When should a service use `Type=simple`, `notify`, or another mode?",
+    "How do cgroups and slices make service resource behavior visible and enforceable?",
+    "Why do shutdown and restart races often show up only during incident response?",
+    "What makes one unit file easy to operate and another a source of constant surprises?",
+    "How do you confirm a service actually became ready, not merely started a process?"
+  ],
+  "rawMarkdown": "# systemd and Service Lifecycle\n\n## Key Questions\n1. What does systemd actually control during service startup, runtime, and shutdown?\n2. Why do services that look healthy under `systemctl status` still fail operationally?\n3. How do unit dependencies, restart policy, and readiness signaling interact?\n4. When should a service use `Type=simple`, `notify`, or another mode?\n5. How do cgroups and slices make service resource behavior visible and enforceable?\n6. Why do shutdown and restart races often show up only during incident response?\n7. What makes one unit file easy to operate and another a source of constant surprises?\n8. How do you confirm a service actually became ready, not merely started a process?\n\n## Mental Model\nsystemd is a service lifecycle manager and cgroup owner. It decides when units start, what they depend on, how they signal readiness, how they restart, and how they are grouped for resource control. The main operational mistake is confusing process existence with service readiness. A PID can exist long before the service is useful, and systemd needs explicit signals or well-designed startup behavior to manage that correctly.\n\n## Control Flow / Architecture\nLifecycle path:\n\n1. systemd resolves unit dependencies\n2. service process starts under a cgroup\n3. readiness or completion semantics determine when the unit becomes active\n4. restart policy handles failure or exit\n5. shutdown path sends signals and enforces timeouts\n\nImportant concepts:\n- unit ordering versus requirement\n- readiness versus liveness\n- cgroup ownership\n- restart and backoff behavior\n\n## Internal Mechanics\n### Unit types\n- `simple`:\n  - process starts and is considered active immediately\n- `notify`:\n  - service signals readiness explicitly\n- `oneshot`:\n  - command runs to completion\n- `forking`:\n  - legacy daemonization pattern\n\nFor modern long-running services, `notify` is often the operationally safest because it separates startup from actual readiness.\n\n### Dependency semantics\n- `After=` controls ordering\n- `Requires=` controls hard dependency\n- `Wants=` expresses softer linkage\n\nConfusing ordering with dependency creates boot and restart surprises.\n\n### Restart behavior\nRestart policies should account for:\n- crash loops\n- configuration failure\n- dependency unavailability\n- graceful exit that should or should not restart\n\nBlind `Restart=always` can hide configuration problems or create churn during incidents.\n\n### cgroups and resource control\nsystemd units live in cgroups, which means operators can:\n- inspect resource usage by service\n- apply memory and CPU limits\n- separate critical services into slices\n\nThis makes service lifecycle and resource lifecycle part of one system, which is useful during incident triage.\n\n## Operational Relevance\n- Good systemd design improves boot reliability, shutdown cleanliness, and incident containment.\n- Readiness signaling matters for service meshes, schedulers, and automation that depend on “service is up” meaning something real.\n- Many hard-to-debug startup incidents are unit-design bugs rather than application bugs.\n- systemd is also relevant in cluster nodes because core agents, networking, storage, and telemetry often depend on each other through unit semantics.\n\n## Debugging / Failure Scenarios\n### Scenario: unit is active, but service is not ready\n- Usually wrong unit type or missing readiness signaling.\n\n### Scenario: restart loop during dependency outage\n- Check:\n  - restart policy\n  - timeout settings\n  - dependency ordering and requirement semantics\n\n### Scenario: shutdown takes too long and blocks maintenance\n- Likely stop-timeout or signal-handling mismatch between systemd and the process.\n\n## Observability\n- unit state changes and restart count\n- readiness latency\n- cgroup CPU and memory usage by unit\n- start and stop timeout events\n- dependency failure propagation\n\nHigh-signal evidence:\n- journal lines around readiness and stop handling\n- actual unit type and restart policy\n- cgroup-level resource view for the service\n\n## References\n- [linux/foundations.md](foundations.md)\n- [linux/namespaces-cgroups.md](namespaces-cgroups.md)\n- [sre/production-readiness.md](../sre/production-readiness.md)\n- [release-engineering/deployment-strategies.md](../release-engineering/deployment-strategies.md)\n- systemd unit and service documentation\n\n## Labs\n- Design prompt: pick one important systemd unit you rely on and document its readiness signal, restart policy, dependency graph, and shutdown guarantees.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "unit-types",
+      "title": "Unit types",
+      "level": 3
+    },
+    {
+      "id": "dependency-semantics",
+      "title": "Dependency semantics",
+      "level": 3
+    },
+    {
+      "id": "restart-behavior",
+      "title": "Restart behavior",
+      "level": 3
+    },
+    {
+      "id": "cgroups-and-resource-control",
+      "title": "cgroups and resource control",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-unit-is-active-but-service-is-not-ready",
+      "title": "Scenario: unit is active, but service is not ready",
+      "level": 3
+    },
+    {
+      "id": "scenario-restart-loop-during-dependency-outage",
+      "title": "Scenario: restart loop during dependency outage",
+      "level": 3
+    },
+    {
+      "id": "scenario-shutdown-takes-too-long-and-blocks-maintenance",
+      "title": "Scenario: shutdown takes too long and blocks maintenance",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

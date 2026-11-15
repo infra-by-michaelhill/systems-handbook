@@ -1,0 +1,858 @@
+{
+  "topic": "software-engineering",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "software-engineering-foundations-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/foundations",
+      "pagePath": "software-engineering/foundations.md",
+      "pageTitle": "Software Engineering Foundations",
+      "question": "Why is the `None` sentinel pattern for default arguments a correctness boundary rather than a style preference?",
+      "answer": "Because it prevents state from leaking across calls through a shared mutable default. A default list or dict is created once at function definition time, so later calls can accidentally observe prior mutations. Using `None` forces a fresh container per call and makes ownership of mutable state explicit.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "python",
+        "mutation",
+        "defaults",
+        "correctness"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/foundations.md",
+        "software-engineering/failure-aware-python.md"
+      ],
+      "sourceSections": [
+        "Names, identity, and mutation",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "mutable defaults are shared across calls",
+        "None sentinel creates fresh state per call",
+        "this prevents hidden state leakage"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-foundations-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/foundations",
+      "pagePath": "software-engineering/foundations.md",
+      "pageTitle": "Software Engineering Foundations",
+      "question": "Why is `deque` the correct queue primitive in Python instead of `list.pop(0)`?",
+      "answer": "Because `deque.popleft()` is designed for cheap front removal, while `list.pop(0)` shifts every remaining element and turns queue behavior into repeated linear work. On real workloads that changes both latency and memory movement enough to matter.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "deque",
+        "queues",
+        "cost-model",
+        "python"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/foundations.md",
+        "software-engineering/heaps-stacks.md",
+        "software-engineering/queues-ring-buffers-and-batching.md"
+      ],
+      "sourceSections": [
+        "Choosing containers",
+        "Runtime-cost baseline",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "front pops on list are linear",
+        "deque is optimized for queue behavior",
+        "cost-model mistake becomes visible under load"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-foundations-q03",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/foundations",
+      "pagePath": "software-engineering/foundations.md",
+      "pageTitle": "Software Engineering Foundations",
+      "question": "When is returning a generator better than materializing a full list?",
+      "answer": "When the input may be large, the caller naturally consumes results once, or the tool is better modeled as a stream pipeline. In those cases a generator reduces peak memory and keeps backpressure and record flow more obvious than building intermediate full collections.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "generators",
+        "streaming",
+        "memory",
+        "pipelines"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/foundations.md",
+        "software-engineering/cli-scripting.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "Functions and iteration",
+        "Runtime-cost baseline",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-foundations-q04",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/foundations",
+      "pagePath": "software-engineering/foundations.md",
+      "pageTitle": "Software Engineering Foundations",
+      "question": "Why do broad `except Exception:` blocks usually make Python operationally worse instead of safer?",
+      "answer": "Because they blur failure semantics and hide the original context unless they immediately log and re-raise or intentionally translate the error. In infrastructure code that often means malformed input, subprocess failure, or I/O corruption gets silently flattened into vague behavior instead of an actionable signal.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "exceptions",
+        "error-handling",
+        "context",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/foundations.md",
+        "software-engineering/failure-aware-python.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "Exceptions and context managers",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-arrays-hashing-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/arrays-hashing",
+      "pagePath": "software-engineering/arrays-hashing.md",
+      "pageTitle": "Arrays, Lists, and Hashing",
+      "question": "What question should you answer before writing any dictionary-based solution?",
+      "answer": "You should define exactly what the map means. It might be `value -> index`, `item -> count`, `prefix_sum -> occurrences`, or `key -> grouped values`. If that invariant is not explicit, duplicates, update order, and missing-edge cases usually break the implementation.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dict",
+        "invariants",
+        "hashing",
+        "state"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/arrays-hashing.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "Hash map patterns",
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "state the meaning of the map",
+        "duplicates and update order depend on that meaning"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-arrays-hashing-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/arrays-hashing",
+      "pagePath": "software-engineering/arrays-hashing.md",
+      "pageTitle": "Arrays, Lists, and Hashing",
+      "question": "What invariant makes a sliding-window solution correct instead of just plausible?",
+      "answer": "The window must maintain an explicit property after every update, such as 'all characters in the window are unique' or 'the current sum is within the allowed bound.' If you cannot state that property and explain how expand and shrink steps preserve it, the window logic is likely wrong on edge cases.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "sliding-window",
+        "invariants",
+        "two-pointers",
+        "correctness"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/arrays-hashing.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "Sliding windows",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-arrays-hashing-q03",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/arrays-hashing",
+      "pagePath": "software-engineering/arrays-hashing.md",
+      "pageTitle": "Arrays, Lists, and Hashing",
+      "question": "Why is sorting sometimes the better engineering answer even when a linear-time online solution might exist?",
+      "answer": "Because sorting can normalize the data so adjacent relationships become obvious and the implementation gets much simpler. A clean `O(n log n)` pass is often preferable to a fragile 'linear' solution with hard-to-prove state and edge cases, especially when the full dataset already exists in memory.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "sorting",
+        "normalization",
+        "tradeoffs",
+        "engineering"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/arrays-hashing.md",
+        "software-engineering/sorting-intervals-and-greedy.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "Sorting as a simplifier",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-runtime-analysis-and-complexity-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/runtime-analysis-and-complexity",
+      "pagePath": "software-engineering/runtime-analysis-and-complexity.md",
+      "pageTitle": "Runtime Analysis and Complexity",
+      "question": "What is the fastest complexity sanity check to do before you code?",
+      "answer": "Name the input size variables, identify the dominant repeated operation, and ask which container makes that operation cheap or expensive. That quickly exposes whether the shape is plausibly linear, `n log n`, or quadratic before implementation details distract you.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "complexity",
+        "cost-model",
+        "big-o",
+        "design"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/runtime-analysis-and-complexity.md",
+        "software-engineering/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Complexity-check workflow",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-runtime-analysis-and-complexity-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/runtime-analysis-and-complexity",
+      "pagePath": "software-engineering/runtime-analysis-and-complexity.md",
+      "pageTitle": "Runtime Analysis and Complexity",
+      "question": "Why can a solution with acceptable Big-O still feel too slow in Python?",
+      "answer": "Because interpreter overhead, object churn, copying, and constant factors still matter once the asymptotic shape passes the coarse filter. A theoretically fine solution can still lose in practice if it repeatedly allocates, slices, concatenates strings, or materializes large intermediates.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "constant-factors",
+        "python-overhead",
+        "copying",
+        "performance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/runtime-analysis-and-complexity.md",
+        "software-engineering/foundations.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Hidden costs",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-heaps-stacks-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/heaps-stacks",
+      "pagePath": "software-engineering/heaps-stacks.md",
+      "pageTitle": "Heaps, Stacks, and Queues",
+      "question": "Why do production-style priority queues in Python usually need a tie-breaker in addition to the priority itself?",
+      "answer": "Because when priorities tie, `heapq` may try to compare the payload values directly. If those payloads are not naturally comparable, the queue fails or becomes unstable. An explicit secondary key such as a monotonic counter makes ordering deterministic and avoids accidental object comparisons.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "heapq",
+        "priority-queues",
+        "determinism",
+        "schedulers"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/heaps-stacks.md",
+        "software-engineering/queues-ring-buffers-and-batching.md"
+      ],
+      "sourceSections": [
+        "Heaps and priority queues",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-recursion-search-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/recursion-search",
+      "pagePath": "software-engineering/recursion-search.md",
+      "pageTitle": "Recursion and Search",
+      "question": "What makes a binary search loop correct instead of only plausible?",
+      "answer": "A precise invariant about what range still contains the answer. For example, in lower-bound search the answer is always in `[left, right)` and everything before `left` is known too small. Once that invariant is clear, the midpoint update and loop condition follow from it instead of from guesswork.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "binary-search",
+        "invariants",
+        "bounds",
+        "correctness"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/recursion-search.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "Binary search",
+        "Mental Model",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "state what interval still contains the answer",
+        "updates must preserve that invariant",
+        "loop condition must match interval style"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-trees-graphs-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/trees-graphs",
+      "pagePath": "software-engineering/trees-graphs.md",
+      "pageTitle": "Trees and Graphs",
+      "question": "Why is BFS the right shortest-path tool for an unweighted graph?",
+      "answer": "Because BFS explores nodes in layers by distance from the start. The first time it reaches a node, it has found that node with the fewest edges possible. That layer-by-layer frontier property is exactly what turns queue order into shortest-path correctness for unweighted graphs.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "bfs",
+        "graphs",
+        "shortest-path",
+        "queues"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/trees-graphs.md",
+        "software-engineering/heaps-stacks.md"
+      ],
+      "sourceSections": [
+        "Traversal choices",
+        "Graph traversal",
+        "Mental Model"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-dynamic-programming-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/dynamic-programming",
+      "pagePath": "software-engineering/dynamic-programming.md",
+      "pageTitle": "Dynamic Programming",
+      "question": "What is the clearest sign that a recursive problem wants dynamic programming instead of brute-force search?",
+      "answer": "The same subproblem is being solved repeatedly, and a small state description can capture what matters. Once repeated subproblems and a stable state definition are visible, caching or tabulating them turns exponential repeated work into something bounded and explainable.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dynamic-programming",
+        "memoization",
+        "state",
+        "recursion"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/dynamic-programming.md",
+        "software-engineering/recursion-search.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "DP design workflow",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-sorting-intervals-and-greedy-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/sorting-intervals-and-greedy",
+      "pagePath": "software-engineering/sorting-intervals-and-greedy.md",
+      "pageTitle": "Sorting, Intervals, and Greedy",
+      "question": "Why do interval problems often become simple only after you choose the right sort key?",
+      "answer": "Because sorting turns overlap relationships into adjacent local comparisons. Once intervals are ordered by start time, end time, or another meaningful key, merging, overlap counting, and greedy selection can often be done in one linear scan with a small invariant.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "intervals",
+        "sorting",
+        "greedy",
+        "normalization"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/sorting-intervals-and-greedy.md",
+        "software-engineering/arrays-hashing.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Common workflow",
+        "Pattern families"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-concurrency-and-parallelism-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/concurrency-and-parallelism",
+      "pagePath": "software-engineering/concurrency-and-parallelism.md",
+      "pageTitle": "Concurrency and Parallelism",
+      "question": "When does the GIL actually matter for Python concurrency choices?",
+      "answer": "It matters when multiple threads want to run CPU-bound Python bytecode at the same time. It matters much less for I/O-bound threads or native code that releases the GIL. That is why threads are usually fine for overlapping waits, while true CPU-bound fan-out usually belongs in processes.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gil",
+        "threads",
+        "processes",
+        "cpu-bound"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/concurrency-and-parallelism.md",
+        "software-engineering/runtime-analysis-and-complexity.md"
+      ],
+      "sourceSections": [
+        "The GIL",
+        "Mental Model",
+        "Model selection"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-concurrency-and-parallelism-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/concurrency-and-parallelism",
+      "pagePath": "software-engineering/concurrency-and-parallelism.md",
+      "pageTitle": "Concurrency and Parallelism",
+      "question": "Why are bounded queues, semaphores, and max-worker counts reliability controls rather than mere throughput tuning?",
+      "answer": "Because they cap how much unfinished work can accumulate and therefore limit memory growth, timeout cascades, and saturation under partial failure. In a real control-plane or agent, those bounds define blast radius just as much as they define throughput.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "backpressure",
+        "worker-pools",
+        "bounded-work",
+        "reliability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/concurrency-and-parallelism.md",
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "software-engineering/failure-aware-python.md"
+      ],
+      "sourceSections": [
+        "Worker pools and bounds",
+        "Operational Relevance",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-queues-ring-buffers-and-batching-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/queues-ring-buffers-and-batching",
+      "pagePath": "software-engineering/queues-ring-buffers-and-batching.md",
+      "pageTitle": "Queues, Ring Buffers, and Batching",
+      "question": "What question matters most once you decide to make a queue or buffer bounded?",
+      "answer": "You must decide what happens when it is full. Block the producer, drop the new item, drop the oldest item, or fail loudly all create different correctness and latency tradeoffs. Capacity without an explicit full-buffer policy is only half a design.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "bounded-queues",
+        "ring-buffers",
+        "drop-policy",
+        "batching"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "software-engineering/heaps-stacks.md",
+        "software-engineering/concurrency-and-parallelism.md"
+      ],
+      "sourceSections": [
+        "Queue design workflow",
+        "Bounded queues",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-subprocesses-streams-and-supervision-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/subprocesses-streams-and-supervision",
+      "pagePath": "software-engineering/subprocesses-streams-and-supervision.md",
+      "pageTitle": "Subprocesses, Streams, and Supervision",
+      "question": "When is `subprocess.run` enough, and when do you need `Popen` instead?",
+      "answer": "`subprocess.run` is enough for short request-response commands where you can wait for one final result. `Popen` is the right tool when the process is long-lived, output must be streamed incrementally, or you need active supervision such as mid-flight timeout handling, partial progress, or structured restart logic.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "subprocess",
+        "popen",
+        "streaming",
+        "supervision"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "software-engineering/cli-scripting.md"
+      ],
+      "sourceSections": [
+        "API choice",
+        "Safe subprocess workflow",
+        "Streaming output"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-failure-aware-python-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/failure-aware-python",
+      "pagePath": "software-engineering/failure-aware-python.md",
+      "pageTitle": "Failure-Aware Python",
+      "question": "Why should you make an action idempotent before adding retries to it?",
+      "answer": "Because retries replay uncertainty. If the action is not idempotent, retry logic can duplicate side effects, corrupt state, or make reruns less safe than the original failure. Idempotence or an equivalent uniqueness boundary is what turns retry from wishful looping into controlled recovery.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "idempotence",
+        "retries",
+        "recovery",
+        "side-effects"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/failure-aware-python.md",
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Idempotence first",
+        "Failure-aware workflow",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-testing-and-tooling-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/testing-and-tooling",
+      "pagePath": "software-engineering/testing-and-tooling.md",
+      "pageTitle": "Testing and Tooling",
+      "question": "What should a good test suite for a filesystem or CLI tool actually prove?",
+      "answer": "It should prove the contracts that matter in production: correct exit codes, predictable stdout and stderr behavior, correct handling of malformed input, safe behavior with real temp files and directories, and a few sanity checks around performance-sensitive paths. Coverage is secondary to whether the suite would catch the failures that would actually hurt you.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "testing",
+        "cli",
+        "filesystems",
+        "contracts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/testing-and-tooling.md",
+        "software-engineering/cli-scripting.md",
+        "software-engineering/subprocesses-streams-and-supervision.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Test layers",
+        "What tests should prove"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-cli-scripting-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/cli-scripting",
+      "pagePath": "software-engineering/cli-scripting.md",
+      "pageTitle": "CLI Scripting",
+      "question": "Why are exit codes and stderr part of the public API of an operational CLI tool?",
+      "answer": "Because other tools, automation, and humans depend on them to decide what happened and what to do next. If success and failure are only implicit in printed text, the CLI becomes brittle in pipelines. Stable exit codes, clean stdout for data, and stderr for diagnostics make the tool safe to compose.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cli",
+        "exit-codes",
+        "stderr",
+        "automation"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "software-engineering/cli-scripting.md",
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Reliable CLI shape",
+        "Boundary separation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "software-engineering-linked-lists-and-pointer-patterns-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/linked-lists-and-pointer-patterns",
+      "pagePath": "software-engineering/linked-lists-and-pointer-patterns.md",
+      "pageTitle": "Linked Lists and Pointer Patterns",
+      "question": "Why is the discipline of saving `next_node` before rewriting a link more important than the specific linked-list problem you happen to be solving?",
+      "answer": "Because it captures the core invariant of in-place state transformation: preserve your only remaining path to unprocessed state before mutating the current ownership edge. In linked-list code, forgetting that step truncates the list. In broader systems code, the same mistake shows up as lost buffers, corrupted queues, or overwritten references during streaming rewrites. The pattern matters because it trains you to separate 'what I still need' from 'what I am about to mutate.'",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "linked-lists",
+        "pointers",
+        "invariants",
+        "mutation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/linked-lists-and-pointer-patterns.md",
+        "software-engineering/queues-ring-buffers-and-batching.md",
+        "debugging/methodology.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Safe rewrite discipline",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "save the remaining path before mutating the current link",
+        "the invariant generalizes beyond linked lists to other in-place rewrites",
+        "the bug class is losing access to still-live state"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-linked-lists-and-pointer-patterns-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/linked-lists-and-pointer-patterns",
+      "pagePath": "software-engineering/linked-lists-and-pointer-patterns.md",
+      "pageTitle": "Linked Lists and Pointer Patterns",
+      "question": "Why is a dummy node usually a correctness aid rather than just a style preference in merge or partition code?",
+      "answer": "Because it removes special-case head handling and lets the algorithm maintain one stable write invariant from the first element onward. Without a dummy node, the code often mixes 'building the result' with 'figuring out whether the result has started yet,' which increases branch complexity and edge-case mistakes. A dummy node simplifies reasoning by making the first real element behave like every later element.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "linked-lists",
+        "dummy-node",
+        "merging",
+        "edge-cases"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/linked-lists-and-pointer-patterns.md",
+        "software-engineering/sorting-intervals-and-greedy.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "Dummy nodes",
+        "Safe rewrite discipline",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "dummy nodes remove head-specific branching",
+        "they make one write invariant hold from the start",
+        "simpler invariants reduce edge-case bugs"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-object-oriented-design-q01",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/object-oriented-design",
+      "pagePath": "software-engineering/object-oriented-design.md",
+      "pageTitle": "Object-Oriented Design",
+      "question": "Why is composition usually safer than inheritance in operational Python tooling even when inheritance feels more 'object-oriented'?",
+      "answer": "Because composition keeps dependencies explicit and behavior local, while inheritance often hides control flow and couples child behavior to parent internals the operator did not mean to inherit. In systems tooling, that hidden coupling makes debugging and refactoring harder because important side effects or state transitions live across class boundaries. Composition keeps replacement, testing, and ownership clearer, which matters more than satisfying an abstract OOP style preference.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "object-oriented-design",
+        "composition",
+        "inheritance",
+        "debuggability"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "software-engineering/object-oriented-design.md",
+        "software-engineering/testing-and-tooling.md",
+        "service-architecture/rpc-and-api-design.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Composition over inheritance",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "composition keeps dependencies explicit",
+        "inheritance can hide control flow and create brittle coupling",
+        "debuggability and replaceability matter more than abstract OOP purity"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "software-engineering-object-oriented-design-q02",
+      "topic": "software-engineering",
+      "pageId": "software-engineering/object-oriented-design",
+      "pagePath": "software-engineering/object-oriented-design.md",
+      "pageTitle": "Object-Oriented Design",
+      "question": "Why do explicit boundary objects for files, subprocesses, clocks, or APIs improve correctness rather than just testability?",
+      "answer": "Because they make side effects visible and constrain where time, I/O, and environment dependence can enter the program. That improves testing, but it also improves production behavior: logs become easier to place, failure handling becomes more coherent, and domain logic stops depending on hidden global state. The design gain is not only mockability. It is clearer ownership of effectful behavior.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "object-oriented-design",
+        "boundaries",
+        "side-effects",
+        "dependency-injection"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "software-engineering/object-oriented-design.md",
+        "software-engineering/subprocesses-streams-and-supervision.md",
+        "software-engineering/testing-and-tooling.md"
+      ],
+      "sourceSections": [
+        "A healthy shape for a small tool",
+        "Side effects and dependency injection",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "boundary objects localize side effects and time or I/O dependence",
+        "they improve production clarity, not just tests",
+        "explicit boundaries make failures and ownership easier to reason about"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

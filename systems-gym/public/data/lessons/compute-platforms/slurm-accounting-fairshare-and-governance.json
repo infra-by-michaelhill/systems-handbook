@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-slurm-accounting-fairshare-and-governance",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-accounting-fairshare-and-governance",
+  "pagePath": "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+  "title": "Slurm Accounting, Fairshare, and Governance",
+  "estimatedDuration": "9m",
+  "script": "Slurm accounting is easy to underestimate because it does not launch jobs or place tasks directly. But in a shared cluster, it is the mechanism that makes resource governance real. Without accounting, associations, and fairshare state, the cluster degrades into a contest of submission timing, user aggression, and informal exception handling.\n\nThe most useful mental model is that governance sits on top of the hardware pool as layered policy. Associations define who belongs where in the account tree and what limits apply. Fairshare translates recent historical consumption into future priority pressure. QOS and reservations add explicit exceptions, urgent lanes, and protected capacity. Users experience all of that as \"the queue,\" but operators need to reason about it as a stack of interacting limiters and weights.\n\nThis is why a job pending on `Priority` can be completely healthy scheduler behavior even when nodes appear free. The scheduler is not just solving placement. It is enforcing a policy contract about who should consume shared capacity next. A cluster can have healthy hardware and still feel broken if that policy contract is opaque or internally contradictory. That is a governance failure, not a compute failure.\n\nFairshare itself is often misunderstood. It is not a promise that every user gets an equal turn right now. It is a mechanism that compares recent usage against entitlement over a decay horizon. Heavy recent users pay down priority. Light recent users build it back up. If teams do not understand that time dimension, they interpret normal policy behavior as randomness or favoritism.\n\nQOS and reservations complicate the picture further because they encode exceptions. Premium queues, urgent work, debug access, protected windows, and preemption rules are all legitimate tools. But every exception also makes the policy surface harder to explain. A cluster with too many overlapping privileges can become impossible to reason about, even when every individual rule once made sense. That is policy debt, and it often looks like chronic queue confusion.\n\nThe operational discipline is to read scheduler behavior as a policy output. When users say the queue is unfair, ask which factor dominates. Is it fairshare debt, an account limit, a partition boundary, a QOS cap, or a reservation fence? Commands like `sprio`, `sshare`, and `scontrol` matter because they turn political arguments into inspectable system state.\n\nThe staff-level lesson is that governance must optimize legibility as well as utilization. A policy that is technically defensible but impossible to explain will create escalation, local workarounds, and long-term mistrust. Good Slurm governance makes cluster behavior explainable enough that operators can defend it and users can adapt to it.",
+  "sections": [
+    {
+      "title": "Accounting Turns Hardware Into Governed Capacity",
+      "text": "Priority in a shared cluster is the result of recorded usage, governance rules, and explicit policy rather than simple queue position.",
+      "startPercent": 0
+    },
+    {
+      "title": "Fairshare Explains Why Priority Moves",
+      "text": "Fairshare compares recent usage against entitlement over time, which is why healthy queue behavior can still surprise users.",
+      "startPercent": 30
+    },
+    {
+      "title": "Exceptions Create Governance Debt",
+      "text": "QOS, reservations, and special lanes are useful, but too many overlapping exceptions make cluster behavior hard to explain and trust.",
+      "startPercent": 59
+    },
+    {
+      "title": "Read Queue Behavior As Policy Output",
+      "text": "Usage data and accounting are what let teams explain why a job waits, why another runs, and whether the cluster is being governed intentionally.",
+      "startPercent": 84
+    }
+  ]
+}

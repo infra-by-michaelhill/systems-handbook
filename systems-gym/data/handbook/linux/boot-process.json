@@ -1,0 +1,141 @@
+{
+  "id": "linux/boot-process",
+  "topic": "linux",
+  "pageId": "linux/boot-process",
+  "pagePath": "linux/boot-process.md",
+  "title": "Linux Boot Process",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why can two nodes with the same disk image diverge at boot because one is in UEFI mode and the other in legacy BIOS mode?",
+    "Which artifacts actually control boot behavior at each stage (firmware variables, GRUB config, kernel command line, initramfs contents, systemd unit graph)?",
+    "How does hardware discovery flow from ACPI and PCI enumeration to kernel driver binding and finally device nodes in `/dev`?",
+    "What is the practical difference between initramfs and the real root filesystem, and why does root handoff fail in clustered environments?",
+    "How do `Requires=`, `Wants=`, `After=`, and `BindsTo=` create or remove boot-critical paths in systemd?",
+    "When should you use `kexec` in production, and what classes of firmware or hardware issues will it not reset?",
+    "How do you quickly classify a boot failure as firmware, bootloader, kernel, initramfs, or PID 1?",
+    "What metrics and traces should be collected to turn boot into an observable, debuggable production pipeline?"
+  ],
+  "rawMarkdown": "# Linux Boot Process\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Why can two nodes with the same disk image diverge at boot because one is in UEFI mode and the other in legacy BIOS mode?\n2. Which artifacts actually control boot behavior at each stage (firmware variables, GRUB config, kernel command line, initramfs contents, systemd unit graph)?\n3. How does hardware discovery flow from ACPI and PCI enumeration to kernel driver binding and finally device nodes in `/dev`?\n4. What is the practical difference between initramfs and the real root filesystem, and why does root handoff fail in clustered environments?\n5. How do `Requires=`, `Wants=`, `After=`, and `BindsTo=` create or remove boot-critical paths in systemd?\n6. When should you use `kexec` in production, and what classes of firmware or hardware issues will it not reset?\n7. How do you quickly classify a boot failure as firmware, bootloader, kernel, initramfs, or PID 1?\n8. What metrics and traces should be collected to turn boot into an observable, debuggable production pipeline?\n\n## Mental Model\nBoot is a staged control-transfer pipeline:\n\n1. Firmware establishes hardware baseline and chooses what to execute.\n2. Bootloader chooses kernel + initramfs + command line.\n3. Kernel establishes CPU/memory runtime and discovers hardware.\n4. Early userspace in initramfs assembles and mounts real root.\n5. PID 1 builds the service graph and reaches steady state.\n\nEach stage passes state to the next. Most failures are contract mismatches between stages, not random one-off bugs.\n\n## Control Flow / Architecture\n1. Firmware power-on path:\n   - POST and board initialization.\n   - ACPI table publication and basic PCI enumeration.\n   - Boot target selection.\n2. Boot target execution:\n   - BIOS path: boot sector and embedded bootloader path.\n   - UEFI path: EFI executable from ESP via NVRAM `Boot####` entries.\n3. Bootloader path (usually GRUB2):\n   - Parse config, select kernel entry, load kernel and initramfs into memory.\n   - Pass kernel command line (`root=`, `console=`, `init=`, etc.).\n4. Kernel early boot:\n   - Decompress self-extracting image, initialize paging/interrupt fundamentals, enter `start_kernel()` flow.\n   - Initialize memory allocator, scheduler foundations, core subsystems.\n5. Device model bring-up:\n   - Enumerate buses/devices, match driver IDs, bind drivers.\n   - Populate `/sys` device tree and emit uevents.\n6. Initramfs phase:\n   - `/init` runs, handles storage assembly (LVM/RAID/dm-crypt/network root), waits for needed devices.\n   - Create/refresh `/dev` via udev and mount real root.\n   - `switch_root` to real filesystem and exec real PID 1.\n7. PID 1 (`systemd`) phase:\n   - Resolve dependency graph, parallelize independent units, activate boot targets.\n8. Steady state:\n   - Node joins cluster control plane, schedulers begin placing work.\n\n## Internal Mechanics\n### Firmware: BIOS vs UEFI\n- BIOS uses MBR-era boot flow and small boot sectors.\n- UEFI executes signed EFI binaries from the EFI System Partition, usually on GPT.\n- UEFI boot order is driven by EFI variables (`BootOrder`, `BootNext`, `Boot####`).\n\nSecure Boot chain (typical Linux distro):\n- Firmware verifies shim/bootloader signature.\n- Bootloader verifies kernel image (directly or via shim policy).\n- Kernel may enforce lockdown policies when Secure Boot is active.\n\nWhy this matters:\n- A cloned disk can still fail if EFI NVRAM entries are wrong or Secure Boot policy differs across hosts.\n\n### GRUB2 mechanics\n\n**BIOS path**: GRUB installs `core.img` into the MBR gap (sectors 1-2047) or a dedicated BIOS boot partition. `core.img` is a minimal loader that understands the filesystem enough to read `/boot/grub/grub.cfg` and load the full `normal` module chain from there.\n\n**UEFI path**: GRUB is installed as `grubx64.efi` (or `shimx64.efi` when Secure Boot is active) on the EFI System Partition. The firmware reads the EFI executable directly — no stage loading, no MBR gap tricks. GRUB modules live in `/boot/grub/x86_64-efi/`.\n\nBoth paths end at the same place: GRUB parses `grub.cfg`, presents a menu if configured, then loads the selected kernel image and initramfs into memory and passes control.\n\nKey kernel command-line parameters:\n\n| Parameter | Effect |\n|---|---|\n| `root=UUID=...` | Root device to mount as `/`; UUID avoids device rename issues |\n| `init=/bin/bash` | Bypass PID 1, boot to single shell (recovery) |\n| `rd.break` | Drop to dracut emergency shell before switch_root |\n| `rd.break=cmdline` | Break even earlier, before device detection |\n| `console=ttyS0,115200` | Serial console for headless nodes |\n| `quiet` | Suppress most early boot messages |\n| `nokaslr` | Disable KASLR — deterministic kernel addresses for debugging/crash analysis |\n| `mem=4G` | Cap usable RAM (testing, containment) |\n| `iommu=off` | Disable IOMMU (dangerous; sometimes needed for GPU pass-through debugging) |\n\n### Kernel early initialization\n\n**bzImage format**: The kernel is distributed as a compressed, self-extracting image. The outer wrapper (`arch/x86/boot/header.S`) contains real-mode setup code and a decompressor stub. When the bootloader jumps to the image:\n\n1. Real-mode setup code runs (sets video mode, memory map, etc.)\n2. Control transfers to the 32-bit or 64-bit protected-mode entry (`startup_32` or `startup_64` in `arch/x86/boot/compressed/head_64.S`)\n3. `extract_kernel()` decompresses the real kernel into a fixed or randomized physical address (KASLR)\n4. Control jumps to the decompressed kernel's `startup_64` entry point in `arch/x86/kernel/head_64.S`\n\n**Before `start_kernel()`**: The early entry code in `head_64.S` must establish a safe execution environment before any C code can run:\n- Set up the GDT (Global Descriptor Table) and IDT (Interrupt Descriptor Table)\n- Switch to long mode (64-bit)\n- Enable 4-level (or 5-level) paging with early identity-mapped page tables\n- Set up the initial kernel stack\n- Zero the BSS segment\n- Call `start_kernel()`\n\n**`start_kernel()` call sequence** (`init/main.c`): The major initialization stages in order:\n\n1. `setup_arch()` — architecture-specific init: parse memory map from BIOS/UEFI, set up NUMA topology, configure ACPI\n2. `mm_init()` — activate the memory allocator (buddy allocator comes online here)\n3. `sched_init()` — initialize per-CPU runqueues and the idle task\n4. `rcu_init()` — start Read-Copy-Update subsystem\n5. `workqueue_init_early()` — set up kernel workqueue infrastructure\n6. `init_IRQ()` — configure interrupt controllers\n7. `time_init()` — calibrate timer hardware, set up clocksources\n8. `console_init()` — bring up early printk console\n9. `do_initcalls()` — call all subsystem init functions registered via `module_init()` / `__initcall()`\n10. `kernel_init()` (as PID 1 kernel thread) — mount initramfs, execute `/init`\n\nErrors before `mm_init()` surface as early panics with no output unless a serial console was configured. Errors in `do_initcalls()` are usually driver failures logged to dmesg.\n\n### Hardware discovery, driver binding, `/sys`, and `/dev`\n- ACPI and PCI describe discoverable devices and topology.\n- Kernel enumerates buses and creates device objects under `/sys`.\n- Drivers register supported IDs; kernel binds matching devices to drivers.\n- Uevents trigger udev rules; resulting character/block device nodes appear in `/dev`.\n\nPractical implication:\n- If a device appears in `lspci` but not in `/dev`, failure is often in driver bind, module load, firmware blob, or udev path.\n\n### initrd vs initramfs\n\n**initrd** (initial RAM disk) is the legacy mechanism: a real block device image (ext2 or similar) loaded into a ramdisk. The kernel mounted it as a root filesystem, ran `/linuxrc`, then mounted the real root and unmounted the ramdisk. It required a block device driver and a filesystem driver to be built in.\n\n**initramfs** replaced it. It is a **cpio archive** (optionally compressed with gzip, xz, zstd) that the kernel unpacks directly into a tmpfs at `/`. There is no block device involved — the kernel just extracts the cpio into memory. `/init` is the first process. Modern systems use initramfs exclusively.\n\n**dracut** is the standard tool for building initramfs images on RHEL/Fedora/SUSE. It bundles:\n- Storage drivers (NVMe, SCSI, RAID, LVM, dm-crypt)\n- udev and device detection logic\n- Network drivers and configuration tools (for iSCSI/NFS root)\n- Hooks for each stage of early userspace\n\n```bash\ndracut --force /boot/initramfs-$(uname -r).img $(uname -r)   # rebuild\nlsinitrd /boot/initramfs-$(uname -r).img | head -n 50        # inspect contents\n```\n\n### pivot_root vs switch_root\n\nBoth operations hand off from initramfs to the real root filesystem. They differ significantly:\n\n**`pivot_root(new_root, put_old)`**:\n- Moves the current root filesystem to `put_old`, makes `new_root` the new root.\n- The old root (initramfs) remains mounted inside the new filesystem tree.\n- Requires two separate mount points.\n- Used when you want the old root still accessible after the switch (rare in modern setups).\n\n**`switch_root(new_root, init)`** (dracut's approach):\n- Recursively deletes all files in the current initramfs to free memory (tmpfs pages are released).\n- Bind-mounts the new root over `/`.\n- Exec's the real PID 1 (`/sbin/init` or systemd) from the new root.\n- One-step and memory-efficient: the initramfs tmpfs disappears from RAM entirely.\n\nModern dracut uses `switch_root`. `pivot_root` is used by container runtimes (rootfs handoff) and older initrd-style systems.\n\nCommon initramfs dependency failures:\n- Missing storage driver module (NVMe/HBA not in initramfs) → `dracut --add-drivers nvme`\n- LVM/RAID assembly timing: `udevadm settle` completes before `vgchange -ay`\n- dm-crypt passphrase prompt on headless node with no console configured\n- iSCSI/NFS root: network must be up before mount attempt\n\n### PID 1 and boot graph execution\n- `systemd` computes a directed dependency graph, then starts non-dependent units in parallel.\n- Unit semantics matter:\n  - `Requires=` hard dependency\n  - `Wants=` soft dependency\n  - `After=`/`Before=` ordering only\n  - `BindsTo=` lifecycle coupling\n- `systemd-analyze critical-chain` identifies true path blockers better than `blame` alone.\n\n### kexec\n\n`kexec` allows the running kernel to directly boot a new kernel — bypassing the firmware (BIOS/UEFI), POST, and bootloader entirely.\n\n**Mechanism**:\n1. `kexec -l /boot/vmlinuz --initrd=/boot/initramfs.img --command-line=\"...\"` loads the new kernel into memory from userspace.\n2. The kernel records the new kernel's entry point, memory segments, and command line.\n3. `kexec -e` (or `systemctl kexec`) triggers the switch: the current kernel jumps directly to the new kernel's entry point, passing control as if from a bootloader.\n4. The new kernel boots from `startup_64` onward — firmware is never invoked.\n\n**Use cases**:\n- **Fast reboots**: eliminates the 30-120 second firmware initialization window. Critical for rapid node recycling in AI/HPC clusters.\n- **kdump**: the kernel crash dump mechanism. At boot, a small \"capture kernel\" is pre-loaded into a reserved memory region via `crashkernel=` kernel parameter. When the production kernel panics, it executes `kexec` into the capture kernel, which saves the crashed kernel's memory to disk (`/var/crash/`), then reboots normally. This is the standard way to capture full kernel coredumps in production.\n\n**What kexec does NOT reset**:\n- PCIe device state (firmware-initialized device registers)\n- GPU firmware and microcode (VBIOS state, NIC firmware state)\n- Hardware error logs and ECC counters\n- TPM PCR values\n- IOMMU state (may be partially reset)\n\nIf a node is failing due to hardware fault (stuck GPU, firmware-level NIC hang), kexec will not fix it — a cold reboot through the BMC is required. For software updates and planned maintenance, kexec is appropriate.\n\n```bash\n# Load new kernel for next kexec\nkexec -l /boot/vmlinuz-$(uname -r) \\\n  --initrd=/boot/initramfs-$(uname -r).img \\\n  --reuse-cmdline\n\n# Execute the loaded kernel\nkexec -e\n\n# Or via systemd\nsystemctl kexec\n```\n\n## Operational Relevance\n- Fleet boot consistency: Mixed BIOS/UEFI modes or Secure Boot policy drift causes node-class-specific outages.\n- Cluster readiness: Nodes that boot but fail GPU/NIC driver binding never become schedulable for AI/HPC jobs.\n- Recovery MTTR: Knowing whether failure is pre-kernel, early-kernel, initramfs, or PID 1 avoids blind reimaging.\n- Latency-sensitive systems: `kexec` can reduce reboot windows during maintenance, but cannot replace cold reboot for all hardware faults.\n- Throughput and cost: Slow boot critical-path units delay autoscaling and increase recovery time after node churn.\n\n## Debugging / Failure Scenarios\n### 1) Kernel panic before real root mount\nSymptoms:\n- Panic text includes `VFS: Unable to mount root fs` or immediate early-boot faults.\n\nWorkflow:\n```bash\ncat /proc/cmdline\njournalctl -k -b -0\nlsblk -f\nblkid\n```\n\nActions:\n- Validate `root=` target and storage UUID/PARTUUID.\n- Remove `quiet` and ensure `console=` points to visible serial/virtual console.\n- Boot prior known-good kernel entry for diff.\n\n### 2) Drop to initramfs emergency shell\nSymptoms:\n- Dracut/emergency shell appears; real root not found.\n\nWorkflow:\n```bash\ncat /proc/cmdline\nls /dev\nudevadm settle --timeout=10\nlvm vgscan && lvm vgchange -ay\nmdadm --assemble --scan\n```\n\nActions:\n- Verify required storage modules and hooks exist in initramfs.\n- Rebuild initramfs from rescue environment.\n\n### 3) Device discovered but unusable (GPU/NIC/HBA)\nSymptoms:\n- Device visible on bus but missing expected node or interface behavior.\n\nWorkflow:\n```bash\nlspci -nnk\nlsmod\ndmesg -T | rg -i 'pci|firmware|nvidia|mlx|ixgbe|iommu|vfio'\nls /sys/bus/pci/devices\nudevadm info --query=all --path=/sys/bus/pci/devices/0000:xx:yy.z\n```\n\nActions:\n- Confirm driver is bound to device ID.\n- Check missing firmware blobs or module blacklist.\n- Validate IOMMU/VFIO settings for virtualization and GPU pass-through cases.\n\n### 4) Boot reaches systemd but services never stabilize\nSymptoms:\n- Node boots slowly or misses target due to unit dependency issues.\n\nWorkflow:\n```bash\nsystemd-analyze time\nsystemd-analyze critical-chain\nsystemd-analyze blame\nsystemctl list-units --failed\njournalctl -b -p warning\n```\n\nActions:\n- Fix hard dependency cycles and bad ordering edges.\n- Move non-critical services off critical path via socket/dbus activation where appropriate.\n\n### 5) GRUB rescue shell\nWorkflow:\n```bash\nset\nls\nset root=(hd0,gptX)\nset prefix=(hd0,gptX)/boot/grub\ninsmod normal\nnormal\n```\n\nIf menu recovery fails, manually boot kernel + initramfs and regenerate GRUB config from userspace.\n\n## Observability\nBoot should be treated as a production pipeline with explicit signals.\n\nCore observability surfaces:\n```bash\n# Firmware and boot mode\n[ -d /sys/firmware/efi ] && echo UEFI || echo BIOS\nefibootmgr -v\n\n# Kernel + early userspace timeline\njournalctl -b -k\ncat /proc/cmdline\n\n# Device discovery and driver state\nlspci -nnk\nls /sys/bus/pci/drivers\nudevadm monitor --kernel --udev\n\n# Systemd critical path and timing\nsystemd-analyze time\nsystemd-analyze critical-chain\nsystemd-analyze plot > /tmp/boot.svg\n```\n\nRecommended fleet-level signals:\n- Boot success rate by node class and firmware mode.\n- Time from power-on to scheduler-ready.\n- Rate of initramfs drops and failed systemd units per image version.\n- Driver bind failures by device model and kernel version.\n\n## References\n- Linux kernel docs: x86 boot protocol: https://docs.kernel.org/arch/x86/boot.html\n- Linux kernel docs: kernel parameters: https://docs.kernel.org/admin-guide/kernel-parameters.html\n- Linux kernel docs: initrd and initramfs: https://docs.kernel.org/admin-guide/initrd.html\n- Linux kernel docs: driver model: https://docs.kernel.org/driver-api/driver-model/\n- Linux kernel docs: PCI subsystem: https://docs.kernel.org/PCI/index.html\n- GRUB2 manual: https://www.gnu.org/software/grub/manual/grub/grub.html\n- systemd boot process: https://www.freedesktop.org/software/systemd/man/latest/bootup.html\n- systemd unit dependencies: https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html\n- systemd boot timing: https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html\n- Dracut documentation: https://dracut-ng.github.io/dracut-ng/\n- Brendan Gregg Linux performance resources: https://www.brendangregg.com/linuxperf.html\n- LWN: Add accurate boot timing to a Linux system: https://lwn.net/Articles/460432/\n- LWN: Reworking kexec for signatures: https://lwn.net/Articles/603116/\n- LWN: systemd two years on: https://lwn.net/Articles/523113/\n- YouTube: x86 kernel startup debugging and disassembly: https://www.youtube.com/watch?v=vD7U5cihQPM\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux Boot Process on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux Boot Process is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux Boot Process is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "firmware-bios-vs-uefi",
+      "title": "Firmware: BIOS vs UEFI",
+      "level": 3
+    },
+    {
+      "id": "grub2-mechanics",
+      "title": "GRUB2 mechanics",
+      "level": 3
+    },
+    {
+      "id": "kernel-early-initialization",
+      "title": "Kernel early initialization",
+      "level": 3
+    },
+    {
+      "id": "hardware-discovery-driver-binding-sys-and-dev",
+      "title": "Hardware discovery, driver binding, `/sys`, and `/dev`",
+      "level": 3
+    },
+    {
+      "id": "initrd-vs-initramfs",
+      "title": "initrd vs initramfs",
+      "level": 3
+    },
+    {
+      "id": "pivot_root-vs-switch_root",
+      "title": "pivot_root vs switch_root",
+      "level": 3
+    },
+    {
+      "id": "pid-1-and-boot-graph-execution",
+      "title": "PID 1 and boot graph execution",
+      "level": 3
+    },
+    {
+      "id": "kexec",
+      "title": "kexec",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-kernel-panic-before-real-root-mount",
+      "title": "1) Kernel panic before real root mount",
+      "level": 3
+    },
+    {
+      "id": "2-drop-to-initramfs-emergency-shell",
+      "title": "2) Drop to initramfs emergency shell",
+      "level": 3
+    },
+    {
+      "id": "3-device-discovered-but-unusable-gpunichba",
+      "title": "3) Device discovered but unusable (GPU/NIC/HBA)",
+      "level": 3
+    },
+    {
+      "id": "4-boot-reaches-systemd-but-services-never-stabilize",
+      "title": "4) Boot reaches systemd but services never stabilize",
+      "level": 3
+    },
+    {
+      "id": "5-grub-rescue-shell",
+      "title": "5) GRUB rescue shell",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

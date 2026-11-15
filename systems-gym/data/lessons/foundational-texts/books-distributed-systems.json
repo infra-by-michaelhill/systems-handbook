@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-books-distributed-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-distributed-systems",
+  "pagePath": "foundational-texts/books-distributed-systems.md",
+  "title": "Books Distributed Systems",
+  "estimatedDuration": "6m",
+  "script": "Distributed-systems books are synthesis tools. The useful mental model is that they sit between handbook pages and primary papers. They connect storage, replication, coordination, and failure models into one reasoning framework, but they are not substitutes for either the handbook’s operational guidance or the original papers when you need theorem-level precision.\n\nThe handbook’s sequencing matters here. DDIA is still the best first tradeoff book because it gives you the operational language for replication, consistency, streams, and transactions. Tanenbaum and Van Steen are useful after that, because they give you taxonomy and formal framing once you already know why the tradeoffs matter. Database Internals is where you go when you want mechanism depth: B-tree versus LSM tradeoffs, WAL discipline, MVCC costs, and why background maintenance becomes foreground latency. The skepticism note matters too. If a book or product claim sounds clean, pair it with Jepsen-style adversarial thinking before you treat the guarantee as operational truth.\n\nSo the right reading habit is handbook first, DDIA first among books, then mechanism depth or taxonomy depending on the problem in front of you. Read to extract tradeoff structure, not product nostalgia. The payoff is that design reviews become more precise, and when a system says \"strong\" or \"available\" you instinctively ask what path, under what failure model, and at what latency cost.",
+  "sections": [
+    {
+      "title": "Books As Synthesis",
+      "text": "Distributed-systems books help connect mechanisms and tradeoffs across storage, replication, and coordination, but they are not the final source of truth.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use The Right Sequence",
+      "text": "Start with DDIA for tradeoff language, then use Tanenbaum for taxonomy and Database Internals for mechanism depth.",
+      "startPercent": 38
+    },
+    {
+      "title": "Read Skeptically",
+      "text": "Extract transferable tradeoff models and pair any clean guarantee with adversarial skepticism before you trust it operationally.",
+      "startPercent": 75
+    }
+  ]
+}

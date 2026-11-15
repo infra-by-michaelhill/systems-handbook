@@ -1,0 +1,111 @@
+{
+  "id": "linux/timekeeping-and-clocks",
+  "topic": "linux",
+  "pageId": "linux/timekeeping-and-clocks",
+  "pagePath": "linux/timekeeping-and-clocks.md",
+  "title": "Timekeeping and Clocks",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Which Linux clock should an application use for deadlines, timestamps, or benchmarking?",
+    "What is the operational difference between wall time and monotonic time?",
+    "How do TSC, HPET, and clocksource selection affect latency and timestamp quality?",
+    "Why can `clock_gettime()` be cheap in one configuration and expensive in another?",
+    "What happens when NTP or PTP adjusts time while an application is running?",
+    "How do leap seconds, slewing, and stepping affect real systems?",
+    "Which clock mistakes create flaky timeouts and misleading benchmarks?",
+    "How do you confirm a host’s timekeeping behavior under CPU frequency changes or virtualization?"
+  ],
+  "rawMarkdown": "# Timekeeping and Clocks\n\n## Key Questions\n1. Which Linux clock should an application use for deadlines, timestamps, or benchmarking?\n2. What is the operational difference between wall time and monotonic time?\n3. How do TSC, HPET, and clocksource selection affect latency and timestamp quality?\n4. Why can `clock_gettime()` be cheap in one configuration and expensive in another?\n5. What happens when NTP or PTP adjusts time while an application is running?\n6. How do leap seconds, slewing, and stepping affect real systems?\n7. Which clock mistakes create flaky timeouts and misleading benchmarks?\n8. How do you confirm a host’s timekeeping behavior under CPU frequency changes or virtualization?\n\n## Mental Model\nLinux exposes several clocks because “time” is not one thing. Wall time answers “what time is it?” Monotonic time answers “how much time has elapsed?” Hardware clocks provide a raw timing source, and the kernel chooses how to expose and discipline them. Most time bugs happen when systems mix those semantics carelessly.\n\n## Control Flow / Architecture\nTime read path:\n\n1. kernel selects a clocksource such as TSC\n2. time discipline adjusts wall-clock mapping to reference time\n3. userspace reads time via vDSO or syscall path\n4. applications use clock IDs for deadlines, logs, or measurement\n\nImportant clock IDs:\n- `CLOCK_REALTIME`\n- `CLOCK_MONOTONIC`\n- `CLOCK_MONOTONIC_RAW`\n- process or thread CPU clocks\n\n## Internal Mechanics\n### Clocksource\nCommon sources:\n- TSC\n- HPET\n- ACPI PM timer\n\nPreferred source is usually the cheapest stable one. TSC is attractive when invariant and synchronized across cores; otherwise it can create subtle timing errors.\n\n### Wall versus monotonic\n- `CLOCK_REALTIME`:\n  - affected by NTP/PTP discipline and admin changes\n  - good for logs and human time\n- `CLOCK_MONOTONIC`:\n  - does not jump backwards with wall-clock changes\n  - good for timeouts and elapsed duration\n- `CLOCK_MONOTONIC_RAW`:\n  - raw hardware-progress view before time discipline\n  - useful for certain measurements, but not general deadlines\n\n### Slew versus step\n- slew:\n  - gradually adjusts clock rate\n  - less disruptive for applications\n- step:\n  - immediate jump\n  - can break time comparisons if applications misuse wall time for duration\n\n### vDSO versus syscall\n`clock_gettime()` is often served from vDSO without a full syscall, which keeps common time reads cheap. If the kernel cannot safely expose the fast path, reads become more expensive and can affect fine-grained measurement loops.\n\n## Operational Relevance\n- Timeouts, leases, tracing, and benchmarks all depend on choosing the right clock.\n- Wall-clock adjustments should never break service timers if applications use monotonic time correctly.\n- Low-latency measurement work needs clear clock selection or it will confuse clock noise with application noise.\n\n## Debugging / Failure Scenarios\n### Scenario: timeout logic fires early or late after time correction\n- Likely wall clock used for duration instead of monotonic.\n\n### Scenario: benchmark results vary wildly across hosts\n- Check:\n  - clocksource\n  - vDSO availability\n  - time-sync activity\n  - CPU frequency behavior\n\n### Scenario: distributed logs impossible to align\n- This is partly a host time-discipline issue and partly an application timestamping issue.\n\n## Observability\n- current clocksource\n- sync offset and discipline state\n- vDSO availability\n- system versus PHC or reference offset\n- time adjustment events\n\nHigh-signal evidence:\n- clock ID used by critical code paths\n- whether time reads are syscall or vDSO backed\n- whether the clocksource is stable on the current hardware\n\n## References\n- [networking/time-synchronization.md](../networking/time-synchronization.md)\n- [linux/syscalls.md](syscalls.md)\n- [systems-programming/benchmarking-and-latency-measurement.md](../systems-programming/benchmarking-and-latency-measurement.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- Linux kernel clocksource and timekeeping documentation\n\n## Labs\n- Design prompt: identify the clocks used today for logging, timeout logic, and benchmarking in one service you operate, and note which of those choices you would keep or change.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "clocksource",
+      "title": "Clocksource",
+      "level": 3
+    },
+    {
+      "id": "wall-versus-monotonic",
+      "title": "Wall versus monotonic",
+      "level": 3
+    },
+    {
+      "id": "slew-versus-step",
+      "title": "Slew versus step",
+      "level": 3
+    },
+    {
+      "id": "vdso-versus-syscall",
+      "title": "vDSO versus syscall",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-timeout-logic-fires-early-or-late-after-time-correction",
+      "title": "Scenario: timeout logic fires early or late after time correction",
+      "level": 3
+    },
+    {
+      "id": "scenario-benchmark-results-vary-wildly-across-hosts",
+      "title": "Scenario: benchmark results vary wildly across hosts",
+      "level": 3
+    },
+    {
+      "id": "scenario-distributed-logs-impossible-to-align",
+      "title": "Scenario: distributed logs impossible to align",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

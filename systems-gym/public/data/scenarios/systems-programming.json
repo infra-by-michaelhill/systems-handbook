@@ -1,0 +1,261 @@
+{
+  "topic": "systems-programming",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "systems-programming-scenario-01",
+      "topic": "systems-programming",
+      "title": "Go Service Memory Climbs While CPU Stays Moderate",
+      "context": "A Go-based control-plane service has stable request rate and moderate CPU, but RSS keeps climbing over several hours until the pod is OOM-killed. Heap profiles are noisy, and one engineer argues this is a real leak while another blames goroutine buildup and allocator churn. You need to decide whether the leading problem is live heap growth, fragmentation, or a goroutine leak keeping memory reachable.",
+      "relatedPages": [
+        "systems-programming/threading-models.md",
+        "systems-programming/memory-patterns.md",
+        "systems-programming/systems-tooling.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "go",
+        "goroutines",
+        "memory",
+        "pprof"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "systems-programming-scenario-01-f1",
+          "question": "What do you check first to separate true heap growth from goroutine-driven retained memory or allocator side effects?",
+          "answer": "Start by splitting the problem into object liveness, concurrency count, and allocator behavior. Compare heap profile trends with goroutine count and stack states. A steadily rising goroutine population blocked on channels, timers, or uncancelled contexts can keep data reachable and make the heap look like a leak even when the real bug is a stuck concurrency path. If live heap stays modest while RSS keeps drifting, fragmentation or allocator retention becomes a stronger explanation.\n\nThe first useful move is to measure heap, goroutines, and process memory together instead of treating RSS alone as proof of a leak.",
+          "hint": "RSS alone is not enough. Split live heap from retained stacks and allocator behavior.",
+          "answerChecklist": [
+            "compare heap trends with goroutine count and wait states",
+            "separate true object growth from retained memory and fragmentation",
+            "treat RSS as a symptom, not final proof"
+          ],
+          "expectedSignals": [
+            "goroutine count trend and goroutine dump states",
+            "heap profile versus RSS or smaps rollup",
+            "blocked contexts, channels, or timers that keep objects reachable"
+          ]
+        },
+        {
+          "id": "systems-programming-scenario-01-f2",
+          "question": "Why is a goroutine leak often a better first hypothesis than an allocator bug in this shape of incident?",
+          "answer": "Because goroutine leaks are common, operationally visible, and mechanically match the failure: more parked goroutines mean more stacks, more retained references, and more pressure on the scheduler and GC. Allocator behavior can inflate RSS, but it usually does not explain growing concurrency structures or persistent blocked stacks on its own. In Go services, missing cancellation and unbounded fan-out are higher-probability causes than exotic allocator defects.\n\nYou should rule out leaked work first, then blame the allocator only if object liveness and goroutine state do not explain the growth.",
+          "answerChecklist": [
+            "parked goroutines retain stacks and object references",
+            "missing cancellation and fan-out bugs are common high-probability causes",
+            "allocator explanations come after liveness and concurrency are checked"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "systems-programming-scenario-02",
+      "topic": "systems-programming",
+      "title": "Lock-Free Queue Passes on x86 but Corrupts State on ARM",
+      "context": "A lock-free producer-consumer queue has looked stable in x86 staging for months. After rolling an ARM node class into the fleet, rare corruption appears under contention and only on the new architecture. The team insists the CAS operations make the design safe. You need to determine whether the problem is missing ordering, ABA, or broken reclamation.",
+      "relatedPages": [
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/foundations.md",
+        "systems-programming/memory-patterns.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "atomics",
+        "arm",
+        "lock-free",
+        "memory-ordering"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "systems-programming-scenario-02-f1",
+          "question": "What is the correct diagnosis frame once the bug is architecture-sensitive and contention-sensitive?",
+          "answer": "Assume the design accidentally relied on stronger x86 ordering or on timing that hid a reclamation bug. A queue being built from CAS does not prove correctness. You still need proper happens-before edges for publication and consumption, and you need a safe memory reclamation strategy so removed nodes are not reused while another thread still holds a stale pointer. ARM is often the architecture that exposes those missing guarantees because it does not preserve as much accidental ordering as x86.\n\nThe right frame is to audit ordering and reclamation together rather than treating CAS presence as a correctness certificate.",
+          "answerChecklist": [
+            "CAS alone does not prove correct cross-thread visibility",
+            "weakly ordered architectures expose accidental x86 assumptions",
+            "audit reclamation as well as memory ordering"
+          ]
+        },
+        {
+          "id": "systems-programming-scenario-02-f2",
+          "question": "Why are ABA and memory reclamation still live suspects even if the compare-and-swap loop itself looks reasonable?",
+          "answer": "Because the logical state of the structure can change and then appear identical again at the pointer level. A node can move from A to B and back to A while the CAS still succeeds, hiding the fact that the queue changed underneath another thread. Even worse, if a node is freed and reallocated quickly, a stale pointer can look valid long enough to corrupt the structure. That is why lock-free design requires explicit reclamation discipline such as hazard pointers or epochs, not just atomic updates.",
+          "answerChecklist": [
+            "explain ABA as logical mutation hidden by pointer equality",
+            "include node reuse or reclamation as a separate correctness risk",
+            "note that lock-free design needs more than CAS loops"
+          ],
+          "expectedSignals": [
+            "rare corruption only under contention or on weakly ordered hardware",
+            "successful CAS loops despite inconsistent queue state",
+            "evidence of premature free or node reuse"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "systems-programming-scenario-03",
+      "topic": "systems-programming",
+      "title": "CPU Hotspot Shows Mutexes but Tail Latency Regression Survives the Obvious Fix",
+      "context": "A service rollout increases p99 latency even though average CPU only rises slightly. Flamegraphs show more time in lock paths, so an engineer pads a struct and reports a microbenchmark win. Production improves only marginally, and operators still see periodic tail spikes. You need to determine whether the real issue is false sharing, lock hold time, benchmark mismatch, or queueing behavior elsewhere in the request path.",
+      "relatedPages": [
+        "systems-programming/performance-engineering.md",
+        "systems-programming/benchmarking-and-latency-measurement.md",
+        "systems-programming/concurrency-primitives.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "perf",
+        "false-sharing",
+        "mutexes",
+        "latency"
+      ],
+      "difficulty": 3,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "systems-programming-scenario-03-f1",
+          "question": "What do you check before accepting the microbenchmark result as the explanation for the production regression?",
+          "answer": "Verify that the benchmark and the production incident are measuring the same bottleneck. A local win on padded counters may prove false sharing existed, but it does not prove that false sharing is the dominant production cause of the tail spike. You need to compare queue wait, lock hold time, concurrency shape, and real request distributions under production-like load. If the benchmark removed one local cost while the service is still mostly waiting on a long critical section or downstream queueing, the microbenchmark is directionally true but operationally incomplete.\n\nThe useful rule is that benchmark evidence must survive realistic contention and tail-sensitive load, not just single-host isolated loops.",
+          "hint": "Ask whether the benchmark and production are exercising the same queueing and contention shape.",
+          "answerChecklist": [
+            "match benchmark shape to production bottleneck before trusting the win",
+            "separate lock frequency from lock hold time and queueing effects",
+            "treat p99 behavior as the deciding metric, not just local throughput"
+          ],
+          "expectedSignals": [
+            "mutex or block profiles with hold-time versus wait-time detail",
+            "queue depth or request concurrency under real traffic",
+            "benchmark load model and placement assumptions"
+          ]
+        },
+        {
+          "id": "systems-programming-scenario-03-f2",
+          "question": "Why can a correct false-sharing fix leave the user-visible regression mostly intact?",
+          "answer": "Because false sharing may only be one contributor in a larger contention and queueing path. Eliminating cache-line bouncing can reduce CPU burn, but if requests still serialize behind a long critical section, downstream backpressure, or scheduler imbalance, the tail remains dominated by the larger queueing effect. Production latency is governed by the slowest end-to-end constraint, not by whether one micro-optimization was technically valid.\n\nA good systems engineer treats local wins as hypotheses about the full path, not as proof that the incident is resolved.",
+          "answerChecklist": [
+            "local contention fixes do not automatically remove end-to-end queueing",
+            "user-visible latency follows the dominant path, not the nicest microbenchmark"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "systems-programming-scenario-04",
+      "topic": "systems-programming",
+      "title": "TSan Reports a Race but the Team Cannot Reproduce It Reliably",
+      "context": "ThreadSanitizer reports a race in a C++ service during an overnight stress job, but the same code seems fine during normal functional tests. Engineers are tempted to suppress the finding because the stack traces are noisy and the race does not trigger every run. You need to decide whether to trust the report, how to build a tighter reproducer, and how to validate the eventual fix.",
+      "relatedPages": [
+        "systems-programming/systems-tooling.md",
+        "systems-programming/concurrency-primitives.md",
+        "systems-programming/threading-models.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tsan",
+        "race",
+        "reproducer",
+        "debugging"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "systems-programming-scenario-04-f1",
+          "question": "What is the right operator posture toward a TSan report that is nondeterministic and hard to replay?",
+          "answer": "Treat it as a likely real synchronization defect until disproven, not as an optional warning. Data races are timing-sensitive by nature, so nondeterminism is expected. The job is to shrink the workload to the smallest concurrency pattern that still stresses the suspected handoff, then run it repeatedly under TSan or replay tools until the race becomes easier to study. Suppressing the finding early usually just defers a rarer and more expensive production incident.\n\nThe best response is to make the repro smaller and more deterministic, not to demand that the race look tidy on the first run.",
+          "answerChecklist": [
+            "treat TSan race reports as likely real until disproven",
+            "build a smaller reproducer around the suspected synchronization edge",
+            "avoid early suppression as a default response"
+          ]
+        },
+        {
+          "id": "systems-programming-scenario-04-f2",
+          "question": "How do you validate that the fix actually restored the missing happens-before edge instead of just hiding the symptom?",
+          "answer": "Re-run the focused stress case under the same sanitizer and concurrency pressure, then confirm the synchronization story in code. The fix should establish a real ordering boundary such as mutex handoff, channel edge, or acquire-release publication, not merely alter timing. If the bug disappears only because the workload got slower or more serialized by accident, the design is still fragile.\n\nValidation means both dynamic evidence and a coherent memory-order explanation.",
+          "answerChecklist": [
+            "re-test under comparable sanitizer and stress conditions",
+            "name the concrete synchronization edge introduced by the fix",
+            "distinguish real ordering restoration from accidental timing changes"
+          ],
+          "expectedSignals": [
+            "sanitizer reruns with no race report",
+            "clear mutex, atomic, or channel happens-before path in code review",
+            "focused reproducer that still exercises the original hot path"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "systems-programming-scenario-05",
+      "topic": "systems-programming",
+      "title": "Allocator Swap Looks Tempting After High RSS and Contended Hot Paths",
+      "context": "A multithreaded C++ service shows high RSS, noticeable time in allocator paths, and occasional OOMs at peak. One proposal is to switch from glibc `malloc` to jemalloc immediately. Another argues the real problem is object lifetime shape and `shared_ptr` churn. You need to decide whether an allocator swap is the right first move or whether the workload semantics need to be fixed first.",
+      "relatedPages": [
+        "systems-programming/memory-patterns.md",
+        "systems-programming/performance-engineering.md",
+        "systems-programming/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "allocator",
+        "fragmentation",
+        "shared-ptr",
+        "rss"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "systems-programming-scenario-05-f1",
+          "question": "What is the right decision frame before changing allocators in production?",
+          "answer": "First determine whether the allocator is the root cause or just the surface where an unhealthy allocation pattern shows up. If RSS is being driven by per-thread arena growth, fragmentation, or lock contention in the allocator fast path, a different allocator may help. But if the service is creating the wrong lifetime shape, copying `shared_ptr` aggressively, or churning short-lived objects in hot paths, an allocator swap may only hide the underlying design issue temporarily.\n\nThe disciplined sequence is to characterize lifetime shape and contention first, then use an allocator A/B as a targeted validation step rather than as a blind cure.",
+          "answerChecklist": [
+            "separate allocator symptoms from higher-level lifetime and ownership issues",
+            "use allocator swap as an experiment after characterizing the workload",
+            "include fragmentation and threaded arena behavior in the diagnosis"
+          ]
+        },
+        {
+          "id": "systems-programming-scenario-05-f2",
+          "question": "Why is `shared_ptr` churn a credible production explanation even when the visible symptom is allocator time and high RSS?",
+          "answer": "Because `shared_ptr` introduces an atomic refcounting path and often a separate control-block allocation pattern that can amplify both CPU contention and memory retention. If hot request paths copy shared ownership widely, the cache line holding the control block can bounce between cores while the object graph itself lives longer than intended. That can make allocator and RSS metrics look like the primary problem when the deeper issue is ownership design.\n\nYou should therefore inspect ownership and object lifetime semantics before assuming the allocator implementation is at fault.",
+          "answerChecklist": [
+            "shared_ptr adds atomic refcount cost and control-block churn",
+            "ownership design can drive both allocator overhead and memory retention",
+            "allocator metrics alone do not identify the true root cause"
+          ],
+          "expectedSignals": [
+            "heap or alloc profiles dominated by control blocks or short-lived objects",
+            "hot path copies of shared ownership handles",
+            "RSS growth that correlates with thread count or request burst shape"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "id": "hardware/cuda-execution-and-memory-model",
+  "topic": "hardware",
+  "pageId": "hardware/cuda-execution-and-memory-model",
+  "pagePath": "hardware/cuda-execution-and-memory-model.md",
+  "title": "CUDA Execution and Memory Model",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/gpu-architecture.md"
+  ],
+  "keyQuestions": [
+    "What CUDA runtime behaviors actually matter to operators and performance engineers?",
+    "Why do streams, default-stream semantics, and implicit synchronization create surprising stalls?",
+    "When is a workload limited by launch overhead, device memory traffic, or synchronization boundaries?",
+    "What is the operational difference between pageable memory, pinned memory, and device memory?",
+    "Why do host-to-device transfers sometimes dominate even when kernels look healthy?",
+    "Which synchronization mistakes cause \"GPU busy but no forward progress\" symptoms?",
+    "How do BAR1, peer access, and pinned host memory show up in real incidents?",
+    "What should you inspect first when CUDA work appears serialized unexpectedly?"
+  ],
+  "rawMarkdown": "# CUDA Execution and Memory Model\n\n## Key Questions\n1. What CUDA runtime behaviors actually matter to operators and performance engineers?\n2. Why do streams, default-stream semantics, and implicit synchronization create surprising stalls?\n3. When is a workload limited by launch overhead, device memory traffic, or synchronization boundaries?\n4. What is the operational difference between pageable memory, pinned memory, and device memory?\n5. Why do host-to-device transfers sometimes dominate even when kernels look healthy?\n6. Which synchronization mistakes cause \"GPU busy but no forward progress\" symptoms?\n7. How do BAR1, peer access, and pinned host memory show up in real incidents?\n8. What should you inspect first when CUDA work appears serialized unexpectedly?\n\n## Mental Model\nCUDA is a host-driven execution system over device-resident work queues.\n\nThe important operational boundaries are:\n\n- kernel launch from host to device\n- host/device memory movement\n- stream ordering and synchronization\n- memory visibility between producer and consumer work\n\nMost real issues are not \"the kernel is mathematically wrong.\" They are queueing, synchronization, and data-movement problems that turn theoretically parallel work into serialized execution.\n\n## Control Flow / Architecture\n### Basic CUDA work path\n1. Host runtime allocates host and device memory.\n2. Host enqueues memory copies or kernels onto one or more streams.\n3. GPU schedules blocks from ready kernels.\n4. Completion or explicit synchronization makes results visible to later work.\n5. Host inspects status, launches more work, or tears resources down.\n\n### Main memory domains\n- pageable host memory\n- pinned host memory\n- device memory\n- peer memory on another GPU\n\n### Main ordering domains\n- per-stream ordering\n- explicit event dependencies\n- host-side synchronization\n\n## Internal Mechanics\n### Streams and ordering\nOperations in one stream execute in order. Operations in different streams may overlap if:\n\n- there are no dependency edges\n- copy engines and compute engines are both available\n- memory resources allow it\n\nThe default stream deserves special suspicion. Depending on how it is used, it can introduce implicit synchronization that quietly serializes unrelated work.\n\nTwo operator-relevant questions:\n\n- is work being submitted to one stream when the design assumes many?\n- did a framework or helper library accidentally place copies on the legacy default stream?\n\nIf the answer to either is yes, the symptom is often low effective GPU utilization with visible idle gaps between otherwise healthy kernels.\n\n### Launch overhead\nCUDA launch is not free. Tiny kernels or fragmented workloads can become launch-bound:\n\n- host thread spends time enqueueing work\n- device work is too small to amortize scheduling cost\n- profiler shows many tiny kernels separated by gaps\n- modern datacenter GPUs commonly see kernel-launch overhead in the `~5-10 us` class; once kernels get close to that duration, dispatch overhead becomes part of the bottleneck rather than background noise.\n\nThis matters in inference loops, control kernels, and fragmented preprocessing pipelines.\n\nLaunch-bound behavior often shows up as:\n\n- one CPU thread pegged while GPUs are only partly busy\n- many short kernels with poor overlap\n- framework traces dominated by dispatch and synchronization instead of device work\n\n### Pageable versus pinned host memory\nPinned host memory exists so DMA engines can move data predictably between host and device.\n\nOperational implications:\n\n- pageable memory often means extra copies or lower transfer efficiency\n- pinned memory improves transfer behavior but increases pressure on host memory and OS limits\n- on PCIe Gen4 x16, a healthy pinned-memory host-to-device path often lands in the `~25 GB/s` practical class; significantly below that is a signal to inspect staging, NUMA locality, and link negotiation.\n- too much pinned memory can create its own system-level problems\n\nPinned memory is an operational resource, not just an optimization. When too much is pinned:\n\n- the kernel has less reclaimable memory\n- allocator churn rises\n- other host services can become the bottleneck\n- container or cgroup memory policy can behave unexpectedly\n\n### Memory visibility and synchronization\nCUDA work is asynchronous by default. That is good for performance and dangerous for debugging.\n\nSymptoms of bad synchronization:\n\n- host reads stale results\n- one stream depends on another without an event edge\n- copies and kernels appear serialized even though different streams exist\n\nHigh-signal implicit synchronization points include:\n\n- host reads from device-backed tensors before stream completion\n- pageable-memory transfers\n- some library calls that force device-wide progress checks\n- broad synchronization calls such as `cudaDeviceSynchronize`\n- seemingly harmless `cudaStreamSynchronize()` calls inserted in a hot loop, which can serialize a long async pipeline that was supposed to overlap copies and compute\n\n### Peer access and BAR1\nPeer access and BAR1 mapping matter when:\n\n- GPUs communicate directly\n- NICs or peers access GPU memory\n- GPUDirect-style paths are expected\n\nIf the topology or driver path is wrong, the system may silently fall back to slower copies or fail to expose the expected direct path.\n\n### Host/device movement and staging boundaries\nFor operators, the important distinction is not every CUDA memory API. It is whether the path is:\n\n- direct device-to-device\n- host staged through pinned memory\n- host staged through pageable memory\n\nEach step up that ladder adds latency, host CPU cost, and queueing risk. A data path that stages through host memory can still \"work\" while collapsing batch throughput or decode latency.\n\n### Managed memory and page migration\nManaged memory can simplify programming but introduces an additional operational question: when and where are pages migrating?\n\nIf a workload faults managed pages across the host/device boundary in the hot path, the visible symptom is often:\n\n- irregular latency spikes\n- low achieved bandwidth with no obvious link fault\n- profiler traces full of page migration activity instead of useful compute\n\nThis is why managed memory should be treated as an explicit performance choice, not an invisible convenience, in production inference and training systems.\n\n## Operational Relevance\n- Many \"GPU performance\" incidents are really stream-ordering or host/device transfer incidents.\n- Pinned memory and stream design are part of infrastructure performance, not only kernel engineering.\n- Understanding what should overlap is often enough to find the first bad bottleneck.\n- The first useful question in many CUDA incidents is \"what is forcing synchronization?\" rather than \"which kernel is slow?\"\n- CUDA runtime behavior often explains cross-layer symptoms that appear in schedulers, model servers, or distributed runtimes.\n\n## Debugging / Failure Scenarios\n### Scenario: kernels look small and GPU has gaps between them\nCheck for launch-bound execution, host-side enqueue bottlenecks, and excessive fragmentation.\n\n### Scenario: copies and kernels should overlap but do not\nCheck:\n\n- default-stream usage\n- missing nonblocking streams\n- pageable instead of pinned host memory\n- hidden synchronization calls\n\nTools:\n\n- Nsight Systems for timeline overlap\n- framework profiler traces\n- host CPU flame graphs for enqueue bottlenecks\n\nUseful first command:\n\n```bash\nnsys profile --trace=cuda,nvtx,osrt -o cuda-timeline <workload>\n```\n\nLook for repeated launch gaps, long copy bars, and sync points that flatten intended overlap.\n\n### Scenario: multi-GPU data path is slower than expected\nCheck peer access, topology, and whether the path is really direct or staging through host memory.\n\n### Scenario: latency spikes appear only under load\nCheck for:\n\n- managed-memory migration\n- pinned-memory pressure on the host\n- copy-engine oversubscription\n- one stream carrying both data movement and compute dependencies\n\n## Observability\n- host-to-device and device-to-host transfer time\n- kernel launch rate and average kernel duration\n- stream concurrency in Nsight Systems\n- pinned host memory usage\n- BAR1 and peer-mapping visibility where relevant\n- CPU submit-thread utilization\n- per-request prefill versus decode timing where inference servers expose it\n- unified-memory migration counters if managed memory is present\n\n## References\n- CUDA Programming Guide: https://docs.nvidia.com/cuda/cuda-programming-guide/index.html\n- CUDA GPUDirect RDMA docs: https://docs.nvidia.com/cuda/archive/12.6.3/gpudirect-rdma/index.html\n- NVIDIA GPUDirect RDMA user manual: https://docs.nvidia.com/networking/display/gpudirectrdmav18\n\n## Labs\n- [mfu-roofline-lab.md](../ml-systems/labs/mfu-roofline-lab.md)\n- [gpu-node-health-synthesis-drill.md](../compute-platforms/labs/gpu-node-health-synthesis-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "basic-cuda-work-path",
+      "title": "Basic CUDA work path",
+      "level": 3
+    },
+    {
+      "id": "main-memory-domains",
+      "title": "Main memory domains",
+      "level": 3
+    },
+    {
+      "id": "main-ordering-domains",
+      "title": "Main ordering domains",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "streams-and-ordering",
+      "title": "Streams and ordering",
+      "level": 3
+    },
+    {
+      "id": "launch-overhead",
+      "title": "Launch overhead",
+      "level": 3
+    },
+    {
+      "id": "pageable-versus-pinned-host-memory",
+      "title": "Pageable versus pinned host memory",
+      "level": 3
+    },
+    {
+      "id": "memory-visibility-and-synchronization",
+      "title": "Memory visibility and synchronization",
+      "level": 3
+    },
+    {
+      "id": "peer-access-and-bar1",
+      "title": "Peer access and BAR1",
+      "level": 3
+    },
+    {
+      "id": "hostdevice-movement-and-staging-boundaries",
+      "title": "Host/device movement and staging boundaries",
+      "level": 3
+    },
+    {
+      "id": "managed-memory-and-page-migration",
+      "title": "Managed memory and page migration",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-kernels-look-small-and-gpu-has-gaps-between-them",
+      "title": "Scenario: kernels look small and GPU has gaps between them",
+      "level": 3
+    },
+    {
+      "id": "scenario-copies-and-kernels-should-overlap-but-do-not",
+      "title": "Scenario: copies and kernels should overlap but do not",
+      "level": 3
+    },
+    {
+      "id": "scenario-multi-gpu-data-path-is-slower-than-expected",
+      "title": "Scenario: multi-GPU data path is slower than expected",
+      "level": 3
+    },
+    {
+      "id": "scenario-latency-spikes-appear-only-under-load",
+      "title": "Scenario: latency spikes appear only under load",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

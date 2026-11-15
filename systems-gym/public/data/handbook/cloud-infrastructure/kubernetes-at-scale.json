@@ -1,0 +1,153 @@
+{
+  "id": "cloud-infrastructure/kubernetes-at-scale",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/kubernetes-at-scale",
+  "pagePath": "cloud-infrastructure/kubernetes-at-scale.md",
+  "title": "kubernetes-at-scale",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "cloud-infrastructure/foundations.md"
+  ],
+  "keyQuestions": [
+    "The Cluster Autoscaler is not scaling up despite pending pods. What are the most common causes, and what is the quickest order to eliminate them?",
+    "Why does running more clusters reduce some risks while multiplying others?",
+    "How should GPU, CPU, system, and inference workloads be separated into node pools, and which policies enforce that separation?",
+    "When is Karpenter better than Cluster Autoscaler, and when is a fixed node-group model still the safer choice?",
+    "A Kubernetes upgrade must happen while 48-hour training jobs are running. What is actually possible without interruption?",
+    "Why can a namespace have unused GPU quota while its pods remain pending?",
+    "What do PodDisruptionBudgets protect, and what failures are completely outside their scope?",
+    "How do you tune autoscaling and consolidation without creating eviction churn?",
+    "Which signals show that you have a provisioning problem vs a scheduling-constraint problem?",
+    "How do you attribute Kubernetes cost by team or model workload without lying to yourself about idle capacity?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. The Cluster Autoscaler is not scaling up despite pending pods. What are the most common causes, and what is the quickest order to eliminate them?\n2. Why does running more clusters reduce some risks while multiplying others?\n3. How should GPU, CPU, system, and inference workloads be separated into node pools, and which policies enforce that separation?\n4. When is Karpenter better than Cluster Autoscaler, and when is a fixed node-group model still the safer choice?\n5. A Kubernetes upgrade must happen while 48-hour training jobs are running. What is actually possible without interruption?\n6. Why can a namespace have unused GPU quota while its pods remain pending?\n7. What do PodDisruptionBudgets protect, and what failures are completely outside their scope?\n8. How do you tune autoscaling and consolidation without creating eviction churn?\n9. Which signals show that you have a provisioning problem vs a scheduling-constraint problem?\n10. How do you attribute Kubernetes cost by team or model workload without lying to yourself about idle capacity?\n\n## Mental Model\nOperating Kubernetes at fleet scale is a control-loop problem across three coupled systems:\n\n- Scheduler:\n  - decides whether a pod can fit.\n- Provisioner:\n  - decides whether new nodes should exist.\n- Disruption controller:\n  - decides when nodes and pods may be replaced or drained.\n\nMost large-cluster incidents happen when those loops disagree. A pod can be valid from the scheduler's perspective, impossible from the provisioner's perspective, and blocked by disruption policy once it finally lands.\n\n## Control Flow / Architecture\n### Fleet control path\n1. Workload definition declares requests, limits, affinity, tolerations, and disruption policy.\n2. Scheduler attempts placement on existing nodes.\n3. Unschedulable pods trigger Cluster Autoscaler or Karpenter.\n4. Cloud provider creates or expands backing instances or node groups.\n5. New node boots, joins cluster, installs required agents and device plugins.\n6. Scheduler places pending pods if the node actually satisfies the constraints.\n\n### Multi-cluster operating model\nTeams run multiple clusters for:\n\n- Blast-radius isolation.\n- Environment separation.\n- Geographic placement.\n- Tenant or team isolation.\n- Hardware segmentation, especially CPU vs GPU or training vs inference.\n\nThe tradeoff is duplicated control-plane, policy, upgrade, and observability work. Fleet count should be intentional, not accidental.\n\n### Upgrade control path\n1. Control plane upgraded first.\n2. New node group or new node image created.\n3. Workloads drained or migrated subject to PDB and job semantics.\n4. Old nodes removed only after replacement capacity is healthy.\n\nFor long-running training jobs, the real upgrade plan is often \"wait for jobs to finish on old pool while steering new work elsewhere,\" not \"drain everything now.\"\n\n## Internal Mechanics\n### Multi-cluster rationale and cost\nMultiple clusters buy down correlated failure and policy collision, but each cluster adds:\n\n- Another control plane.\n- Another add-on surface.\n- Another upgrade calendar.\n- Another observability and IAM boundary.\n\nUse separate clusters when the failure domain or hardware policy truly differs. Do not create new clusters just to avoid namespace hygiene.\n\n### Node pool and node group design\nSeparate node pools by workload behavior:\n\n- System pool:\n  - control add-ons, CNI, logging, autoscaler.\n- CPU general pool:\n  - preprocessing, APIs, services.\n- GPU training pool:\n  - long-running, checkpointable, often Spot-capable.\n- GPU inference pool:\n  - latency-sensitive, often On-Demand or committed baseline.\n\nTypical controls:\n\n- Labels:\n  - selection and affinity.\n- Taints:\n  - keep general workloads off specialized nodes.\n- Topology spread:\n  - avoid replica concentration in one zone or node group.\n\nExample GPU reservation pattern:\n\n- Taint nodes with `nvidia.com/gpu=true:NoSchedule`\n- Require matching toleration from GPU workloads\n\n### Cluster Autoscaler mechanics\nCluster Autoscaler scales when a pending pod is unschedulable for a reason a larger node fleet could fix.\n\nCommon blockers:\n\n- Pod requests exceed every node shape.\n- Affinity, selectors, or taints do not match any scalable node group.\n- Node group already at max size.\n- Cloud quota or capacity shortage.\n- Extended resource not modeled correctly, such as GPU device plugin not present after bootstrap.\n\nScale-down is conservative because it must prove pods can move safely.\n\n### Karpenter vs Cluster Autoscaler\nCluster Autoscaler works from predefined node groups.\n\nStrengths:\n\n- Predictable shapes.\n- Easier quota and budget reasoning.\n- Simpler compliance review.\n\nKarpenter provisions instances more directly from pod requirements.\n\nStrengths:\n\n- Less node-group sprawl.\n- Faster adaptation to heterogeneous workloads.\n- Better consolidation in dynamic fleets.\n\nTradeoff:\n\n- More power in the provisioning layer means more need for clear policy, constraints, and spend guardrails.\n\n### Upgrade strategies\nTwo useful patterns:\n\n- Rolling node-group upgrade:\n  - cheaper, smaller footprint, but constrained by current disruption policy and workload runtime.\n- Blue-green node-group or cluster upgrade:\n  - higher temporary cost, cleaner rollback, better for sensitive fleets.\n\nFor 48-hour training jobs, zero interruption is only possible if:\n\n- Existing job nodes are left running until completion, or\n- The workload supports checkpoint and clean resume.\n\nKubernetes alone does not make an in-flight GPU job magically survive node termination.\n\n### PodDisruptionBudgets\nPDBs protect against voluntary disruption:\n\n- drain\n- rollout\n- controlled scale-down\n\nThey do not protect against:\n\n- node crash\n- kernel panic\n- OOM kill\n- preemption outside eviction path\n\nOperationally:\n\n- Training jobs often need permissive PDBs or job-aware drain policy.\n- Inference services need enough replicas and PDB budget to preserve serving capacity during maintenance.\n\n### ResourceQuota and LimitRange\n- ResourceQuota:\n  - caps namespace aggregate resource consumption.\n- LimitRange:\n  - sets default or bounded per-pod requests and limits.\n\nQuota answers \"may this namespace consume more?\"\nIt does not answer \"does a node exist right now that can run this pod?\"\n\nGPU pending pods under available quota usually indicate one of:\n\n- insufficient cluster capacity\n- wrong node selectors or tolerations\n- missing device plugin\n- additional CPU or memory request that prevents fit\n\n### Cost optimization in large clusters\nReliable cost controls:\n\n- Right-size requests.\n- Keep node pools narrow enough for good packing but broad enough for capacity flexibility.\n- Use consolidation carefully.\n- Attribute both direct and idle cost by namespace, service, or team.\n\nA team using zero pods on a cluster with expensive reserved GPU headroom is still consuming shared cost. Chargeback models must reflect that reality.\n\n## Operational Relevance\n- Large Kubernetes fleets fail at the boundaries between scheduler intent and cloud capacity reality.\n- GPU fleets need explicit pool design:\n  - without taints and labels, specialized nodes become expensive general-purpose nodes.\n- Upgrades are workload-aware:\n  - maintenance plans must account for training-job runtime and checkpointability.\n- Cost control requires both technical and organizational policy:\n  - request hygiene, autoscaling behavior, and chargeback must all align.\n\nUseful commands:\n\n```bash\nkubectl get nodes -L eks.amazonaws.com/capacityType,node.kubernetes.io/instance-type\nkubectl describe pod <pending-pod>\nkubectl get events --sort-by=.lastTimestamp\nkubectl get pdb -A\nkubectl top nodes\nkubectl top pods -A\n```\n\n## Debugging / Failure Scenarios\n### Scenario: pending pods but no scale-up\nCheck in this order:\n\n1. Is the pod unschedulable for fit or for policy?\n2. Does any node pool or provisioner match the pod's selectors, tolerations, and resource shape?\n3. Is the node group maxed out or quota-constrained?\n4. Are new nodes joining but remaining unready because bootstrap or device plugins fail?\n5. Is the pod requesting an extended resource that autoscaler logic cannot satisfy from current templates?\n\nIf step 2 fails, autoscaling is behaving correctly. The workload has described an impossible node.\n\n### Scenario: all GPU nodes full, new GPU pod pending, no new nodes appear\nCommon reasons:\n\n- GPU node group has reached maximum size.\n- Provisioner constraints exclude the required instance family or zone.\n- Pending pod also needs CPU, memory, or local storage unavailable on the GPU shape.\n- Device plugin is absent, so the control plane model of schedulable GPUs is wrong.\n\nDo not assume \"pending GPU pod\" means \"add GPU node.\" Read the full scheduling reason.\n\n### Scenario: Kubernetes 1.x upgrade with 48-hour jobs and no interruption target\nPossible approaches:\n\n- Freeze scheduling of new long jobs to old pool.\n- Create new pool or cluster at target version.\n- Let existing jobs finish undisturbed.\n- Migrate only new jobs to the upgraded capacity.\n\nWhat is not possible:\n\n- draining active GPU job nodes with no checkpointing and expecting zero interruption\n\n### Scenario: namespace has GPU quota left but pods are pending\nInterpretation:\n\n- Quota is not the bottleneck.\n\nLikely causes:\n\n- no real node capacity\n- wrong taint/toleration or affinity\n- CPU or memory side constraints\n- device plugin or node initialization issue\n\nQuota answers admission budget, not placement feasibility.\n\n## Observability\n- Scheduling:\n  - pending pod age distribution.\n  - top unschedulable reasons.\n  - scheduler latency and failed scheduling attempts.\n- Provisioning:\n  - node provision time.\n  - nodes launched vs nodes ready.\n  - autoscaler decisions and rejection reasons.\n- Disruption:\n  - drain duration.\n  - eviction failures.\n  - PDB violation pressure.\n- Utilization and packing:\n  - requested vs allocatable CPU, memory, and GPU.\n  - idle GPU node hours.\n  - namespace-level utilization and cost attribution.\n\nHigh-signal derived metrics:\n\n- Provisioning efficiency:\n  - `ready_nodes / launched_nodes`\n- Packing efficiency:\n  - requested GPU / allocatable GPU\n- Disruption friction:\n  - p95 drain duration plus count of blocked drains\n\n## References\n- Amazon EKS Best Practices: https://aws.github.io/aws-eks-best-practices/\n- Cluster Autoscaler on AWS: https://docs.aws.amazon.com/eks/latest/best-practices/cas.html\n- Karpenter documentation: https://karpenter.sh/\n- Kubernetes Pod Disruption Budgets: https://kubernetes.io/docs/tasks/run-application/configure-pdb/\n- Kubernetes Resource Quotas: https://kubernetes.io/docs/concepts/policy/resource-quotas/\n- Kubernetes Limit Ranges: https://kubernetes.io/docs/concepts/policy/limit-range/\n\n## Labs\n**Hands-on Lab**\nBuild two node pools in a test cluster: one general CPU pool and one tainted GPU pool. Deploy a mix of workloads, then intentionally create a pending pod by mismatching selectors and tolerations. Observe the scheduler reason, then fix the policy and watch autoscaling converge.\n\nValidation criteria:\n- You can force and then resolve an unschedulable condition without changing the application image.\n- The final placement respects the intended node-pool boundaries.\n\n**Incident Drill**\nCreate an upgrade deadlock: an inference deployment with too few replicas and an overly strict PDB blocks node drain. Diagnose why the drain stalls, then change the workload and disruption policy so maintenance can proceed without dropping below minimum capacity.\n\n**Design Prompt**\nDesign a fleet strategy for three Kubernetes clusters: training, shared platform services, and production inference. Explain why each cluster exists, how upgrades happen, how cost is attributed, and where Karpenter or Cluster Autoscaler is appropriate.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "fleet-control-path",
+      "title": "Fleet control path",
+      "level": 3
+    },
+    {
+      "id": "multi-cluster-operating-model",
+      "title": "Multi-cluster operating model",
+      "level": 3
+    },
+    {
+      "id": "upgrade-control-path",
+      "title": "Upgrade control path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "multi-cluster-rationale-and-cost",
+      "title": "Multi-cluster rationale and cost",
+      "level": 3
+    },
+    {
+      "id": "node-pool-and-node-group-design",
+      "title": "Node pool and node group design",
+      "level": 3
+    },
+    {
+      "id": "cluster-autoscaler-mechanics",
+      "title": "Cluster Autoscaler mechanics",
+      "level": 3
+    },
+    {
+      "id": "karpenter-vs-cluster-autoscaler",
+      "title": "Karpenter vs Cluster Autoscaler",
+      "level": 3
+    },
+    {
+      "id": "upgrade-strategies",
+      "title": "Upgrade strategies",
+      "level": 3
+    },
+    {
+      "id": "poddisruptionbudgets",
+      "title": "PodDisruptionBudgets",
+      "level": 3
+    },
+    {
+      "id": "resourcequota-and-limitrange",
+      "title": "ResourceQuota and LimitRange",
+      "level": 3
+    },
+    {
+      "id": "cost-optimization-in-large-clusters",
+      "title": "Cost optimization in large clusters",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pending-pods-but-no-scale-up",
+      "title": "Scenario: pending pods but no scale-up",
+      "level": 3
+    },
+    {
+      "id": "scenario-all-gpu-nodes-full-new-gpu-pod-pending-no-new-nodes-appear",
+      "title": "Scenario: all GPU nodes full, new GPU pod pending, no new nodes appear",
+      "level": 3
+    },
+    {
+      "id": "scenario-kubernetes-1x-upgrade-with-48-hour-jobs-and-no-interruption-target",
+      "title": "Scenario: Kubernetes 1.x upgrade with 48-hour jobs and no interruption target",
+      "level": 3
+    },
+    {
+      "id": "scenario-namespace-has-gpu-quota-left-but-pods-are-pending",
+      "title": "Scenario: namespace has GPU quota left but pods are pending",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

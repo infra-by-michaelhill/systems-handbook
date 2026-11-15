@@ -1,0 +1,83 @@
+{
+  "id": "service-architecture/labs/retry-storm-incident-drill",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/labs/retry-storm-incident-drill",
+  "pagePath": "service-architecture/labs/retry-storm-incident-drill.md",
+  "title": "Lab: Retry Storm Incident Drill",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "service-architecture/foundations.md",
+    "service-architecture/timeouts-retries-idempotency.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Retry Storm Incident Drill\n\n**Type**: Incident Drill\n**Section**: service-architecture/timeouts-retries-idempotency.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Shell, Python 3.10+, and a text editor\n\n## Objective\nPractice identifying a retry storm from a small evidence set and choosing the smallest safe mitigation before the downstream service collapses completely.\n\n## Prerequisites\n\n### Prior Reading\n- [Service Architecture Foundations](../foundations.md)\n- [Timeouts, Retries, and Idempotency](../timeouts-retries-idempotency.md)\n- [Rate Limiting and Overload](../rate-limiting-and-overload.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/service-architecture/retry-storm\ncd ~/labs/service-architecture/retry-storm\ncat > timeline.txt <<'EOF'\n12:00 deploy gateway-v214\n12:03 checkout p99 rises from 180ms to 1.8s\n12:04 checkout 5xx climbs from 0.2% to 2.5%\n12:05 payments CPU 65% -> 92%\n12:06 payments QPS 900 -> 2600\n12:07 gateway incoming QPS steady at 900\n12:08 payments timeout count 40/s -> 900/s\n12:09 gateway retry count 0/s -> 1700/s\n12:10 payments saturated, queue wait 2.3s\nEOF\n```\n\nCreate `queries.txt`:\n\n```text\nsum(rate(gateway_requests_total{route=\"/checkout\"}[5m]))\nsum(rate(gateway_retries_total{route=\"/checkout\"}[5m]))\nsum(rate(payments_requests_total[5m]))\nhistogram_quantile(0.99, sum by (le) (rate(payments_request_duration_seconds_bucket[5m])))\nsum(rate(payments_timeouts_total[5m]))\n```\n\nCreate `notes.md` and answer these questions during the drill:\n- What changed first?\n- Is the primary fault more likely upstream, downstream, or policy-induced?\n- Which metric most strongly distinguishes original demand from amplified demand?\n- What single mitigation would you try first?\n- What evidence would tell you the mitigation worked?\n\n## Exercises\n\n### Exercise 1: Reconstruct the sequence\n- Read `timeline.txt`.\n- Write a four-line incident summary:\n  - trigger\n  - user impact\n  - likely control loop failure\n  - immediate risk if no mitigation happens\n\n### Exercise 2: Identify the amplification point\n- Compare incoming gateway QPS to payments QPS.\n- Compare retry count to timeout count.\n- State whether the downstream is the original fault or is now mostly carrying amplified traffic.\n\n### Exercise 3: Choose the first mitigation\nPick one and justify it in `notes.md`:\n- disable retries at the gateway\n- raise payments worker concurrency\n- increase gateway timeout\n- scale payments blindly\n\nOnly one of those is the best first move given the evidence.\n\n### Exercise 4: Define the confirmation signals\nWrite the exact signals you would watch for 5 minutes after mitigation:\n- retry rate\n- downstream request rate\n- queue wait\n- user-facing p99\n\nDecide which two must improve first for you to keep the mitigation.\n\n## Validation\nYou should conclude all of the following:\n- original gateway demand stayed roughly flat\n- downstream load was amplified by retries\n- increasing timeouts first would likely worsen queueing\n- the smallest safe first mitigation is to reduce or disable retries before changing capacity\n\n## Teardown\n\n```bash\nrm -rf ~/labs/service-architecture/retry-storm\n```\n\n## Discussion\nThis drill is intentionally small. Real incidents provide more data, but the core reasoning is the same: compare original demand to attempted demand, find the control loop that is multiplying work, and cut amplification before you chase every downstream symptom.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-reconstruct-the-sequence",
+      "title": "Exercise 1: Reconstruct the sequence",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-amplification-point",
+      "title": "Exercise 2: Identify the amplification point",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-mitigation",
+      "title": "Exercise 3: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-confirmation-signals",
+      "title": "Exercise 4: Define the confirmation signals",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

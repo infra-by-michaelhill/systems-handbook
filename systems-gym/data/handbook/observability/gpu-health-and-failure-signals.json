@@ -1,0 +1,111 @@
+{
+  "id": "observability/gpu-health-and-failure-signals",
+  "topic": "observability",
+  "pageId": "observability/gpu-health-and-failure-signals",
+  "pagePath": "observability/gpu-health-and-failure-signals.md",
+  "title": "GPU Health and Failure Signals",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "observability/foundations.md",
+    "hardware/hardware-observability.md"
+  ],
+  "keyQuestions": [
+    "Which GPU metrics are actually leading indicators of bad nodes?",
+    "How do you separate utilization telemetry from reliability telemetry?",
+    "Why do some severe GPU incidents never show up in ordinary node dashboards?",
+    "What should be alerted immediately, and what should be trended over days?",
+    "How do you correlate job failures, XIDs, ECC counters, and topology data into one view operators trust?",
+    "Which signals should page humans versus trigger automatic drain?",
+    "How do you avoid drowning the platform in low-value GPU counter noise?",
+    "What is the smallest useful GPU health dashboard for on-call work?"
+  ],
+  "rawMarkdown": "# GPU Health and Failure Signals\n\n## Key Questions\n1. Which GPU metrics are actually leading indicators of bad nodes?\n2. How do you separate utilization telemetry from reliability telemetry?\n3. Why do some severe GPU incidents never show up in ordinary node dashboards?\n4. What should be alerted immediately, and what should be trended over days?\n5. How do you correlate job failures, XIDs, ECC counters, and topology data into one view operators trust?\n6. Which signals should page humans versus trigger automatic drain?\n7. How do you avoid drowning the platform in low-value GPU counter noise?\n8. What is the smallest useful GPU health dashboard for on-call work?\n\n## Mental Model\nGPU observability is two systems combined: performance telemetry and failure telemetry. Performance tells you whether the accelerator is busy and how it is throttled. Failure telemetry tells you whether the device or its surrounding platform can still be trusted. The mistake is to watch only utilization and treat reliability as “whatever shows up in logs.” Mature GPU operations unify both views and tie them directly to node lifecycle policy.\n\n## Control Flow / Architecture\nSignal flow:\n\n1. GPU, driver, and fabric emit counters and events\n2. node agents collect and normalize them\n3. metrics pipeline stores both rates and discrete events\n4. platform correlates:\n   - device health\n   - node health\n   - job outcome\n   - cluster lifecycle actions\n\nCore signal classes:\n- performance\n- thermal and power\n- memory integrity\n- interconnect integrity\n- runtime fault events\n- scheduler and job impact\n\n## Internal Mechanics\n### Performance versus reliability\nPerformance signals:\n- SM utilization\n- memory usage\n- power draw\n- clock rates\n- throttle reasons\n\nReliability signals:\n- XIDs\n- ECC counts\n- NVLink replay and fatal errors\n- PCIe AER or downtraining\n- reset count\n\nYou need both because low utilization might mean no work, while repeated resets or interconnect errors mean the node should not receive work at all.\n\n### Alert classes\nImmediate page or auto-drain candidates:\n- severe XID classes\n- uncorrectable ECC\n- repeated resets\n- fatal NVLink or PCIe health events\n\nTrend-based review candidates:\n- rising correctable ECC\n- rising replay errors\n- repeated thermal throttling under normal load\n- cohort-level anomaly increase after rollout\n\n### Correlation\nSingle metrics are weak. Strong operational signals correlate:\n- XID event on node N\n- training failure on jobs using node N\n- NVLink replay growth on same node\n- throughput degradation before the failure\n\nThat converts raw telemetry into trusted lifecycle evidence.\n\n### Dashboard shape\nMinimal useful GPU health dashboard:\n- per-node health summary\n- fleet ranking by recent severe events\n- job failures by node\n- thermal/throttle outliers\n- interconnect error outliers\n- cohort comparison after image or firmware rollout\n\n## Operational Relevance\n- Good GPU observability shortens incident triage and improves automated drain quality.\n- The platform should alert on signals that change scheduling decisions, not every interesting counter.\n- Cohort-aware dashboards are essential after driver, firmware, or node-image changes.\n- Elite GPU operations depend on failure-adjusted views of fleet health, not only aggregate utilization.\n\n## Debugging / Failure Scenarios\n### Scenario: node looks idle, but jobs assigned there fail more often\n- Check reliability telemetry before blaming workload code.\n\n### Scenario: one cohort gets slower after image rollout\n- Correlate:\n  - throttle reasons\n  - reset count\n  - interconnect errors\n  - topology validation failures\n\n### Scenario: on-call sees many XIDs but no clear action\n- Alert policy is too raw.\n- Add lifecycle mapping: which events auto-drain, which open investigation, which remain trend-only.\n\n## Observability\n- XID events by node, GPU, and severity bucket\n- ECC correctable and uncorrectable counters\n- NVLink replay and fatal errors\n- PCIe link state and AER events where available\n- throttle reasons and sustained thermal anomalies\n- reset frequency\n- job failure correlation by node and slot\n- cohort anomaly rate after changes\n\nHigh-signal views:\n- severe-event leaderboard\n- bad-node recurrence after return to service\n- failure-adjusted delivered GPU-hours\n\n## References\n- [hardware/hardware-observability.md](../hardware/hardware-observability.md)\n- [hardware/gpu-reliability-and-failure-modes.md](../hardware/gpu-reliability-and-failure-modes.md)\n- [compute-platforms/gpu-node-bringup-and-health.md](../compute-platforms/gpu-node-bringup-and-health.md)\n- [observability/metrics.md](metrics.md)\n- [observability/alerting.md](alerting.md)\n\n## Labs\n- Cross-stack synthesis drill: [gpu-node-health-synthesis-drill.md](../compute-platforms/labs/gpu-node-health-synthesis-drill.md)\n- Design prompt: define the exact GPU health signals in your environment that should page, auto-drain, or remain trend-only.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "performance-versus-reliability",
+      "title": "Performance versus reliability",
+      "level": 3
+    },
+    {
+      "id": "alert-classes",
+      "title": "Alert classes",
+      "level": 3
+    },
+    {
+      "id": "correlation",
+      "title": "Correlation",
+      "level": 3
+    },
+    {
+      "id": "dashboard-shape",
+      "title": "Dashboard shape",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-node-looks-idle-but-jobs-assigned-there-fail-more-often",
+      "title": "Scenario: node looks idle, but jobs assigned there fail more often",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-cohort-gets-slower-after-image-rollout",
+      "title": "Scenario: one cohort gets slower after image rollout",
+      "level": 3
+    },
+    {
+      "id": "scenario-on-call-sees-many-xids-but-no-clear-action",
+      "title": "Scenario: on-call sees many XIDs but no clear action",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

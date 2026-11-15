@@ -1,0 +1,796 @@
+{
+  "topic": "service-architecture",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "service-architecture-foundations-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "What is the most important operational difference between a good service boundary and a bad one?",
+      "answer": "A good boundary creates a real isolation gain: distinct state ownership, scaling behavior, and failure domain. A bad boundary only adds another network hop and more operational surface area without reducing blast radius. If an outage still propagates across the boundary the same way, the split is mostly complexity.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "service-boundaries",
+        "blast-radius",
+        "ownership",
+        "complexity"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Service boundary selection",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "good boundary creates isolation gain",
+        "bad boundary adds latency and complexity without reducing blast radius"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-foundations-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "Why can a service show low CPU and still be overloaded?",
+      "answer": "Because overload can happen in waiting resources instead of local compute. Requests may be blocked in thread pools, connection pools, downstream waits, or queueing paths. Low CPU only says the process is not compute-bound; it does not say the critical path has capacity.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "critical-path",
+        "latency",
+        "queueing",
+        "overload"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "debugging/high-latency.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Request critical path",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "queueing or waiting can dominate latency",
+        "thread pools and connection pools are common bottlenecks",
+        "CPU is not the whole capacity story"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-foundations-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "Why is hard-versus-soft dependency classification one of the highest-signal architectural decisions?",
+      "answer": "Because it tells you whether a downstream failure should kill the request or only degrade quality. Every hard dependency constrains the availability and latency envelope of the caller. Soft and deferred dependencies create room for fallback behavior, which is often the difference between a brownout and a fleet-wide outage.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dependencies",
+        "fallbacks",
+        "availability",
+        "degradation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "service-architecture/caching-queues-and-backpressure.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Dependency classes",
+        "Degradation modes",
+        "Mental Model"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-foundations-q04",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "What is the operational difference between the control plane, data plane, and background plane of a service?",
+      "answer": "The control plane distributes decisions and metadata such as discovery, config, rollout, and policy. The data plane handles live request execution and state access. The background plane runs reconciliation, compaction, refresh, or repair work. Incidents get confusing when the data plane quietly depends on a flapping control plane or a background job mutates state like a hidden writer.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "control-plane",
+        "data-plane",
+        "background-jobs",
+        "incident-analysis"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "service-architecture/sharding-discovery-and-config.md",
+        "orchestration/kubernetes-control-plane.md"
+      ],
+      "sourceSections": [
+        "Control Flow / Architecture",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "control plane distributes metadata or decisions",
+        "data plane serves live traffic",
+        "background plane performs maintenance or async work"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-foundations-q05",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "Why is hidden state ownership one of the fastest ways to create corruption and reconciliation pain?",
+      "answer": "Because once multiple components act like authorities for the same state, retries, cache fills, background jobs, and failovers stop converging cleanly. Operators can no longer tell which write wins or which system should be repaired first. Clear ownership is what makes incident recovery and replay deterministic instead of guesswork.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "state-ownership",
+        "consistency",
+        "reconciliation",
+        "corruption"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "State ownership",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-timeouts-retries-idempotency-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/timeouts-retries-idempotency",
+      "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+      "pageTitle": "Timeouts, Retries, and Idempotency",
+      "question": "Why must retries spend from the same end-to-end deadline instead of starting a fresh timer for each attempt?",
+      "answer": "Because the user only has one usefulness window. If each hop or retry gets a fresh timeout, failure paths balloon unpredictably and consume capacity on work that has already ceased to be valuable. Shared budget is what forces the system to stop retrying when the result is no longer worth the cost.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "deadlines",
+        "timeouts",
+        "retries",
+        "budgeting"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/timeouts-retries-idempotency.md",
+        "service-architecture/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Deadline hierarchy",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "user has one overall usefulness window",
+        "fresh timeout per attempt creates long failure paths",
+        "shared budget prevents useless extra work"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-timeouts-retries-idempotency-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/timeouts-retries-idempotency",
+      "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+      "pageTitle": "Timeouts, Retries, and Idempotency",
+      "question": "When does a retry help, and when does it make a brownout worse?",
+      "answer": "A retry helps when the failure is transient, capacity still exists, and the operation is safe to repeat. It makes a brownout worse when the downstream is already queueing or overloaded, because the caller adds extra demand to a bottleneck that is already falling behind. In those cases, retries convert one failing request into several failing attempts.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "retry-storms",
+        "brownouts",
+        "transient-failure",
+        "capacity"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/timeouts-retries-idempotency.md",
+        "service-architecture/rate-limiting-and-overload.md",
+        "distributed-systems/distributed-failures.md"
+      ],
+      "sourceSections": [
+        "Retry policy",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-timeouts-retries-idempotency-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/timeouts-retries-idempotency",
+      "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+      "pageTitle": "Timeouts, Retries, and Idempotency",
+      "question": "Why is idempotency required before you automate replay, failover, or controller recovery for write paths?",
+      "answer": "Because those automation paths all repeat work under uncertainty about whether the first attempt actually committed. Without a stable identity such as an idempotency key, compare-and-swap version, or fencing token, the system cannot converge duplicate attempts to one outcome. The result is duplicate writes, double job submission, or conflicting ownership changes.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "idempotency",
+        "replay",
+        "failover",
+        "writes"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/timeouts-retries-idempotency.md",
+        "distributed-systems/distributed-failures.md",
+        "service-architecture/sharding-discovery-and-config.md"
+      ],
+      "sourceSections": [
+        "Idempotency",
+        "Mental Model",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "replay happens under uncertainty",
+        "stable identity or versioning is required",
+        "otherwise retries create duplicate side effects"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-timeouts-retries-idempotency-q04",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/timeouts-retries-idempotency",
+      "pagePath": "service-architecture/timeouts-retries-idempotency.md",
+      "pageTitle": "Timeouts, Retries, and Idempotency",
+      "question": "Why can a service with a low user-visible error rate still be melting down under timeout pressure?",
+      "answer": "Because user-visible success can hide inflated attempt volume and wasted capacity. If requests eventually succeed after multiple retries, the headline error rate stays modest while downstream CPU, queueing, and connection pools collapse under retry amplification. The system is unhealthy even though many users still receive a response.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "retry-amplification",
+        "timeouts",
+        "saturation",
+        "availability"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/timeouts-retries-idempotency.md",
+        "observability/metrics.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Retry amplification math",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-caching-queues-and-backpressure-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/caching-queues-and-backpressure",
+      "pagePath": "service-architecture/caching-queues-and-backpressure.md",
+      "pageTitle": "Caching, Queues, and Backpressure",
+      "question": "What is the most important thing a queue does not do, despite how teams often talk about it?",
+      "answer": "A queue does not remove work. It only moves where the work waits. That means a queue without bounded backlog, retry policy, and consumer controls can preserve an outage for later instead of absorbing a burst safely.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "queues",
+        "backlog",
+        "buffering",
+        "overload"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/caching-queues-and-backpressure.md",
+        "data-systems/kafka.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Queue semantics",
+        "Backpressure forms"
+      ],
+      "answerChecklist": [
+        "queue moves waiting, not total work",
+        "still need bounded backlog and retry policy",
+        "queue can preserve failure debt"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-caching-queues-and-backpressure-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/caching-queues-and-backpressure",
+      "pagePath": "service-architecture/caching-queues-and-backpressure.md",
+      "pageTitle": "Caching, Queues, and Backpressure",
+      "question": "Why is queue age often a better operational signal than queue depth?",
+      "answer": "Depth shows volume, but age shows usefulness. A shallow queue of very old work can be more dangerous than a deeper queue of fresh work, because it indicates the system is processing stale requests that may no longer matter. Age tells you whether backlog is still healthy buffering or accumulated failure debt.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "queue-age",
+        "latency",
+        "backpressure",
+        "slo"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/caching-queues-and-backpressure.md",
+        "observability/metrics.md"
+      ],
+      "sourceSections": [
+        "Operational Relevance",
+        "Debugging / Failure Scenarios",
+        "Observability"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-caching-queues-and-backpressure-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/caching-queues-and-backpressure",
+      "pagePath": "service-architecture/caching-queues-and-backpressure.md",
+      "pageTitle": "Caching, Queues, and Backpressure",
+      "question": "What do cache stampedes and queue drain storms have in common at the mechanism level?",
+      "answer": "Both are synchronized miss or recovery events that send too much work to the authority path at once. In one case many callers all refresh the same cold or expired data; in the other case a recovering worker fleet replays backlog too aggressively. The common fix is coordinated pacing, such as jitter, single-flight, or controlled recovery ramps.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "cache-stampede",
+        "drain-storm",
+        "origin-load",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/caching-queues-and-backpressure.md",
+        "data-systems/redis.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Stampede and drain storms",
+        "Backpressure loop",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-rate-limiting-and-overload-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rate-limiting-and-overload",
+      "pagePath": "service-architecture/rate-limiting-and-overload.md",
+      "pageTitle": "Rate Limiting and Overload",
+      "question": "When is concurrency limiting a better overload control than pure request-rate limiting?",
+      "answer": "Concurrency limiting is usually better when service time is variable and the real pain comes from too much work in flight at once. Rate limiting controls arrivals over time, but it does not directly cap queue wait, thread exhaustion, or downstream connection pressure. When p99s explode because active work accumulates, concurrency is the more direct control variable.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "concurrency-limits",
+        "rate-limiting",
+        "p99",
+        "saturation"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/rate-limiting-and-overload.md",
+        "service-architecture/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Concurrency limiting",
+        "Limit selection by workload"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-rate-limiting-and-overload-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rate-limiting-and-overload",
+      "pagePath": "service-architecture/rate-limiting-and-overload.md",
+      "pageTitle": "Rate Limiting and Overload",
+      "question": "Why is fairness often more important than raw global capacity once a platform is shared across tenants?",
+      "answer": "Because without fairness, the noisiest caller usually consumes the budget first and turns everyone else's reliability into collateral damage. Per-tenant, per-priority, or per-model controls ensure that overload policy protects useful work instead of simply rewarding whoever arrives earliest or loudest.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "fairness",
+        "multi-tenancy",
+        "quotas",
+        "admission-control"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/rate-limiting-and-overload.md",
+        "sre/capacity-planning.md"
+      ],
+      "sourceSections": [
+        "Fairness",
+        "Operational Relevance",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-rate-limiting-and-overload-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rate-limiting-and-overload",
+      "pagePath": "service-architecture/rate-limiting-and-overload.md",
+      "pageTitle": "Rate Limiting and Overload",
+      "question": "Why do services often flap between healthy and overloaded immediately after mitigation seems to work?",
+      "answer": "Because recovery is its own control problem. If you reopen all traffic at once while caches are cold, backlog still exists, or downstream systems are still warmup-bound, the system re-enters overload. Safe recovery ramps limits gradually and watches attempt rate, queueing, and downstream health instead of assuming the incident ended when the first 429s stopped.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "recovery",
+        "load-shedding",
+        "flapping",
+        "warmup"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/rate-limiting-and-overload.md",
+        "service-architecture/caching-queues-and-backpressure.md"
+      ],
+      "sourceSections": [
+        "Recovery",
+        "Debugging / Failure Scenarios",
+        "Control Flow / Architecture"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-rpc-and-api-design-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rpc-and-api-design",
+      "pagePath": "service-architecture/rpc-and-api-design.md",
+      "pageTitle": "RPC and API Design",
+      "question": "Why is an API better understood as an operational contract than just a typed interface?",
+      "answer": "Because live systems depend on more than method signatures. The API also defines failure semantics, retryability, deadlines, payload bounds, version compatibility, and the telemetry needed to debug traffic. If those parts are ambiguous, operators are forced to infer behavior from timeouts and side effects during incidents.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "apis",
+        "contracts",
+        "compatibility",
+        "error-models"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/rpc-and-api-design.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-rpc-and-api-design-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rpc-and-api-design",
+      "pagePath": "service-architecture/rpc-and-api-design.md",
+      "pageTitle": "RPC and API Design",
+      "question": "Why is pagination a resource-control primitive and not just a user-interface convenience?",
+      "answer": "Because pagination bounds scan time, response size, and server fan-out. Without it, list endpoints quietly become unbounded work generators that create slow scans, giant payloads, and retry loops under load. Pagination is one of the simplest ways to make API work shape predictable enough for capacity planning.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "pagination",
+        "boundedness",
+        "resource-control",
+        "fanout"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/rpc-and-api-design.md",
+        "service-architecture/rate-limiting-and-overload.md"
+      ],
+      "sourceSections": [
+        "Pagination and boundedness",
+        "Operational Relevance",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "bounds response size",
+        "bounds scan time and fan-out",
+        "reduces slow scans and retry loops"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-rpc-and-api-design-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/rpc-and-api-design",
+      "pagePath": "service-architecture/rpc-and-api-design.md",
+      "pageTitle": "RPC and API Design",
+      "question": "Why do mixed-version rollout failures usually show up as production incidents instead of compile-time errors?",
+      "answer": "Because the broken assumption often lives in wire compatibility or default semantics across independently deployed clients and servers. Deleting a required field, changing enum meaning, or silently shifting defaults can be perfectly valid in one codebase and still break a partially upgraded fleet. Production is where incompatible versions finally meet.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mixed-version",
+        "rollouts",
+        "compatibility",
+        "schemas"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/rpc-and-api-design.md",
+        "release-engineering/progressive-delivery.md"
+      ],
+      "sourceSections": [
+        "Compatibility",
+        "Debugging / Failure Scenarios",
+        "Operational Relevance"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-sharding-discovery-and-config-q01",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/sharding-discovery-and-config",
+      "pagePath": "service-architecture/sharding-discovery-and-config.md",
+      "pageTitle": "Sharding, Discovery, and Config",
+      "question": "Why should shard maps, discovery state, and live config be treated like control planes rather than harmless metadata?",
+      "answer": "Because the data plane makes live decisions from them. If those maps are stale, inconsistent, or rolled out unsafely, requests are routed with the wrong assumptions and fail in ways that look like random latency or partial outages. Metadata with fleet-wide behavioral impact is a control plane whether teams call it that or not.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "control-planes",
+        "metadata",
+        "discovery",
+        "config"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "service-architecture/sharding-discovery-and-config.md",
+        "service-architecture/foundations.md",
+        "orchestration/kubernetes-control-plane.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "service-architecture-sharding-discovery-and-config-q02",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/sharding-discovery-and-config",
+      "pagePath": "service-architecture/sharding-discovery-and-config.md",
+      "pageTitle": "Sharding, Discovery, and Config",
+      "question": "What is the operational difference between moving traffic and moving ownership during a reshard or failover?",
+      "answer": "Moving traffic only changes where requests are sent. Moving ownership changes which node or service is authoritative for writes and state transitions. Confusing the two creates split-brain or black-hole behavior, because clients may route to one place while another place still believes it owns the state.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "resharding",
+        "ownership",
+        "routing",
+        "failover"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "service-architecture/sharding-discovery-and-config.md",
+        "distributed-systems/consistency-models.md"
+      ],
+      "sourceSections": [
+        "Control Flow / Architecture",
+        "Ownership transfer",
+        "Debugging / Failure Scenarios"
+      ],
+      "answerChecklist": [
+        "routing changes destination",
+        "ownership changes authority",
+        "split timelines cause duplicates or black holes"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-sharding-discovery-and-config-q03",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/sharding-discovery-and-config",
+      "pagePath": "service-architecture/sharding-discovery-and-config.md",
+      "pageTitle": "Sharding, Discovery, and Config",
+      "question": "Why do discovery and config outages often present first as application latency incidents instead of obvious control-plane failures?",
+      "answer": "Because the data plane usually keeps running with stale caches, partial convergence, or bad endpoint sets for a while. Operators see timeouts, skewed shard load, or gray failures before they see an explicit 'config plane down' alarm. The control plane fails indirectly by feeding wrong inputs into otherwise healthy request handlers.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "discovery",
+        "config-rollouts",
+        "latency",
+        "gray-failure"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/sharding-discovery-and-config.md",
+        "debugging/high-latency.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Discovery",
+        "Debugging / Failure Scenarios"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-foundations-q06",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "A service with 3 downstream dependencies, each at 99.9% availability, is missing its 99.95% SLO. Explain why the math doesn't work and what architectural patterns fix it.",
+      "answer": "Because end-to-end availability compounds across the critical path. If the service truly depends on all three downstreams for a successful request, then the combined success probability is roughly the product of their availabilities, which is already worse than any one dependency alone and below a 99.95% target before you even count the service's own failures. The only way the math improves is if the architecture changes the dependency relationship: make some calls optional, degrade gracefully, serve stale or partial data, hedge or fail over across replicas, cache aggressively, or narrow the synchronous path so not every request waits on every backend. The SLO miss is not a monitoring artifact. It is a design statement about how much synchronous failure probability you put in series.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "availability",
+        "dependencies",
+        "critical-path",
+        "slo",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "service-architecture/timeouts-retries-idempotency.md",
+        "sre/foundations.md",
+        "observability/slo-and-error-budgets.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Critical path reasoning",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "availability compounds across required synchronous dependencies on the critical path",
+        "the service's own reliability is in addition to, not instead of, dependency failure probability",
+        "meeting a stronger SLO requires changing dependency shape, not only tuning alerts",
+        "use degradation, caching, fallback, or optionalization to remove failures from the synchronous path",
+        "treat the SLO miss as evidence about architecture math rather than a single bad backend"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "service-architecture-foundations-q07",
+      "topic": "service-architecture",
+      "pageId": "service-architecture/foundations",
+      "pagePath": "service-architecture/foundations.md",
+      "pageTitle": "Service Architecture Foundations",
+      "question": "A service with 3 downstream dependencies, each at 99.9% availability, is missing its 99.95% SLO. Explain why the math doesn't work and what architectural patterns fix it.",
+      "answer": "Because availability compounds across the synchronous critical path. If a request needs all three downstreams to succeed before it can return success, the end-to-end success rate is roughly the product of those availabilities, which is already below the target before accounting for the service's own failures. The service is effectively putting multiple independent chances to fail in series and then asking for a stronger SLO than any one dependency can support. Fixing the math means changing the request path: make some dependencies optional, serve degraded or cached responses, replicate or hedge where it is safe, or shift work out of the synchronous path so not every request waits on every backend. This is an architectural availability problem, not a threshold or dashboard problem.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "availability",
+        "dependencies",
+        "critical-path",
+        "slo",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "service-architecture/foundations.md",
+        "service-architecture/timeouts-retries-idempotency.md",
+        "observability/slo-and-error-budgets.md",
+        "sre/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Critical path reasoning",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "availability compounds across required synchronous dependencies",
+        "the service's own reliability sits on top of dependency failure probability, not outside it",
+        "you cannot meet a stronger SLO by observation alone if the critical path math is weaker than the target",
+        "improvement requires architectural patterns like degradation, caching, fallback, or removing dependencies from the hot path",
+        "treat the miss as evidence about dependency shape and critical path design rather than only backend quality"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

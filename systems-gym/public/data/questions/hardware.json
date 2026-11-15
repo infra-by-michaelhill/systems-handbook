@@ -1,0 +1,1134 @@
+{
+  "topic": "hardware",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "hardware-foundations-q01",
+      "topic": "hardware",
+      "pageId": "hardware/foundations",
+      "pagePath": "hardware/foundations.md",
+      "pageTitle": "Hardware Foundations",
+      "question": "What are the three first-principles constraints you should use to frame almost any hardware performance problem?",
+      "answer": "Start with compute throughput, data-movement bandwidth, and access latency. Most real incidents reduce to one of those limits dominating the others. That framing is better than starting with device names, because CPUs, GPUs, DRAM, storage, and interconnects all express the same underlying constraints in different places.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "foundations",
+        "bottlenecks",
+        "performance-models"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/memory-architecture.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "compute throughput",
+        "data movement bandwidth",
+        "access latency"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-foundations-q02",
+      "topic": "hardware",
+      "pageId": "hardware/foundations",
+      "pagePath": "hardware/foundations.md",
+      "pageTitle": "Hardware Foundations",
+      "question": "Why did hardware evolution shift from higher clock frequency to more cores and accelerators?",
+      "answer": "Because Dennard scaling broke and the power wall became the limiting constraint. Frequency could no longer rise indefinitely without unacceptable power density and heat. The industry responded by adding parallel resources such as more CPU cores and specialized accelerators instead of relying on single-core clock gains.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "power-wall",
+        "frequency",
+        "parallelism"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/power-and-thermal.md",
+        "hardware/cpu-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "5) Dennard scaling and the power wall"
+      ],
+      "answerChecklist": [
+        "voltage and power density stopped scaling cleanly",
+        "parallelism replaced frequency as the main path forward"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-foundations-q03",
+      "topic": "hardware",
+      "pageId": "hardware/foundations",
+      "pagePath": "hardware/foundations.md",
+      "pageTitle": "Hardware Foundations",
+      "question": "How does arithmetic intensity tell you whether you should optimize FLOPs or memory movement first?",
+      "answer": "Arithmetic intensity measures operations per byte moved. If it is low, the memory-bandwidth ceiling dominates and reducing bytes moved or improving locality is usually the winning direction. If it is high enough, compute throughput becomes the likely ceiling and math-unit utilization matters more. It is the fastest useful first split for a new workload class.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "roofline",
+        "arithmetic-intensity",
+        "optimization"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/memory-architecture.md",
+        "hardware/gpu-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "1) The compute/memory/I/O triad"
+      ],
+      "answerChecklist": [
+        "low arithmetic intensity implies bandwidth pressure",
+        "high arithmetic intensity shifts attention toward compute ceilings"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-foundations-q04",
+      "topic": "hardware",
+      "pageId": "hardware/foundations",
+      "pagePath": "hardware/foundations.md",
+      "pageTitle": "Hardware Foundations",
+      "question": "Why does pointer-chasing code often perform badly even when nominal compute demand is low?",
+      "answer": "Because the bottleneck is usually memory latency and poor locality, not arithmetic. Pointer-chasing defeats prefetching, creates cache and TLB miss pressure, and exposes the memory wall directly. The CPU can look busy enough while retiring very little useful work because it is waiting on dependent loads.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "locality",
+        "memory-latency",
+        "pointer-chasing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/cpu-architecture.md",
+        "hardware/memory-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "2) The memory wall",
+        "3) Locality principles"
+      ],
+      "answerChecklist": [
+        "pointer chasing creates poor locality and dependent misses",
+        "the true bottleneck is latency, not low FLOP rate"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-foundations-q05",
+      "topic": "hardware",
+      "pageId": "hardware/foundations",
+      "pagePath": "hardware/foundations.md",
+      "pageTitle": "Hardware Foundations",
+      "question": "Why can adding more GPUs or nodes fail to improve distributed-training throughput linearly?",
+      "answer": "Because scaling is limited by serial fractions, communication topology, bisection bandwidth, synchronization points, and power or thermal headroom. Once interconnect or coordination costs dominate, more devices mostly add waiting and contention instead of useful parallel work. Linear device growth does not imply linear delivered throughput.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "scaling",
+        "communication",
+        "amdahl"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/foundations.md",
+        "hardware/pcie-and-interconnects.md",
+        "hardware/network-hardware.md",
+        "hardware/gpu-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "4) Check scaling limit"
+      ],
+      "answerChecklist": [
+        "serial work and communication cap scaling",
+        "interconnect and synchronization often dominate before compute does"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-cpu-q01",
+      "topic": "hardware",
+      "pageId": "hardware/cpu-architecture",
+      "pagePath": "hardware/cpu-architecture.md",
+      "pageTitle": "CPU Architecture",
+      "question": "What is the practical difference between high CPU utilization and high useful work retired?",
+      "answer": "High utilization only says the cores were busy, not that they retired many useful instructions. Useful work depends on whether the frontend stayed fed, whether the backend had ready operands, and whether memory and coherence stalls dominated the cycle budget. A core can be fully occupied and still retire work inefficiently.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cpu",
+        "ipc",
+        "retirement"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/cpu-architecture.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "utilization is not the same as retired useful work",
+        "frontend, backend, and memory stalls decide effective throughput"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-cpu-q02",
+      "topic": "hardware",
+      "pageId": "hardware/cpu-architecture",
+      "pagePath": "hardware/cpu-architecture.md",
+      "pageTitle": "CPU Architecture",
+      "question": "Why can two threads sharing one SMT core increase total throughput but worsen p99 latency?",
+      "answer": "Because SMT lets sibling threads share core structures such as frontend bandwidth, execution ports, caches, and load/store resources. Aggregate utilization can rise, but contention and interference make individual request latency less predictable. That trade is often acceptable for throughput-oriented work and harmful for tight latency SLOs.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "smt",
+        "latency",
+        "contention"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/cpu-architecture.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "SMT shares finite core resources between threads",
+        "throughput can rise while tail latency gets worse"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-memory-q01",
+      "topic": "hardware",
+      "pageId": "hardware/memory-architecture",
+      "pagePath": "hardware/memory-architecture.md",
+      "pageTitle": "Memory Architecture",
+      "question": "Why can a workload with modest CPU utilization still be genuinely memory-bound?",
+      "answer": "Because CPU utilization does not reveal how much time the cores spend stalled on memory. If loads are waiting on DRAM or suffering heavy miss and queueing behavior, the CPU may never reach a high instruction retirement rate even though it is the memory system that is setting the pace. Modest CPU does not clear the memory subsystem from suspicion.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory",
+        "bandwidth",
+        "latency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/memory-architecture.md",
+        "hardware/hardware-observability.md",
+        "hardware/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "modest CPU does not disprove memory bottlenecks",
+        "stalls and low retirement can still be driven by DRAM behavior"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-memory-q02",
+      "topic": "hardware",
+      "pageId": "hardware/memory-architecture",
+      "pagePath": "hardware/memory-architecture.md",
+      "pageTitle": "Memory Architecture",
+      "question": "Why do symmetric DIMM population rules matter for both throughput and predictable latency?",
+      "answer": "Because channel balance determines how much independent memory bandwidth and parallelism the controller can use. Uneven population reduces channel utilization and can create asymmetric behavior across sockets or NUMA domains. What looks like a simple capacity choice can quietly reduce effective bandwidth and make latency less stable under load.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dimms",
+        "channels",
+        "bandwidth"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/memory-architecture.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "2) DRAM organization: banks, ranks, channels"
+      ],
+      "answerChecklist": [
+        "balanced population preserves channel parallelism",
+        "uneven DIMM layout reduces usable bandwidth and predictability"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-memory-q03",
+      "topic": "hardware",
+      "pageId": "hardware/memory-architecture",
+      "pagePath": "hardware/memory-architecture.md",
+      "pageTitle": "Memory Architecture",
+      "question": "A training job reaches only around 60% of theoretical memory bandwidth. What should you suspect before concluding the DRAM vendor spec is wrong?",
+      "answer": "Suspect protocol overhead, bank conflicts, queueing inefficiency, poor locality, refresh cost, and access-pattern mismatch before blaming the headline spec. Theoretical bandwidth assumes ideal transfer conditions. Real workloads often leave bandwidth on the table because the controller cannot keep enough useful parallel work in flight or because the access pattern keeps breaking locality.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "memory-bandwidth",
+        "efficiency",
+        "drAM"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/memory-architecture.md",
+        "hardware/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "2) DRAM organization: banks, ranks, channels",
+        "3) DRAM timing parameters"
+      ],
+      "answerChecklist": [
+        "theoretical bandwidth assumes ideal conditions",
+        "bank conflicts, locality, and controller efficiency often explain the gap"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-numa-q01",
+      "topic": "hardware",
+      "pageId": "hardware/numa-and-topology",
+      "pagePath": "hardware/numa-and-topology.md",
+      "pageTitle": "NUMA and Topology",
+      "question": "Why can a two-socket server show high CPU utilization but poor throughput when thread pinning is absent?",
+      "answer": "Because work and memory pages can drift across NUMA domains, forcing remote memory access over the inter-socket fabric. The CPUs may remain busy, but more of that work is now spent paying remote latency and consuming shared fabric bandwidth. Placement quality can dominate throughput even when average utilization looks healthy.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "numa",
+        "placement",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/numa-and-topology.md",
+        "hardware/memory-architecture.md",
+        "hardware/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "4) NUMA effects on performance"
+      ],
+      "answerChecklist": [
+        "uncontrolled placement increases remote-memory traffic",
+        "high CPU can coexist with poor throughput under bad NUMA locality"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-numa-q02",
+      "topic": "hardware",
+      "pageId": "hardware/numa-and-topology",
+      "pagePath": "hardware/numa-and-topology.md",
+      "pageTitle": "NUMA and Topology",
+      "question": "Why does first-touch initialization often decide runtime performance for large memory-resident workloads?",
+      "answer": "Because the pages are usually allocated on the NUMA node of the CPU that faults them in first. If initialization runs on the wrong socket or under the wrong placement policy, the workload can spend its entire life reading remote memory even if later thread pinning looks correct. Early placement mistakes become steady-state latency and bandwidth penalties.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "first-touch",
+        "numa",
+        "memory-placement"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/numa-and-topology.md",
+        "hardware/memory-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Memory access path in a NUMA server",
+        "3) Topology inspection tools"
+      ],
+      "answerChecklist": [
+        "first-touch controls initial page placement",
+        "bad initialization placement can lock in remote-memory penalties"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-pcie-q01",
+      "topic": "hardware",
+      "pageId": "hardware/pcie-and-interconnects",
+      "pagePath": "hardware/pcie-and-interconnects.md",
+      "pageTitle": "PCIe and Interconnects",
+      "question": "Why can a GPU and NIC that are both individually fast still underperform together?",
+      "answer": "Because the performance limit is often the path between them, not the peak capability of either endpoint. If they sit behind different root complexes, share a constrained switch uplink, or cross sockets to reach each other, the data path pays extra hops and contention. Fast devices do not guarantee a fast route between them.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "pcie",
+        "nic",
+        "gpu"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/pcie-and-interconnects.md",
+        "hardware/numa-and-topology.md",
+        "hardware/network-hardware.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Topology-sensitive path selection"
+      ],
+      "answerChecklist": [
+        "endpoint speed is not the same as path speed",
+        "root-complex locality and shared uplinks can dominate performance"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-pcie-q02",
+      "topic": "hardware",
+      "pageId": "hardware/pcie-and-interconnects",
+      "pagePath": "hardware/pcie-and-interconnects.md",
+      "pageTitle": "PCIe and Interconnects",
+      "question": "What distinguishes PCIe link downtraining from a generic software bottleneck in practice?",
+      "answer": "Downtraining shows up as negotiated generation or lane width lower than expected, often alongside transport or AER symptoms and a hard ceiling well below normal path bandwidth. A pure software bottleneck usually leaves negotiated link parameters intact and varies more with workload shape or runtime behavior. The first proof step is always the actual negotiated link state.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "pcie",
+        "downtraining",
+        "aer"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/pcie-and-interconnects.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "1) PCIe fundamentals",
+        "3) PCIe error handling (AER)"
+      ],
+      "answerChecklist": [
+        "downtraining is proved by negotiated width or generation, not just low throughput",
+        "AER and hard path ceilings are common corroborating signals"
+      ],
+      "practiceMode": "command-first"
+    },
+    {
+      "id": "hardware-gpu-q01",
+      "topic": "hardware",
+      "pageId": "hardware/gpu-architecture",
+      "pagePath": "hardware/gpu-architecture.md",
+      "pageTitle": "GPU Architecture",
+      "question": "Why can a kernel with high SM utilization still underperform badly?",
+      "answer": "Because high SM utilization only means the SMs are active, not that they are doing efficient work. They may be burning cycles on memory stalls, synchronization, warp divergence, register spill consequences, or poor communication overlap. As with CPUs, 'busy' is weaker than 'productive.'",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "sm-utilization",
+        "stalls"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/gpu-architecture.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "high utilization is not the same as high forward progress",
+        "memory and synchronization stalls can dominate despite active SMs"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-gpu-q02",
+      "topic": "hardware",
+      "pageId": "hardware/gpu-architecture",
+      "pagePath": "hardware/gpu-architecture.md",
+      "pageTitle": "GPU Architecture",
+      "question": "How do occupancy, register pressure, and shared-memory usage interact in GPU performance tuning?",
+      "answer": "They all compete for finite per-SM resources. More registers per thread or more shared memory per block can lower occupancy by reducing how many warps or blocks fit concurrently. Lower occupancy can expose memory and synchronization stalls, but chasing occupancy blindly is also wrong if it harms locality or causes spills. The goal is enough parallel slack to hide latency without starving each thread of resources.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "occupancy",
+        "register-pressure",
+        "shared-memory"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/gpu-architecture.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "3) Warp execution model (NVIDIA)"
+      ],
+      "answerChecklist": [
+        "registers and shared memory cap how much concurrency fits on an SM",
+        "the target is enough latency hiding, not maximum occupancy at any cost"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-gpu-reliability-q01",
+      "topic": "hardware",
+      "pageId": "hardware/gpu-reliability-and-failure-modes",
+      "pagePath": "hardware/gpu-reliability-and-failure-modes.md",
+      "pageTitle": "GPU Reliability and Failure Modes",
+      "question": "Why do some serious GPU failures show up first as performance loss rather than immediate job failure?",
+      "answer": "Because many severe issues begin as replay errors, correctable ECC drift, throttling, link instability, or runtime resets that still permit partial execution. The job may continue but with stragglers, degraded collectives, or unstable throughput. Good platform operations treat repeated 'recoverable' slowdowns as reliability signals, not just bad luck.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu-reliability",
+        "ecc",
+        "performance-loss"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "hardware/gpu-architecture.md",
+        "hardware/power-and-thermal.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "Interconnect failures"
+      ],
+      "answerChecklist": [
+        "serious faults can begin as degradation rather than hard failure",
+        "repeated recoverable events should influence lifecycle policy"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-gpu-reliability-q02",
+      "topic": "hardware",
+      "pageId": "hardware/gpu-reliability-and-failure-modes",
+      "pagePath": "hardware/gpu-reliability-and-failure-modes.md",
+      "pageTitle": "GPU Reliability and Failure Modes",
+      "question": "When is a GPU reset a useful operational tool, and when does it mostly hide a fleet health problem?",
+      "answer": "A reset is useful for isolating a truly one-off runtime or driver fault and quickly restoring capacity after you preserve enough evidence. It becomes harmful when repeated resets are being used to keep marginal hardware in service, because that only pushes wasted job time and hidden reliability debt back onto users. Reset is a diagnostic and containment tool, not a fleet policy.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu-reset",
+        "fleet-health",
+        "lifecycle"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Lifecycle policy"
+      ],
+      "answerChecklist": [
+        "resets are useful for one-off containment after evidence capture",
+        "repeated resets often indicate you are masking a real hardware lifecycle issue"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-power-q01",
+      "topic": "hardware",
+      "pageId": "hardware/power-and-thermal",
+      "pagePath": "hardware/power-and-thermal.md",
+      "pageTitle": "Power and Thermal",
+      "question": "Why is TDP a weak substitute for measured workload power when planning AI or HPC racks?",
+      "answer": "Because TDP is a thermal design target, not a perfect statement of real-time electrical draw across all workloads. Idle, burst, turbo, and sustained all-core or all-GPU behavior can all sit in different places relative to the nameplate value. Rack planning based only on TDP usually misses the actual shape and simultaneity of workload demand.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tdp",
+        "rack-planning",
+        "power"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/power-and-thermal.md",
+        "hardware/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "1) TDP vs actual power draw"
+      ],
+      "answerChecklist": [
+        "TDP is not the same as actual workload draw",
+        "rack design should follow measured traces and concurrency patterns"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-power-q02",
+      "topic": "hardware",
+      "pageId": "hardware/power-and-thermal",
+      "pagePath": "hardware/power-and-thermal.md",
+      "pageTitle": "Power and Thermal",
+      "question": "A training node loses throughput after hours of runtime. Why should you think in terms of a closed-loop power and thermal system rather than just 'the GPUs got hot'?",
+      "answer": "Because workload demand raises switching activity, which raises power draw, which becomes heat, which triggers firmware and driver control loops that reduce clocks to stay within thermal or electrical limits. The throughput drop is the visible output of that whole loop. Treating it as 'just temperature' misses the controls, limits, and facility factors shaping the behavior.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "thermal-throttling",
+        "power-limits",
+        "control-loops"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/power-and-thermal.md",
+        "hardware/gpu-architecture.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "power, heat, and firmware limits form a control loop",
+        "throughput loss is a system-level response, not just a temperature reading"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-storage-q01",
+      "topic": "hardware",
+      "pageId": "hardware/storage-hardware",
+      "pagePath": "hardware/storage-hardware.md",
+      "pageTitle": "Storage Hardware",
+      "question": "Why can an NVMe SSD show good fresh-drive benchmarks but poor steady-state throughput and bad p99 latency later?",
+      "answer": "Because flash performance is state-dependent. Once free blocks become scarce and garbage collection, wear leveling, and mapping churn intensify, the controller has to spend more work relocating valid data and reclaiming space. Fresh-drive numbers usually hide the foreground cost of the FTL when the device is actually aged and busy.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "nvme",
+        "steady-state",
+        "garbage-collection"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Mental Model",
+        "2) Write amplification and wear leveling"
+      ],
+      "answerChecklist": [
+        "flash behavior changes with fill state and GC pressure",
+        "fresh-drive benchmarks hide steady-state controller costs"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-storage-q02",
+      "topic": "hardware",
+      "pageId": "hardware/storage-hardware",
+      "pagePath": "hardware/storage-hardware.md",
+      "pageTitle": "Storage Hardware",
+      "question": "Why does increasing over-provisioning usually improve both latency stability and drive endurance?",
+      "answer": "Because extra spare space gives the flash translation layer more free blocks to work with, which reduces garbage-collection pressure and write amplification. Lower write amplification means fewer physical writes per logical write, so latency spikes soften and the NAND wears more slowly. You are paying capacity to buy a healthier internal state machine.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "over-provisioning",
+        "write-amplification",
+        "endurance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "2) Write amplification and wear leveling"
+      ],
+      "answerChecklist": [
+        "more spare blocks reduce FTL and GC pressure",
+        "lower write amplification improves endurance and tail behavior"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-observability-q01",
+      "topic": "hardware",
+      "pageId": "hardware/hardware-observability",
+      "pagePath": "hardware/hardware-observability.md",
+      "pageTitle": "Hardware Observability",
+      "question": "Why is single-source hardware telemetry usually not enough for root cause?",
+      "answer": "Because hardware incidents often span three planes at once: performance counters, reliability or error telemetry, and platform or BMC signals. A throughput loss with no node-level alerts may still line up with AER errors or BMC thermal events. Real diagnosis usually depends on cross-plane correlation rather than one 'best' metric.",
+      "tier": "core",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "observability",
+        "correlation",
+        "telemetry"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "hardware/hardware-observability.md",
+        "hardware/power-and-thermal.md",
+        "hardware/gpu-reliability-and-failure-modes.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture"
+      ],
+      "answerChecklist": [
+        "performance, error, and platform telemetry each see different failure slices",
+        "cross-plane correlation is usually required for proof"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-observability-q02",
+      "topic": "hardware",
+      "pageId": "hardware/hardware-observability",
+      "pagePath": "hardware/hardware-observability.md",
+      "pageTitle": "Hardware Observability",
+      "question": "When `perf` is multiplexing too many events, why should you distrust fine-grained derived metrics?",
+      "answer": "Because the hardware has a limited number of counter slots, so multiplexing forces time-sharing and scaling estimates. The more crowded the event set, the more error you introduce into short or subtle measurements. If the conclusion depends on precision, rerun with fewer events and cleaner collection rather than overinterpreting a crowded profile.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "perf",
+        "pmu",
+        "measurement-quality"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/hardware-observability.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "1) Performance Monitoring Unit (PMU)"
+      ],
+      "answerChecklist": [
+        "PMU slots are finite and multiplexing adds measurement error",
+        "precision-sensitive conclusions require narrower reruns"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-cuda-execution-and-memory-model-q01",
+      "topic": "hardware",
+      "pageId": "hardware/cuda-execution-and-memory-model",
+      "pagePath": "hardware/cuda-execution-and-memory-model.md",
+      "pageTitle": "CUDA Execution and Memory Model",
+      "question": "Why can a GPU workload with healthy individual kernel timings still deliver poor end-to-end throughput?",
+      "answer": "Because end-to-end throughput is often limited by submission, ordering, and memory-movement boundaries rather than by one kernel's internal math. If host threads are launch-bound, if pageable-memory copies force extra staging, or if implicit synchronization on the default stream serializes otherwise independent work, the kernels themselves can look fine while the device spends too much time between them. The real bottleneck is the queueing model from host to device, not the arithmetic inside each launch.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "cuda",
+        "streams",
+        "synchronization",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/cuda-execution-and-memory-model.md",
+        "ml-systems/inference-serving.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Streams and ordering",
+        "Launch overhead",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "kernel runtime alone does not capture queueing and synchronization gaps",
+        "host launch overhead can become the bottleneck",
+        "default-stream or hidden synchronization can serialize work",
+        "memory copy behavior can limit throughput even when kernels are healthy"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "hardware-cuda-execution-and-memory-model-q02",
+      "topic": "hardware",
+      "pageId": "hardware/cuda-execution-and-memory-model",
+      "pagePath": "hardware/cuda-execution-and-memory-model.md",
+      "pageTitle": "CUDA Execution and Memory Model",
+      "question": "Why is pinned host memory an operational tradeoff instead of a free performance win?",
+      "answer": "Pinned memory improves DMA efficiency and overlap behavior because the device can move data from stable physical pages without extra staging, but that same pinning removes those pages from normal reclaim behavior. If the host pins too much, the kernel has less flexible memory to manage, allocator churn rises, and unrelated host services or container memory policy can become the new bottleneck. The right question is not 'does pinned memory help transfers?' It is 'does the transfer win justify the host-memory rigidity it introduces?'",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "cuda",
+        "pinned-memory",
+        "dma",
+        "host-memory"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/cuda-execution-and-memory-model.md",
+        "linux/memory-management.md",
+        "ml-systems/data-pipelines.md"
+      ],
+      "sourceSections": [
+        "Pageable versus pinned host memory",
+        "Host/device movement and staging boundaries",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "pinned memory improves transfer behavior by making DMA predictable",
+        "pinned pages reduce reclaimable host memory",
+        "excess pinning can create allocator and system-memory pressure",
+        "the decision is a throughput versus host-flexibility tradeoff"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-firmware-and-platform-q01",
+      "topic": "hardware",
+      "pageId": "hardware/firmware-and-platform",
+      "pagePath": "hardware/firmware-and-platform.md",
+      "pageTitle": "Firmware and Platform",
+      "question": "Why can a seemingly small firmware setting change such as NUMA mode, PCIe generation policy, or IOMMU state move workload throughput by double-digit percentages without any application change?",
+      "answer": "Because those settings define the hardware contract the operating system and drivers build on top of. A firmware change can alter NUMA exposure, PCIe training behavior, interrupt routing, DMA paths, or power-management policy long before user-space notices anything explicit. The application code is unchanged, but its topology, latency, and bandwidth assumptions are not. In production, platform settings are part of the performance envelope, not a neutral background detail.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "firmware",
+        "platform",
+        "topology",
+        "performance"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/firmware-and-platform.md",
+        "hardware/numa-and-topology.md",
+        "hardware/pcie-and-interconnects.md",
+        "linux/boot-process.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "UEFI and BIOS",
+        "Performance relevance of firmware setup"
+      ],
+      "answerChecklist": [
+        "firmware settings shape topology and DMA or interrupt behavior",
+        "OS and drivers inherit those platform decisions",
+        "performance drift can come from platform policy even when applications are unchanged"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-firmware-and-platform-q02",
+      "topic": "hardware",
+      "pageId": "hardware/firmware-and-platform",
+      "pagePath": "hardware/firmware-and-platform.md",
+      "pageTitle": "Firmware and Platform",
+      "question": "Why is measured boot materially different from verified boot when you are trying to decide whether a host should be trusted with disk keys or cluster admission?",
+      "answer": "Verified boot answers whether the next component is allowed to execute. Measured boot records what actually executed into TPM PCRs so another system can evaluate that state afterward. A host can therefore pass signature checks and still need attestation before you trust it with secrets or sensitive workload placement. Verified boot enforces; measured boot proves. For policy-driven infrastructure, you usually need both.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "firmware",
+        "secure-boot",
+        "measured-boot",
+        "attestation"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/firmware-and-platform.md",
+        "linux/disk-encryption.md",
+        "security/supply-chain-security.md"
+      ],
+      "sourceSections": [
+        "Security/trust overlay",
+        "Secure Boot",
+        "Measured boot and remote attestation"
+      ],
+      "answerChecklist": [
+        "verified boot enforces what may execute",
+        "measured boot records what did execute",
+        "attestation and secret release depend on measured state, not only signature validity"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-network-hardware-q01",
+      "topic": "hardware",
+      "pageId": "hardware/network-hardware",
+      "pagePath": "hardware/network-hardware.md",
+      "pageTitle": "Network Hardware",
+      "question": "Why can increasing NIC ring size reduce drops and still make user-visible latency worse?",
+      "answer": "Because deeper rings trade packet loss for queueing time. Bigger buffers let the NIC absorb bursts before dropping, but they also let packets sit longer before the stack or application sees them. That can help bulk throughput while harming tail latency and interactive response time. The right ring size is therefore a queueing tradeoff, not a one-way improvement knob.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "network-hardware",
+        "nic",
+        "queues",
+        "latency"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "hardware/network-hardware.md",
+        "linux/interrupts-and-nic-tuning.md",
+        "linux/network-stack-internals.md"
+      ],
+      "sourceSections": [
+        "NIC architecture",
+        "Ring sizing"
+      ],
+      "answerChecklist": [
+        "larger rings can absorb bursts and reduce drops",
+        "larger rings also increase queueing delay",
+        "ring tuning is a throughput versus latency tradeoff"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-network-hardware-q02",
+      "topic": "hardware",
+      "pageId": "hardware/network-hardware",
+      "pagePath": "hardware/network-hardware.md",
+      "pageTitle": "Network Hardware",
+      "question": "Why can a RoCE deployment collapse under load even when link speed and host CPU usage both look healthy?",
+      "answer": "Because RoCE performance depends on queueing behavior and loss discipline more than on nominal link rate. If PFC, ECN, or DCQCN are mis-tuned, queues can oscillate, head-of-line blocking can spread, or pause behavior can stall the fabric while ports still report healthy speed and hosts still look underutilized. In that case the network is failing in congestion control quality, not in raw bandwidth availability.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "network-hardware",
+        "roce",
+        "congestion-control",
+        "fabric"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/network-hardware.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "sourceSections": [
+        "RoCE (RDMA over Converged Ethernet)",
+        "Failure modes",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "RoCE depends on disciplined queue and loss-control behavior",
+        "healthy line rate does not prove healthy congestion behavior",
+        "fabric collapse can come from PFC or ECN or DCQCN misconfiguration rather than host CPU shortage"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-hardware-observability-q03",
+      "topic": "hardware",
+      "pageId": "hardware/hardware-observability",
+      "pagePath": "hardware/hardware-observability.md",
+      "pageTitle": "Hardware Observability",
+      "question": "A GPU node shows normal nvidia-smi output but training MFU dropped 30%. Walk through the full diagnostic path from application metrics to hardware counters.",
+      "answer": "Start at the application layer and work downward so you do not mistake an idle or blocked GPU for a healthy one. First confirm whether the MFU drop comes from longer step time, lower tokens-per-second, or more time spent waiting between kernels. Then separate compute starvation from communication, input, and checkpoint causes by checking framework traces, collective timing, and data-loader behavior. Once the slowdown is localized to the node, compare GPU clocks, power draw, PCIe or NVLink throughput, corrected ECC trends, thermals, and CPU-side NUMA or interrupt locality to determine whether the device is compute-limited, feed-limited, or intermittently throttled. Normal `nvidia-smi` health only proves the device is present and roughly configured. It does not prove the full application-to-interconnect-to-host path is delivering data at the expected rate.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "hardware-observability",
+        "gpu",
+        "mfu",
+        "diagnostics",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/hardware-observability.md",
+        "hardware/gpu-reliability-and-failure-modes.md",
+        "ml-systems/training-performance-engineering.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "End-to-end diagnosis",
+        "Common failure correlations"
+      ],
+      "answerChecklist": [
+        "start from step-time or MFU decomposition rather than raw device presence",
+        "separate compute starvation from communication, input, and checkpoint stalls",
+        "check clocks, power, thermals, ECC, and interconnect throughput together",
+        "inspect host-side NUMA, CPU, and interrupt locality as part of the GPU diagnosis",
+        "treat normal nvidia-smi output as necessary but far from sufficient evidence"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "hardware-network-hardware-q03",
+      "topic": "hardware",
+      "pageId": "hardware/network-hardware",
+      "pagePath": "hardware/network-hardware.md",
+      "pageTitle": "Network Hardware",
+      "question": "Why can a single bad optic in a fat-tree fabric cause widespread NCCL timeouts even though most links are healthy?",
+      "answer": "Because collective communication is only as healthy as the worst path participating in the ring or tree at that moment. In a fat-tree, one degraded optic can sit on an uplink or leaf path that many job placements traverse, so it injects retries, pause behavior, or severe throughput asymmetry into multiple collectives without making the whole fabric look down. NCCL then amplifies that weak link because all ranks wait at synchronization boundaries; one slow edge turns into cluster-wide idle time and eventually timeout. The blast radius depends on topology placement, routing, and job shape, not just on the percentage of healthy ports. A mostly healthy fabric can therefore deliver very unhealthy collective performance if one shared path degrades quality instead of failing hard.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "network-hardware",
+        "optics",
+        "nccl",
+        "fabric",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/network-hardware.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "networking/infiniband-and-roce-operations.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Failure modes",
+        "Topology and shared-path effects"
+      ],
+      "answerChecklist": [
+        "collectives are gated by the slowest participating path, not average fabric health",
+        "one optic can sit on a shared uplink or routing path used by many jobs",
+        "degraded quality can create retries or asymmetry without obvious hard link failure",
+        "NCCL synchronization amplifies one weak path into multi-rank idle time and timeout risk",
+        "topology placement and routing determine blast radius more than raw healthy-link percentage"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

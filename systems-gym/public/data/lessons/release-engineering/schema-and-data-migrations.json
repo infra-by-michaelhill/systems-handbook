@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-schema-and-data-migrations",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/schema-and-data-migrations",
+  "pagePath": "release-engineering/schema-and-data-migrations.md",
+  "title": "Schema and Data Migrations",
+  "estimatedDuration": "8m",
+  "script": "Schema and data migrations are often riskier than code deploys because they change the meaning of persisted state. Code can usually roll back quickly. Data often cannot. That is why safe migrations are phased. You expand first, deploy compatible readers and writers, backfill carefully, validate convergence, and only then contract the old path.\n\nThis same pattern applies beyond relational databases. Event schemas, metadata catalogs, shard maps, and model registries all have the same problem: mixed-version systems are normal during rollout, so rollback safety depends on compatibility, not optimism. Backfills are especially dangerous because they behave like hidden load tests against critical infrastructure if they are not rate-limited and observable.\n\nThe operational mindset is to separate compatibility from cleanup. Expand and contract is not ceremony. It is what keeps rollback possible while the fleet is mixed. Once you understand that, migration design becomes an exercise in sequencing, observability, and explicit source-of-truth decisions during every phase.",
+  "sections": [
+    {
+      "title": "Why Migrations Are Different",
+      "text": "Data shape changes outlive code rollout, so safe migration design has to account for asymmetric rollback and mixed-version operation.",
+      "startPercent": 0
+    },
+    {
+      "title": "Expand Then Contract",
+      "text": "Safe migrations separate compatibility, backfill, cutover, and cleanup so older and newer components can coexist during rollout.",
+      "startPercent": 37
+    },
+    {
+      "title": "Operate The Backfill",
+      "text": "Backfills need rate limits, observability, and clear source-of-truth rules because they compete directly with production traffic and recovery paths.",
+      "startPercent": 73
+    }
+  ]
+}

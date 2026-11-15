@@ -1,0 +1,253 @@
+{
+  "topic": "cloud-infrastructure",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "cloud-infrastructure-scenario-01",
+      "topic": "cloud-infrastructure",
+      "title": "Private EKS Workload Cannot Reach S3",
+      "context": "A newly deployed workload in a private EKS node group starts failing all writes to S3. Application logs show connection and authorization noise, but the exact error text varies by code path. The cluster runs in private subnets, uses IRSA for credentials, and the rollout also introduced a tighter network policy. You need to prove whether the break is in identity, DNS, routing, endpoint design, or service policy before the team starts randomly loosening controls.",
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/aws-core.md",
+        "cloud-infrastructure/kubernetes-at-scale.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "aws",
+        "s3",
+        "eks",
+        "irsa",
+        "network"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "cloud-infrastructure-scenario-01-f1",
+          "question": "What is the first debugging frame and what do you check first?",
+          "answer": "Start by separating the failure into identity versus network. Verify whether the pod can resolve the S3 endpoint, whether traffic has a valid path through a VPC endpoint or NAT path, and whether the pod is actually assuming the intended IAM role. This keeps you from conflating IAM denial with basic reachability failure.\n\nA useful early sequence is: inspect the service account annotation, confirm projected token and OIDC role usage, test DNS resolution, then confirm whether the subnet path expects an S3 endpoint or NAT egress.",
+          "hint": "Do not start with bucket policy edits. First prove whether the pod can reach S3 at all and under which identity.",
+          "answerChecklist": [
+            "separate identity from network failure",
+            "verify IRSA role assumption path",
+            "check DNS and endpoint or NAT path before changing policy"
+          ],
+          "expectedSignals": [
+            "service account annotation and pod identity details",
+            "DNS resolution for S3 endpoint",
+            "route and VPC endpoint presence for the private subnet"
+          ]
+        },
+        {
+          "id": "cloud-infrastructure-scenario-01-f2",
+          "question": "Which root-cause classes remain plausible once you prove DNS works and the pod is using the expected IAM role?",
+          "answer": "At that point the most plausible classes are data-path policy and service-side authorization boundaries: VPC endpoint policy, security-group or NACL path issues, S3 bucket policy conditions, or private subnet egress design that does not match the intended access pattern. If identity and DNS are clean, broad SDK or application hypotheses should move down the list.\n\nThe main operator move is to keep narrowing by plane. Once identity is proven, stay disciplined about the network and service policy path instead of reopening every earlier hypothesis.",
+          "answerChecklist": [
+            "focus on endpoint, route, security, and bucket policy boundaries",
+            "deprioritize already disproven identity hypotheses"
+          ],
+          "expectedSignals": [
+            "VPC endpoint policy behavior",
+            "bucket policy denies or condition mismatches",
+            "subnet egress design versus intended private access path"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloud-infrastructure-scenario-02",
+      "topic": "cloud-infrastructure",
+      "title": "Terraform Apply Timed Out Midway Through a Networking Change",
+      "context": "A Terraform apply for a shared VPC stack timed out after creating some resources and modifying others. Engineers are split between re-running apply immediately, manually deleting newly created resources, and editing state by hand. The change touched route tables, security groups, and one new interface endpoint. This stack is used by multiple environments, so a bad recovery decision could widen the blast radius.",
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/iac-and-terraform.md",
+        "cloud-infrastructure/aws-core.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "terraform",
+        "state",
+        "networking",
+        "recovery"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "cloud-infrastructure-scenario-02-f1",
+          "question": "What is the correct recovery frame before anyone takes action?",
+          "answer": "Treat this as a configuration-state-reality reconciliation problem. First determine which objects exist in AWS, which objects are recorded in state, and which intended graph changes were only partially executed. The immediate goal is not to get back to green by force. The goal is to rebuild an accurate view of reality so the next plan is trustworthy.\n\nThat usually means inspecting current state, comparing it with provider reality, and only then deciding whether a normal apply, refresh-only workflow, import, or targeted repair is justified.",
+          "answerChecklist": [
+            "reconcile configuration, state, and provider reality",
+            "avoid manual deletion or state edits before establishing what is real"
+          ]
+        },
+        {
+          "id": "cloud-infrastructure-scenario-02-f2",
+          "question": "Why are immediate manual deletions or hand-edited state usually the wrong first move here?",
+          "answer": "Because they destroy evidence and can create a new mismatch that the next Terraform plan no longer explains cleanly. A partially applied graph is already ambiguous; deleting resources or rewriting state by hand before inspection makes the ambiguity worse. In a shared networking stack, that also risks removing something other stacks or environments already depend on.\n\nThe safer pattern is inspect first, refresh or import if needed, then apply from a known-good state model. Manual intervention is the escape hatch, not the first reflex.",
+          "answerChecklist": [
+            "manual deletions can widen the state-versus-reality mismatch",
+            "shared infrastructure raises the blast radius of ad hoc cleanup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloud-infrastructure-scenario-03",
+      "topic": "cloud-infrastructure",
+      "title": "Pending GPU Pods but No Cluster Scale-Up",
+      "context": "A new inference deployment lands in a Kubernetes cluster that spans multiple node pools. GPU pods remain pending for twenty minutes, but the provisioning layer never adds capacity. Product sees only \"Kubernetes is not scaling.\" You know the cluster uses taints, labels, private subnets, and separate GPU pools for training and inference. The question is whether this is a scheduling-constraint problem, a provisioning problem, or a cloud-capacity problem.",
+      "relatedPages": [
+        "cloud-infrastructure/aws-core.md",
+        "cloud-infrastructure/kubernetes-at-scale.md",
+        "cloud-infrastructure/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "autoscaling",
+        "gpu",
+        "scheduling"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "cloud-infrastructure-scenario-03-f1",
+          "question": "What do you check first to separate a scheduler constraint from a provisioner failure?",
+          "answer": "Start with the pending pod events and placement constraints. Verify requests, node selectors, affinity, tolerations, topology rules, and extended resource requests before assuming the autoscaler is broken. If the pod shape cannot match any scalable node class, the provisioner may be behaving correctly by doing nothing.\n\nOnly after you prove the pod is schedulable in principle should you move deeper into autoscaler, node-group, or cloud-capacity investigation.",
+          "hint": "The first question is not \"why didn't autoscaling happen\" but \"could a valid node have satisfied this pod.\"",
+          "answerChecklist": [
+            "inspect pending pod events and constraints first",
+            "prove a valid scalable node type actually exists"
+          ],
+          "expectedSignals": [
+            "pod scheduling events",
+            "GPU resource requests and tolerations",
+            "node-pool labels, taints, and max-size settings"
+          ]
+        },
+        {
+          "id": "cloud-infrastructure-scenario-03-f2",
+          "question": "Once you prove the pod constraints are valid, what cloud-side causes stay plausible?",
+          "answer": "Then the likely classes move to provisioner policy, node-group caps, subnet or pod-IP exhaustion, device-plugin/bootstrap failure on newly launched nodes, or cloud-side capacity and quota shortage for the required GPU shape. At that point you are debugging the node acquisition and readiness path rather than pure scheduling.\n\nThe useful split is: scheduler accepted the shape, but the platform failed to supply a usable node. That narrows the incident from generic Kubernetes to a concrete provisioning pipeline.",
+          "answerChecklist": [
+            "focus on node-group limits, subnet capacity, bootstrap, and cloud quota",
+            "treat node readiness separately from scheduler feasibility"
+          ],
+          "expectedSignals": [
+            "autoscaler or Karpenter events",
+            "subnet IP headroom",
+            "node bootstrap and device-plugin readiness"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloud-infrastructure-scenario-04",
+      "topic": "cloud-infrastructure",
+      "title": "AWS Spend Surges Without Matching Traffic Growth",
+      "context": "The monthly AWS bill spikes sharply, but service request volume and stored data stay roughly flat. Finance wants an explanation today. Engineering suspects a provider pricing change, but no one has yet broken down the spend by service or usage type. The estate includes private subnets, NAT gateways, Kubernetes clusters, S3-heavy data flows, and a mix of on-demand, spot, and committed compute.",
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/cost-engineering.md",
+        "cloud-infrastructure/aws-core.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cost",
+        "nat",
+        "egress",
+        "rightsizing"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "cloud-infrastructure-scenario-04-f1",
+          "question": "What is the first useful decomposition instead of treating this as a generic billing mystery?",
+          "answer": "Break the surge into cost domains before hypothesizing causes: compute, storage, data transfer, requests, and commitment effects. Then compare each bucket with utilization and architecture changes. A flat traffic curve does not rule out large increases in NAT bytes, cross-AZ transfer, S3 request volume, idle GPU headroom, or commitment mis-sizing.\n\nThe operator move is to restore physical and architectural meaning to the bill. Raw total spend is too aggregated to debug productively.",
+          "answerChecklist": [
+            "decompose spend into rate, quantity, and efficiency buckets",
+            "compare bill changes with utilization and architecture changes"
+          ]
+        },
+        {
+          "id": "cloud-infrastructure-scenario-04-f2",
+          "question": "Which cloud-specific changes are most plausible when bytes stored and user traffic are flat but spend still jumps?",
+          "answer": "High-probability classes include more NAT or cross-AZ traffic, extra S3 request volume from changed application behavior, underutilized or overprovisioned compute, fleet shape drift away from commitments, or Kubernetes capacity held idle under the wrong attribution model. In other words, flat customer traffic does not imply flat infrastructure work.\n\nThe right conclusion is not immediately \"AWS got more expensive.\" It is that the estate is likely doing more hidden work per unit of user-visible demand.",
+          "answerChecklist": [
+            "consider NAT, cross-AZ, S3 request, and idle-capacity growth",
+            "separate traffic flatness from infrastructure efficiency"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloud-infrastructure-scenario-05",
+      "topic": "cloud-infrastructure",
+      "title": "Hybrid Failover Plan Works on Paper but Breaks in Practice",
+      "context": "A team claims a GPU service can fail over from AWS to a bare-metal cluster, but every test exposes a different mismatch: secrets are missing, service discovery changes, the image works in one environment but not the other, and observability labels diverge enough that incident response becomes manual. Leadership asks whether the problem is just more testing or whether the hybrid design itself is incoherent.",
+      "relatedPages": [
+        "cloud-infrastructure/foundations.md",
+        "cloud-infrastructure/hybrid-and-bare-metal.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "hybrid",
+        "bare-metal",
+        "failover",
+        "platform-consistency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "cloud-infrastructure-scenario-05-f1",
+          "question": "What is the correct diagnosis frame for repeated failover mismatches across cloud and bare metal?",
+          "answer": "Treat this as a platform-consistency failure, not a single failover bug. If identity, config, image semantics, discovery, and telemetry are different enough that every exercise breaks in a new place, then the two environments do not share a real operating model. More rehearsal alone will not fix that.\n\nThe useful question becomes: which control-plane semantics must be made consistent so operators can reason across both environments without re-learning the platform each time?",
+          "answerChecklist": [
+            "diagnose platform inconsistency rather than isolated test failure",
+            "focus on shared control-plane semantics"
+          ]
+        },
+        {
+          "id": "cloud-infrastructure-scenario-05-f2",
+          "question": "Which consistency points matter most before you can trust a hybrid failover path?",
+          "answer": "Identity and trust, image and artifact versioning, configuration schema, service discovery, observability labels, and rollback semantics need to behave coherently across both environments. The tools do not have to be identical, but the operator decision model does. If one environment changes secret distribution, image assumptions, or telemetry vocabulary, failover remains a bespoke migration instead of a platform capability.\n\nIn practice, hybrid succeeds when the platform makes environment differences explicit but operationally boring.",
+          "answerChecklist": [
+            "align identity, artifacts, config, discovery, telemetry, and rollback semantics",
+            "optimize for one operator model across both environments"
+          ],
+          "expectedSignals": [
+            "config parity across environments",
+            "artifact version parity",
+            "common incident and observability labels"
+          ]
+        }
+      ]
+    }
+  ]
+}

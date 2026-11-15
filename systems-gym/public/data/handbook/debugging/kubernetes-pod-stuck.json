@@ -1,0 +1,68 @@
+{
+  "id": "debugging/kubernetes-pod-stuck",
+  "topic": "debugging",
+  "pageId": "debugging/kubernetes-pod-stuck",
+  "pagePath": "debugging/kubernetes-pod-stuck.md",
+  "title": "Kubernetes Pod Stuck",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Kubernetes Pod Stuck\n\n## Scenario\nPod remains in `Pending`, `ContainerCreating`, `Terminating`, or `CrashLoopBackOff`, blocking availability or scaling.\n\n## Fast Triage\n- First 5 minutes:\n  - Identify exact pod phase/reason and latest events.\n  - Determine if problem affects one pod or deployment-wide rollout.\n- First 15 minutes:\n  - Branch by phase: scheduler, image, volume, network, termination, crash.\n  - Validate node and control-plane health for assigned/target nodes.\n- First hour:\n  - Confirm root cause class and restore workload availability.\n  - Capture failed events/logs and rollout context.\n\n## Decision Tree\n1. Pending due to scheduling constraints (resources/affinity/taints/quota).\n2. ContainerCreating due to image pull/auth issues.\n3. ContainerCreating due to PVC/CSI attach or mount failure.\n4. ContainerCreating due to CNI/network setup failure.\n5. Terminating stuck due to app shutdown/finalizer/volume detach.\n6. CrashLoopBackOff due to app crash, OOM, bad config, missing dependency.\n\n## High-Signal Commands\n1. Get canonical status and events.\n\n```bash\nkubectl get pod <pod> -n <ns> -o wide\nkubectl describe pod <pod> -n <ns>\nkubectl get events -n <ns> --field-selector involvedObject.name=<pod> --sort-by=.lastTimestamp\n```\n\nIf event reason is explicit (`FailedScheduling`, `ImagePullBackOff`, `FailedMount`), follow matching branch.\n\n2. Pending branch: scheduler/resource checks.\n\n```bash\nkubectl describe pod <pod> -n <ns> | sed -n '/Events:/,$p'\nkubectl describe node <node>\n```\n\nIf `Insufficient cpu/memory/nvidia.com/gpu`, capacity or requests mismatch.\nIf affinity/taint mismatch appears, fix constraints or tolerations.\n\n3. Pending branch: labels/taints/affinity validation.\n\n```bash\nkubectl get nodes --show-labels\nkubectl describe node <node> | grep -i Taints -A2\n```\n\nIf no node satisfies required affinity + tolerations, pod remains Pending until spec/pool changes.\n\n4. ContainerCreating image branch.\n\n```bash\nkubectl describe pod <pod> -n <ns> | egrep -i 'Image|Pull|BackOff|ErrImage'\n```\n\nIf auth/registry DNS/connect errors appear, validate imagePullSecret and node egress path.\n\n5. ContainerCreating volume branch.\n\n```bash\nkubectl get pvc -n <ns>\nkubectl describe pvc <pvc> -n <ns>\nkubectl get volumeattachments.storage.k8s.io\n```\n\nIf PVC Pending or attachment errors, investigate StorageClass/CSI controller health.\n\n6. ContainerCreating network (CNI) branch.\n\n```bash\nkubectl -n kube-system get pods -o wide | egrep -i 'cni|calico|cilium|flannel'\nkubectl describe node <node> | egrep -i 'network|cni|NotReady'\n```\n\nIf CNI daemon unhealthy on node, pod sandbox networking cannot complete.\n\n7. Terminating stuck branch.\n\n```bash\nkubectl get pod <pod> -n <ns> -o json | jq '.metadata.finalizers, .spec.terminationGracePeriodSeconds'\nkubectl logs <pod> -n <ns> --previous\n```\n\nIf finalizer present and controller unavailable, deletion blocks.\nIf app ignores SIGTERM, pod waits until grace period then force kill needed.\n\n8. Last-resort force delete (only after branch confirmation).\n\n```bash\nkubectl delete pod <pod> -n <ns> --grace-period=0 --force\n```\n\nUse only when safe; may orphan resources temporarily.\n\n9. CrashLoopBackOff branch.\n\n```bash\nkubectl logs <pod> -n <ns> --previous\nkubectl describe pod <pod> -n <ns> | egrep -i 'Exit Code|Reason|OOMKilled|BackOff'\n```\n\nInterpretation:\n- Exit 137 often OOM/SIGKILL.\n- Exit 139 segfault class.\n- Exit 1 app-level startup/config failure.\n\n10. Node-level corroboration.\n\n```bash\nkubectl describe node <node>\njournalctl -u kubelet -n 100\n```\n\nIf node pressure/NotReady events exist, pod issue may be node health, not workload spec.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| Resource shortage or quota | `FailedScheduling` with insufficient resources | Scale node pool, adjust requests/limits/quota | Capacity planning and request hygiene |\n| Affinity/taint mismatch | Scheduler events show no matching nodes | Fix affinity/tolerations or node labels | Admission linting for scheduling constraints |\n| Image pull/auth failure | `ImagePullBackOff`, auth/network errors | Fix secret/image reference/registry access | Image pull checks in CI and node egress tests |\n| PVC/CSI failure | `FailedAttachVolume`/`FailedMount`, PVC Pending | Repair CSI/storage class/backend | Storage health alerts and preflight checks |\n| Finalizer/termination deadlock | Pod stuck with finalizer or unresponsive process | Restore controller/remove finalizer carefully | Termination and finalizer lifecycle tests |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- Multiple workloads affected by same phase failure.\n- CNI/CSI/control-plane components unhealthy.\n- Force deletes required repeatedly without root cause.\n\nEscalate to:\n- Platform/orchestration team for scheduler/CNI/CSI paths.\n- Service owner for CrashLoop app-level issues.\n- Cloud/storage team for attach/mount backend faults.\n\nBring:\n- Pod events and describe output.\n- Node health and kubelet logs.\n- CSI/CNI component status.\n- Actions tried and outcomes.\n\n## Debrief\n- Was phase-specific branching done immediately?\n- Which event signal was most decisive?\n- Did rollout policy allow bad pods to stall availability?\n- Were requests/affinity/taints validated pre-deploy?\n- What automated check prevents recurrence?\n\n## References\n- [orchestration/kubernetes-scheduling.md](../orchestration/kubernetes-scheduling.md)\n- [orchestration/kubernetes-storage.md](../orchestration/kubernetes-storage.md)\n- [orchestration/kubernetes-networking.md](../orchestration/kubernetes-networking.md)\n- [orchestration/container-runtimes.md](../orchestration/container-runtimes.md)\n- [orchestration/kubernetes-reliability.md](../orchestration/kubernetes-reliability.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

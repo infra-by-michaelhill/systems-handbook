@@ -1,0 +1,51 @@
+{
+  "id": "compute-platforms-collective-communication",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/collective-communication",
+  "pagePath": "compute-platforms/collective-communication.md",
+  "title": "Collective Communication",
+  "estimatedDuration": "18m",
+  "script": "One GPU in a 64-GPU training job is thermally throttled to 80 percent of its clock speed. The other 63 GPUs are fine. How much slower is the job? The intuitive answer is barely noticeable — one GPU out of sixty-four. The real answer depends on how much time the job spends in collective communication, because every AllReduce is a global barrier. All 63 healthy GPUs must wait for the throttled one at every synchronization point. If AllReduce is 15 percent of step time, the job slows by about 3 percent. If AllReduce is 50 percent of step time, the job slows by 10 percent. One bad rank, amplified across thousands of iterations, costs days of training. That is why collective communication is not just a throughput mechanism. It is the synchronization budget of the cluster.\n\nThe mental model you need is that every collective operation is a barrier with data attached. All ranks must participate, and the operation completes at the speed of the slowest participant and the slowest path it crosses. That means collective performance is a reliability and latency uniformity problem as much as it is a bandwidth problem. The topology traversed determines the ceiling.\n\nLet me ground this in the numbers that actually matter. NVLink on H100-class NVSwitch systems operates at roughly 900 GB/s bidirectional — all 8 GPUs can communicate with any other at full speed. InfiniBand runs at 200 to 400 Gbps per port, which is 25 to 50 GB/s — roughly 20x slower than NVLink. That bandwidth gap is why one unexpected inter-node hop can dominate step time. If a tensor-parallel AllReduce that should stay inside one NVLink domain accidentally spans two nodes, it traverses InfiniBand instead of NVLink and slows by roughly an order of magnitude. That is not a tuning issue. That is a placement failure.\n\nRing AllReduce is the algorithm you must understand deeply because it dominates large-message collectives. It decomposes AllReduce into two phases. Phase one is ReduceScatter: divide the tensor into N chunks, and in N minus 1 steps, rotate chunks around the ring until each rank holds one fully reduced chunk. Phase two is AllGather: rotate the reduced chunks until every rank has the full result. Total communication per rank approaches 2 times the data size as N grows. Here is the critical insight: ring AllReduce is bandwidth-optimal. Adding more nodes does not reduce per-rank bandwidth — it only adds more steps, which increases latency linearly. For large gradient tensors, this bandwidth-optimality means ring scales well to hundreds of nodes. But the O(N) latency means that for small messages — typically under about 1 MB — tree-based collectives win because they complete in O(log N) steps instead.\n\nNCCL is the library that makes these algorithm choices for you, and understanding its architecture prevents a class of debugging confusion. NCCL has five layers: the user API called from PyTorch's torch.distributed, an algorithm selection layer that chooses ring, tree, or CollNet based on message size and topology, a channel decomposition layer that splits large tensors across multiple parallel rings to saturate bandwidth, a transport layer that selects the fastest path per pair — shared memory, NVLink peer-to-peer, or RDMA over InfiniBand — and a protocol selection layer for different latency and throughput regimes. The important operational detail is that NCCL detects topology at communicator creation time by reading PCI device information and nvidia-smi topo. A misconfigured communicator — wrong rank list, wrong device affinity — produces incorrect topology routing, and the job pays for it at every collective.\n\nThe first diagnostic move is always to measure the collective directly instead of inferring from job wall time. Run all_reduce_perf across the planned tensor sizes and world size before launching training. Compare against known-good baselines. With NCCL_DEBUG=INFO, check which transport was selected — if logs show NET/Socket where you expected NET/IB, you are in the wrong performance regime. On a healthy 8-GPU H100 NVSwitch node, a 1 GB AllReduce should complete in roughly 1.5 milliseconds. The same 1 GB across nodes on a healthy 400 Gbps fabric takes roughly 15 to 25 milliseconds. That 10x to 15x gap is calibration data, not arbitrary numbers. It tells you what to expect, and any result more than 20 percent below baseline should be treated as a topology or transport incident, not a framework mystery.\n\nIn training, the overlap between communication and computation is what determines whether collectives are a cost you can hide or a cost that dominates. PyTorch DDP fires AllReduce per bucket as gradients fill during the backward pass. With well-sized buckets — typically 5 to 25 MB — AllReduce for earlier buckets runs concurrently with backward computation for later layers. Good overlap means allreduce time divided by step time stays under about 0.15. When that ratio exceeds 0.30, communication is becoming the bottleneck. The most common cause of poor overlap is bucket_cap_mb set too large, forcing one huge AllReduce at the end of backward with no computation left to overlap with.\n\nFSDP follows a similar pattern. AllGather for the next compute unit begins while the current unit's forward computes. ReduceScatter fires while the previous unit's backward runs. The overlap only works when the framework knows the unit ordering in advance. Gradient accumulation complicates things further — during accumulation, gradients are not synchronized until the last micro-batch, so there is no compute left to overlap with the final AllReduce.\n\nCollective failure modes complete the picture, and they fall into two categories that are really the same problem at different severity. A slowdown means progress is happening on a weak path. A hang means one participant stopped making forward progress or a timeout expired. In both cases, the debugging approach is the same: verify communicator symmetry, check rank liveness, and confirm the chosen transport.\n\nThe most dangerous default NCCL behavior is that rank failure produces no error. All remaining ranks block at the next collective indefinitely. The job appears hung with no message. This is why production training must always set NCCL_TIMEOUT. Without it, a single dead rank turns an entire fleet of GPUs into an expensive space heater. With a timeout configured, the job crashes with an identifiable error, and restart can proceed.\n\nThe staff-level lesson is that collective communication is where topology mistakes, straggler behavior, and reliability problems become visible to the entire job. Strong operators treat collectives as the synchronization budget of the cluster. They benchmark before training. They monitor per-rank barrier time variance. They set timeouts. And when performance degrades, they check topology and transport before touching model code, because the most common cause of collective underperformance is not the algorithm — it is the path the algorithm was forced to use.",
+  "sections": [
+    {
+      "title": "Every Collective Is A Barrier",
+      "text": "All ranks must participate, and one slow rank delays the entire job. Collective performance is a uniformity problem as much as a bandwidth problem.",
+      "startPercent": 0
+    },
+    {
+      "title": "The NVLink-To-InfiniBand Gap",
+      "text": "900 GB/s intra-node versus 25-50 GB/s inter-node means one unintended cross-node hop can slow a collective by roughly an order of magnitude.",
+      "startPercent": 10
+    },
+    {
+      "title": "Ring Is Bandwidth-Optimal, Tree Is Latency-Optimal",
+      "text": "Ring AllReduce scales bandwidth to any world size but pays O(N) latency. Tree collectives win for small messages under about 1 MB with O(log N) steps.",
+      "startPercent": 20
+    },
+    {
+      "title": "NCCL's Five Layers",
+      "text": "API, algorithm selection, channel decomposition, transport selection, and protocol selection. Topology is detected at communicator creation — misconfiguration routes traffic through the wrong path permanently.",
+      "startPercent": 34
+    },
+    {
+      "title": "Measure The Collective Directly",
+      "text": "all_reduce_perf with NCCL_DEBUG=INFO reveals actual transport selection and bandwidth. A 1 GB AllReduce at 1.5 ms intra-node versus 15-25 ms inter-node calibrates expectations.",
+      "startPercent": 48
+    },
+    {
+      "title": "Overlap Hides Communication Cost",
+      "text": "DDP bucket AllReduce overlaps with backward computation. allreduce_time/step_time under 0.15 is healthy. Above 0.30 means communication is the bottleneck.",
+      "startPercent": 62
+    },
+    {
+      "title": "Hangs And Slowdowns Are The Same Family",
+      "text": "Both come from weak paths, dead ranks, or wrong transports. Always set NCCL_TIMEOUT — without it, one dead rank turns the entire fleet into an expensive space heater.",
+      "startPercent": 76
+    },
+    {
+      "title": "Treat Collectives As The Synchronization Budget",
+      "text": "Benchmark before training, monitor per-rank variance, set timeouts, and check topology before model code. The path determines performance more than the algorithm.",
+      "startPercent": 90
+    }
+  ]
+}

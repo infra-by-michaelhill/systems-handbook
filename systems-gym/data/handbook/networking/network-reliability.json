@@ -1,0 +1,143 @@
+{
+  "id": "networking/network-reliability",
+  "topic": "networking",
+  "pageId": "networking/network-reliability",
+  "pagePath": "networking/network-reliability.md",
+  "title": "Network Reliability",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "A TCP connection completes handshake but large responses stall while small responses succeed. Is this PMTUD blackholing, and how do you prove it quickly?",
+    "High retransmits appear without interface CRC errors. Is this congestion at a remote queue or a local hardware fault?",
+    "Why can a network incident evade \"up/down\" monitoring while still crushing p99 latency?",
+    "How do you distinguish asymmetric routing from stateful firewall failure in under 10 minutes?",
+    "What signals separate a BGP control-plane flap from a data-plane black hole?",
+    "How do you detect one-directional loss when only one side reports symptoms?",
+    "When does retransmission behavior indicate incast-driven collapse versus random packet corruption?",
+    "Which counters confirm partial optical/NIC degradation before complete link failure?",
+    "How do you triage correlated failures when multiple services break after one routing or firmware event?",
+    "What is the minimum reliable workflow to move from symptom to root cause without making the outage worse?"
+  ],
+  "rawMarkdown": "# Network Reliability\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A TCP connection completes handshake but large responses stall while small responses succeed. Is this PMTUD blackholing, and how do you prove it quickly?\n2. High retransmits appear without interface CRC errors. Is this congestion at a remote queue or a local hardware fault?\n3. Why can a network incident evade \"up/down\" monitoring while still crushing p99 latency?\n4. How do you distinguish asymmetric routing from stateful firewall failure in under 10 minutes?\n5. What signals separate a BGP control-plane flap from a data-plane black hole?\n6. How do you detect one-directional loss when only one side reports symptoms?\n7. When does retransmission behavior indicate incast-driven collapse versus random packet corruption?\n8. Which counters confirm partial optical/NIC degradation before complete link failure?\n9. How do you triage correlated failures when multiple services break after one routing or firmware event?\n10. What is the minimum reliable workflow to move from symptom to root cause without making the outage worse?\n\n## Mental Model\nNetwork reliability failures are usually multi-layer interactions:\n\n1. Physical/link issues (CRC, symbol errors, flap).\n2. Forwarding/routing issues (wrong next-hop, withdraw lag, asymmetry).\n3. Transport control effects (cwnd collapse, RTO storms, HOL blocking).\n4. Middlebox state problems (NAT/conntrack/firewall path affinity).\n\nThe dangerous class is the gray failure: packets still move, but not predictably enough for application SLOs.\n\n## Control Flow / Architecture\nFailure propagation chain (typical):\n\n1. Trigger event occurs (queue saturation, optics degradation, route change, firmware bug).\n2. Packet loss/latency becomes flow-specific or direction-specific.\n3. TCP/RDMA control loops react (retransmit, window reduction, timeout escalation).\n4. Application sees retries/timeouts, often misattributed to service code.\n5. Recovery depends on whether root cause is capacity, routing policy, or hardware quality.\n\nKey point:\n\n- identical symptoms at application layer (timeouts) can come from entirely different remediation paths.\n\n## Internal Mechanics\n### 1) Failure taxonomy\nHard failures:\n\n- link down, interface admin-down, device unreachable, immediate connection refused.\n- typically detectable by binary health checks.\n\nGray failures:\n\n- partial loss, per-flow latency spikes, intermittent retransmits, asymmetric paths.\n- often do not trigger simple \"host up\" monitoring.\n\nSilent black holes:\n\n- packets are forwarded into a path that drops without useful ICMP feedback.\n- connection may appear established while data never arrives.\n\nCorrelated failures:\n\n- one control/firmware/fabric event causes simultaneous faults across many nodes.\n- examples: bad BGP policy push, optics batch failure, switch firmware regression.\n\n### 2) Packet loss vs congestion: distinguishing signals\nCongestive loss pattern:\n\n- bursty drops near saturated queue.\n- often correlates with high egress utilization and queue depth.\n- ECN-capable paths show CE marks before hard drops.\n\nRandom/hardware loss pattern:\n\n- uncorrelated with load.\n- tied to physical/silicon anomalies (optic, cable, NIC, ASIC path, including occasional cosmic-ray bit flips).\n- retransmits appear without matching congestion signatures.\n\nHow to separate:\n\n- compare interface error counters (`rx_crc_errors`, `rx_frame_errors`, etc.) vs queue/drop counters.\n- CE marks with clean physical counters -> likely congestion.\n- physical errors without utilization pressure -> likely hardware path issue.\n\nRetransmit interpretation:\n\n- high retransmits + zero local interface errors: often remote congestion/drop.\n- retransmits + rising local errors: local hardware/link integrity issue.\n\nWhy distinction matters:\n\n- congestion fix: shaping, backpressure, QoS/ECN tuning, capacity.\n- hardware fix: replace optic/cable/NIC/port, adjust signal path.\n\n### 3) MTU and PMTUD failures\nFragmentation rules:\n\n- IPv4 routers may fragment when DF is not set.\n- IPv6 routers do not fragment in transit; source must adapt packet size.\n\nDF behavior:\n\n- modern TCP generally sets DF.\n- routers that cannot forward must return ICMP \"fragmentation needed\" (IPv4 type 3 code 4).\n\nPMTUD mechanism:\n\n- sender probes effective path MTU and adjusts MSS/segment size.\n- relies on ICMP feedback for classic PMTUD.\n\nPMTUD black hole:\n\n- ICMP blocked between bottleneck and sender.\n- SYN/SYN-ACK (small) succeeds, bulk data (large) is dropped silently.\n\nSymptoms:\n\n- handshake succeeds.\n- small payload requests succeed.\n- larger responses hang with retransmits and no explicit reject.\n\nDiagnosis:\n\n- `tracepath` to observe discovered MTU transitions.\n- `ping -M do -s <size>` sweep to find break point.\n- `tcpdump` to verify whether ICMP frag-needed/PTB messages are returning.\n\nFixes:\n\n- allow required ICMP control traffic through firewalls.\n- clamp MSS at choke points (`iptables -j TCPMSS --clamp-mss-to-pmtu`).\n- enforce consistent MTU across interfaces/tunnels/VLAN paths.\n- enable jumbo frames only when every hop supports them.\n\n### 4) Asymmetric routing\nDefinition:\n\n- forward path and return path use different network devices/links.\n\nCommon causes:\n\n- ECMP hash asymmetry across direction-specific 5-tuples.\n- divergent BGP policy on ingress/egress.\n- failover pairs (VRRP/HSRP-like) without symmetric state handling.\n\nWhy it breaks sessions:\n\n- stateful NAT/firewalls track one path.\n- return traffic via different state owner is dropped or reset.\n\nDiagnosis:\n\n- run traceroute/mtr from both endpoints.\n- compare observed hop/TTL signatures per direction.\n- correlate firewall hit counters per path/device.\n\nFix:\n\n- make path stateless when possible.\n- otherwise force symmetry with policy routing/source routing and consistent ECMP policy.\n\n### 5) TCP blackholes\nDefinition:\n\n- TCP session reaches `ESTABLISHED`, then payload path silently drops packets.\n\nCommon causes:\n\n- PMTUD failure.\n- route/ECMP change post-handshake.\n- stateful middlebox state loss.\n\nSymptoms:\n\n- `send()` succeeds (kernel buffer accepts data).\n- peer receives little/no data; `recv()` blocks.\n- no RST/ICMP, repeated retransmits until timeout (often 10+ minutes depending stack policy).\n\nDiagnosis:\n\n- packet capture confirms retransmit attempts and missing ACK progress.\n- `ss --tcp --info` shows retransmit growth/RTT backoff.\n- check contemporaneous route and conntrack state.\n\nLinux probing note:\n\n- Linux supports TCP MTU probing controls (`net.ipv4.tcp_mtu_probing`, `tcp_probe_interval`, `tcp_probe_threshold`) to mitigate some blackhole cases; behavior is workload/path dependent.\n\n### 6) Retransmission storms\nMechanism:\n\n- loss burst hits many flows simultaneously.\n- many flows enter timeout/recovery together.\n- effective throughput collapses as control traffic and backoff dominate.\n\nIncast:\n\n- fan-in to one receiver creates synchronized microbursts.\n- shallow switch buffers drop bursts before senders react.\n\nWhere seen:\n\n- distributed storage fan-in reads.\n- scatter-gather RPC.\n- collective patterns in AI/HPC (e.g., AllReduce phases under pressure).\n\nMitigations:\n\n- ECN before drop.\n- receiver/app flow control and request shaping.\n- per-connection RTO jitter (already present in Linux retry behavior) to avoid lockstep retries.\n- RDMA fabrics: DCQCN and queue management.\n\nCongestive collapse:\n\n- extreme state where retransmits consume link while useful goodput trends toward zero.\n\n### 7) Gray failure patterns\n- Partial link degradation: rising `rx_crc_errors`/`rx_frame_errors`, intermittent loss, no hard down event.\n- One-directional loss: only one direction drops; sender-side telemetry appears incomplete.\n- Route flapping: repeated withdraw/reannounce windows create intermittent blackholes.\n- Flapping LAG member: only flows hashed to unstable member fail intermittently.\n- Hardware rate limiting/firmware policing: throughput plateaus at unexpected threshold with low visible utilization elsewhere.\n\n### 8) Debugging workflow for network reliability\n1. Verify baseline reachability and where loss begins (`ping`, `traceroute`, `mtr`).\n2. Separate transport behavior from path behavior (`tcpdump`, retransmit/ACK progression).\n3. Inspect interface counters and soft drops (`ethtool -S`, `/proc/net/dev`, softnet/queue stats).\n4. Compare both directions from source and destination.\n5. Inspect conntrack and neighbor state for stale entries/path asymmetry.\n6. Correlate timing with routing events, maintenance actions, and hardware alerts.\n\n## Operational Relevance\n- Reliability engineering must optimize for partial-failure detectability, not only binary availability.\n- Queue management and routing policy discipline usually matter more than peak bandwidth specs.\n- The fastest remediation path depends on classifying failure correctly (congestion vs hardware vs state mismatch).\n- Runbooks should bias toward read-only evidence first; avoid config churn during ambiguous incidents.\n\n## Debugging / Failure Scenarios\n### 1) Handshake works, large payload hangs\n1. Suspect PMTUD blackhole first.\n2. Reproduce with DF ping size sweep.\n3. Check ICMP frag-needed visibility with tcpdump.\n4. Apply temporary MSS clamp, then fix firewall ICMP policy.\n\n### 2) p99 spikes with no host-down alerts\n1. Compare retransmits and CE marks versus interface physical errors.\n2. Identify whether issue is congestion or random loss.\n3. Verify queue saturation/hot links and ECMP skew.\n4. Confirm no LAG member flap or optic degradation.\n\n### 3) One-sided connection resets after routing maintenance\n1. Validate forward/return path symmetry.\n2. Check conntrack ownership/path and NAT state consistency.\n3. Examine ECMP member changes and hash remap impact.\n4. Drain/remap stateful paths before next topology change.\n\n### 4) Many services fail simultaneously after control-plane change\n1. Build event timeline: BGP updates, firmware jobs, switch changes.\n2. Identify common dependency (fabric segment, RR cluster, shared LB/NAT tier).\n3. Compare affected prefixes and path changes.\n4. Roll back smallest correlated change first.\n\n### 5) Intermittent errors isolated to subset of flows\n1. Check per-port/LAG-member counters.\n2. Map failing flows to hash bucket/path member.\n3. Disable suspect member or move traffic to validate hypothesis.\n4. Replace/repair degraded physical component.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# Connectivity/path\nping -c 20 <dst>\ntraceroute -n <dst>\nmtr -rwzbc 100 <dst>\ntracepath <dst>\n\n# PMTUD probing\nping -M do -s 1400 <dst>\nping -M do -s 1472 <dst>\n\n# Transport evidence\nss --tcp --info\ntcpdump -i <iface> -nn 'host <peer> and (tcp or icmp)'\n\n# Interface + driver counters\nip -s link\ncat /proc/net/dev\nethtool -S <iface>\n\n# Conntrack / neighbor state\nconntrack -S\nconntrack -L | head\nip neigh show\n```\n\nMetrics to track continuously:\n\n1. Retransmit rate by service and link segment.\n2. ECN CE mark rate (where enabled) vs drop/error counters.\n3. Per-interface CRC/frame/symbol errors.\n4. Queue drops and softnet drops.\n5. BGP flap/withdraw rates.\n6. Conntrack occupancy and insertion failures.\n\n## References\n- RFC 4821 (Packetization Layer PMTUD): https://www.rfc-editor.org/rfc/rfc4821\n- RFC 1191 (Classic PMTUD for IPv4): https://www.rfc-editor.org/rfc/rfc1191\n- Incast study (SIGCOMM 2008): \"Incast Congestion in Data Center Networks\": https://www.usenix.org/legacy/events/osdi08/tech/full_papers/nagle/nagle.pdf\n- DCTCP paper (SIGCOMM 2010): https://dl.acm.org/doi/10.1145/1851182.1851192\n- Verizon route leak incident analysis (Cloudflare): https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/\n- Brendan Gregg network performance/debugging resources: https://www.brendangregg.com/network.html\n- `tcpdump(8)` man page: https://man7.org/linux/man-pages/man8/tcpdump.8.html\n- `ethtool(8)` man page: https://man7.org/linux/man-pages/man8/ethtool.8.html\n- Linux conntrack kernel docs: https://docs.kernel.org/networking/nf_conntrack-sysctl.html\n- Linux conntrack documentation: https://conntrack-tools.netfilter.org/manual.html\n- MTR tool documentation: https://www.man7.org/linux/man-pages/man8/mtr.8.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Network Reliability on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Network Reliability is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Network Reliability is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-failure-taxonomy",
+      "title": "1) Failure taxonomy",
+      "level": 3
+    },
+    {
+      "id": "2-packet-loss-vs-congestion-distinguishing-signals",
+      "title": "2) Packet loss vs congestion: distinguishing signals",
+      "level": 3
+    },
+    {
+      "id": "3-mtu-and-pmtud-failures",
+      "title": "3) MTU and PMTUD failures",
+      "level": 3
+    },
+    {
+      "id": "4-asymmetric-routing",
+      "title": "4) Asymmetric routing",
+      "level": 3
+    },
+    {
+      "id": "5-tcp-blackholes",
+      "title": "5) TCP blackholes",
+      "level": 3
+    },
+    {
+      "id": "6-retransmission-storms",
+      "title": "6) Retransmission storms",
+      "level": 3
+    },
+    {
+      "id": "7-gray-failure-patterns",
+      "title": "7) Gray failure patterns",
+      "level": 3
+    },
+    {
+      "id": "8-debugging-workflow-for-network-reliability",
+      "title": "8) Debugging workflow for network reliability",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-handshake-works-large-payload-hangs",
+      "title": "1) Handshake works, large payload hangs",
+      "level": 3
+    },
+    {
+      "id": "2-p99-spikes-with-no-host-down-alerts",
+      "title": "2) p99 spikes with no host-down alerts",
+      "level": 3
+    },
+    {
+      "id": "3-one-sided-connection-resets-after-routing-maintenance",
+      "title": "3) One-sided connection resets after routing maintenance",
+      "level": 3
+    },
+    {
+      "id": "4-many-services-fail-simultaneously-after-control-plane-change",
+      "title": "4) Many services fail simultaneously after control-plane change",
+      "level": 3
+    },
+    {
+      "id": "5-intermittent-errors-isolated-to-subset-of-flows",
+      "title": "5) Intermittent errors isolated to subset of flows",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

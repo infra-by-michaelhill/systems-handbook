@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-hybrid-and-bare-metal",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/hybrid-and-bare-metal",
+  "pagePath": "cloud-infrastructure/hybrid-and-bare-metal.md",
+  "title": "Hybrid And Bare Metal",
+  "estimatedDuration": "7m",
+  "script": "This lesson explains hybrid infrastructure as one operating model stretched across different control boundaries. Cloud gives elastic capacity and managed primitives. Bare metal gives tighter control over topology, firmware, network behavior, and steady-state economics for high-performance fleets. The hard problem is not running workloads in two places. The hard problem is keeping them coherent enough that operators can reason across both.\n\nThe consistency points matter more than identical tooling. Identity, artifact versioning, config schema, telemetry labels, rollout semantics, and incident workflow must stay aligned. If each environment evolves different trust models, different discovery logic, and different rollback expectations, you do not have a hybrid platform. You have two separate platforms that happen to share a company name.\n\nBare metal tends to become necessary earlier for GPU and HPC work because topology and interconnect behavior are not side details. Cloud-side failure modes are usually control-plane delay, quota, and regional capacity. Bare-metal-side failure modes are provisioning drift, firmware instability, and self-managed control-plane outages. Hybrid operators need to know which failures are provider-bounded and which are fully self-owned.\n\nThe right design goal is coherence, not sameness. Operators should be able to answer the same questions in both environments: who is this workload, which artifact is running, what config version is applied, how does it discover dependencies, and what is the rollback path?",
+  "sections": [
+    {
+      "title": "One Model Across Two Environments",
+      "text": "Hybrid only works when cloud and bare metal still feel like one platform at the levels of identity, config, rollout, and observability.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Bare Metal Changes The Math",
+      "text": "GPU topology, firmware control, interconnect behavior, and steady-state cost often push AI and HPC teams toward bare metal sooner than ordinary services.",
+      "startPercent": 38
+    },
+    {
+      "title": "Coherence Over Sameness",
+      "text": "The goal is not identical tooling everywhere. It is consistent decision models and failure handling across both cloud-managed and self-managed fleets.",
+      "startPercent": 74
+    }
+  ]
+}

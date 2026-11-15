@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-foundations",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/foundations",
+  "pagePath": "cloud-infrastructure/foundations.md",
+  "title": "Cloud Infrastructure Foundations",
+  "estimatedDuration": "8m",
+  "script": "This lesson is the baseline for thinking clearly about cloud infrastructure. The useful mental model is not a list of AWS products. It is three overlapping domains: failure domains, trust domains, and cost domains.\n\nFailure domains tell you where an outage can stay contained or spread. Region, Availability Zone, account, VPC, subnet, and node are not just labels. They are the shape of your blast radius. Trust domains tell you which parts of the system the provider secures and which parts remain your responsibility. Cost domains tell you whether you are paying by the hour, by the request, by the gigabyte, or by a commitment.\n\nGood cloud design is mostly about choosing the right failure boundary, the right responsibility boundary, and the right purchase model for the workload. A private subnet is a routing property, not a guarantee of safety. A managed service is not automatically cheaper, but it may be the lower total operating cost if it removes patching, failover, and backup toil. Spot capacity is only cheap when interruption is cheap.\n\nWhen something fails, work in a useful order. First ask which failure domain is involved. Then ask whether the problem belongs to provider responsibility or customer configuration. Then ask what cost or topology choices made the system fragile or expensive. That sequence is much faster than treating every cloud issue as a generic platform mystery.",
+  "sections": [
+    {
+      "title": "Three Domains",
+      "text": "Cloud infrastructure decisions are really decisions about failure boundaries, trust boundaries, and billing boundaries.",
+      "startPercent": 0
+    },
+    {
+      "title": "Topology And Responsibility",
+      "text": "Regions, Availability Zones, subnets, and managed-service choices determine what survives automatically, what you still own, and what turns into operator toil.",
+      "startPercent": 34
+    },
+    {
+      "title": "Operational Decision Model",
+      "text": "When incidents or bills spike, separate provider failure from customer misconfiguration and separate low sticker price from low cost per successful outcome.",
+      "startPercent": 68
+    }
+  ]
+}

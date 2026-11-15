@@ -1,0 +1,26 @@
+{
+  "id": "hardware-storage-hardware",
+  "topic": "hardware",
+  "pageId": "hardware/storage-hardware",
+  "pagePath": "hardware/storage-hardware.md",
+  "title": "Storage Hardware",
+  "estimatedDuration": "8m",
+  "script": "Flash storage is a translation system, not a direct-address medium. The host sends logical block requests, and controller firmware maps them onto physical NAND pages and blocks while garbage collection and wear leveling continuously rearrange data underneath.\n\nThat is why storage performance is state-dependent. A fresh drive and a steady-state drive can behave very differently. Fill level, free-block availability, queue depth, temperature, and write pattern all change tail latency and throughput. Moderate average utilization can hide background garbage collection or write amplification that periodically spikes latency.\n\nThe operationally useful concepts are write amplification, over-provisioning, queue-pair mapping, and media health. Over-provisioning buys the controller more flexibility and usually improves endurance and latency stability. NVMe queue structure lets storage scale well, but only if queue and core mapping are sensible. SMART and NVMe logs tell you whether you are dealing with host path issues, thermal stress, controller trouble, or wear-out risk.\n\nThe practical lesson is to stop treating SSDs as uniform fast disks. They are complex state machines, and many mysterious checkpoint or database regressions are really controller or translation-layer behavior surfacing under workload stress.",
+  "sections": [
+    {
+      "title": "Flash Has Hidden State",
+      "text": "Logical host writes are translated through the FTL onto NAND media, so drive behavior changes with fill level, free space, and internal maintenance pressure.",
+      "startPercent": 0
+    },
+    {
+      "title": "Steady State Matters More Than Fresh Benchmarks",
+      "text": "Garbage collection, write amplification, and thermal conditions often determine real production latency better than headline throughput numbers do.",
+      "startPercent": 36
+    },
+    {
+      "title": "Observe The Controller, Not Just The Host",
+      "text": "Queue mapping, SMART logs, and media-health signals help separate host-path trouble from controller, firmware, or endurance problems.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "id": "networking/time-synchronization",
+  "topic": "networking",
+  "pageId": "networking/time-synchronization",
+  "pagePath": "networking/time-synchronization.md",
+  "title": "Time Synchronization",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md",
+    "linux/timekeeping-and-clocks.md"
+  ],
+  "keyQuestions": [
+    "When is NTP good enough, and when does a system need PTP-grade time discipline?",
+    "Why do distributed incidents become much harder to reconstruct when clocks drift only a few milliseconds?",
+    "How do offset, skew, and jitter differ operationally?",
+    "What parts of the stack determine timestamp quality on a host?",
+    "How do network asymmetry and queueing distort time-sync accuracy?",
+    "Why can a healthy-looking sync daemon still produce misleading timestamps?",
+    "Which workloads require hardware timestamping or NIC-assisted clocks?",
+    "How do you validate time quality instead of merely checking that a daemon is running?"
+  ],
+  "rawMarkdown": "# Time Synchronization\n\n## Key Questions\n1. When is NTP good enough, and when does a system need PTP-grade time discipline?\n2. Why do distributed incidents become much harder to reconstruct when clocks drift only a few milliseconds?\n3. How do offset, skew, and jitter differ operationally?\n4. What parts of the stack determine timestamp quality on a host?\n5. How do network asymmetry and queueing distort time-sync accuracy?\n6. Why can a healthy-looking sync daemon still produce misleading timestamps?\n7. Which workloads require hardware timestamping or NIC-assisted clocks?\n8. How do you validate time quality instead of merely checking that a daemon is running?\n\n## Mental Model\nTime synchronization is not one number called “correct time.” It is a control loop that tries to align local clocks with a reference while minimizing offset and rate error. The real operational question is whether the resulting timestamps are accurate enough for the system’s needs: causal reconstruction, security token validity, distributed database correctness, market-data ordering, or cross-node performance measurement.\n\n## Control Flow / Architecture\nTime path:\n\n1. host obtains reference from NTP, PTP grandmaster, or local clock source\n2. daemon measures offset and delay\n3. kernel or hardware clock is disciplined\n4. applications read time from system or monotonic clocks\n5. logs, traces, deadlines, and protocols rely on those timestamps\n\nImportant clock layers:\n- wall clock\n- monotonic clock\n- NIC or PHC hardware clock\n- reference source and network path\n\n## Internal Mechanics\n### NTP versus PTP\n- NTP:\n  - good for general-purpose fleet synchronization\n  - millisecond to sub-millisecond range depending on network quality\n- PTP:\n  - better when sub-millisecond or microsecond accuracy matters\n  - often uses hardware timestamping and grandmaster clocks\n\n### Offset, skew, jitter\n- offset:\n  - current difference from reference\n- skew:\n  - difference in rate of clock progression\n- jitter:\n  - short-term variability in timing measurements\n\nLarge skew means the clock keeps wandering. Large jitter means measurements are noisy even if average offset seems small.\n\n### Sources of bad time\n- asymmetric network paths\n- queueing in switches or hosts\n- unstable oscillators\n- virtualization layers\n- TSC instability or frequency changes\n- reference source failures\n\n### Application implications\n- tracing and logs need consistent wall time\n- timeout logic and benchmarking should use monotonic time\n- distributed ordering systems may require tighter bounds than human-visible services\n\n## Operational Relevance\n- Poor time discipline makes incident reconstruction and audit trails unreliable.\n- Time quality matters directly for low-latency measurement, leader leases, certificate validity, and distributed commit protocols.\n- HPC and AI clusters may not need exchange-grade timing everywhere, but they do need enough discipline to debug cross-node behavior and correlate failures cleanly.\n\n## Debugging / Failure Scenarios\n### Scenario: logs from different hosts contradict each other\n- Check:\n  - wall-clock offset\n  - sync source health\n  - whether hosts are using monotonic or wall timestamps inconsistently\n\n### Scenario: PTP daemon healthy, but latency measurements are noisy\n- Likely timestamp quality issue:\n  - no hardware timestamping\n  - network asymmetry\n  - busy host or NIC queueing\n\n### Scenario: only one rack shows time anomalies\n- Treat as a network or reference-distribution problem, not just a daemon issue.\n\n## Observability\n- offset from reference\n- frequency correction or skew\n- sync state changes\n- source quality and failover\n- PHC versus system clock delta\n- timestamp error bounds where available\n\nHigh-signal evidence:\n- current offset and jitter, not just “synchronized=true”\n- reference source used\n- hardware timestamping enabled state\n\n## References\n- [linux/timekeeping-and-clocks.md](../linux/timekeeping-and-clocks.md)\n- [distributed-systems/consistency-models.md](../distributed-systems/consistency-models.md)\n- [observability/distributed-tracing.md](../observability/distributed-tracing.md)\n- [systems-programming/benchmarking-and-latency-measurement.md](../systems-programming/benchmarking-and-latency-measurement.md)\n- NTP and PTP implementation documentation used in your environment\n\n## Labs\n- Design prompt: define the time-quality requirements for three classes of systems you operate, including acceptable offset, jitter, and measurement source.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "ntp-versus-ptp",
+      "title": "NTP versus PTP",
+      "level": 3
+    },
+    {
+      "id": "offset-skew-jitter",
+      "title": "Offset, skew, jitter",
+      "level": 3
+    },
+    {
+      "id": "sources-of-bad-time",
+      "title": "Sources of bad time",
+      "level": 3
+    },
+    {
+      "id": "application-implications",
+      "title": "Application implications",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-logs-from-different-hosts-contradict-each-other",
+      "title": "Scenario: logs from different hosts contradict each other",
+      "level": 3
+    },
+    {
+      "id": "scenario-ptp-daemon-healthy-but-latency-measurements-are-noisy",
+      "title": "Scenario: PTP daemon healthy, but latency measurements are noisy",
+      "level": 3
+    },
+    {
+      "id": "scenario-only-one-rack-shows-time-anomalies",
+      "title": "Scenario: only one rack shows time anomalies",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

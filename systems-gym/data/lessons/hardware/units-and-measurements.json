@@ -1,0 +1,41 @@
+{
+  "id": "hardware-units-and-measurements",
+  "topic": "hardware",
+  "pageId": "hardware/units-and-measurements",
+  "pagePath": "hardware/units-and-measurements.md",
+  "title": "Units and Measurements",
+  "estimatedDuration": "7m",
+  "script": "Every piece of systems reasoning rests on units. Latency, bandwidth, capacity, power. Get the units wrong and every calculation downstream is corrupted. People confuse gigabits per second with gigabytes per second and make eightfold errors in capacity planning. They buy a one-terabyte SSD and wonder where seventy gigabytes went. Units are the invisible layer where mistakes silently enter your analysis and never leave.\n\nThe latency hierarchy is the most important mental model in systems performance. It spans six orders of magnitude. An L1 cache hit takes about one nanosecond. At three gigahertz, one clock cycle is 0.33 nanoseconds, so an L1 hit is roughly three cycles. L2 is about four nanoseconds. L3 is ten to forty. DRAM is sixty to a hundred nanoseconds, and remote NUMA access can hit two hundred. That is already a hundred-fold range inside the processor. Now jump to storage: an NVMe SSD random read is fifty to a hundred microseconds, a thousand times slower than DRAM. A spinning disk seek is five to ten milliseconds. A cross-continent network round trip is thirty to a hundred fifty milliseconds. When someone says an operation takes one millisecond, you should instantly know that is a million nanoseconds and about a thousand NVMe reads. That calibration is what the latency ladder gives you.\n\nNow the conversion that causes the most confusion: bits versus bytes. Network bandwidth is quoted in bits per second. Storage and memory bandwidth use bytes per second. The ratio is eight. A hundred-gigabit Ethernet link delivers 12.5 gigabytes per second. A four-hundred-gigabit link is fifty gigabytes per second. Someone sees a four-hundred-gig network and a storage array doing forty gigabytes per second and thinks the network is ten times faster. It is not. The network is fifty gigabytes per second, so the real ratio is about 1.25. That eightfold confusion has led to bad purchasing decisions and wrong architecture choices more times than anyone wants to admit.\n\nThe second trap is SI versus IEC prefixes. Storage vendors use decimal: one terabyte equals exactly one trillion bytes. Operating systems report binary: one tebibyte is two to the fortieth, about 1.1 trillion bytes. Format that one-terabyte SSD and the OS shows roughly 931 gibibytes. The seven percent gap is not rounding error, it is two unit systems colliding. At petabyte scale it becomes tens of terabytes of phantom missing capacity. Simple rule: df and free output is binary, vendor spec sheets are decimal. Always know which system you are reading.\n\nPut bandwidth in context for quick sanity checks. DDR5 memory does about seventy-five gigabytes per second. An H100 GPU with HBM3 does over eight hundred. NVLink provides nine hundred bidirectional. PCIe 5.0 at sixteen lanes gives sixty-four. A single NVMe Gen 4 drive does about seven. When someone says their application is bandwidth-limited, ask: limited by which layer? Seven gigabytes per second is one NVMe drive saturated but only ten percent of memory bandwidth. Fifty gigabytes per second could be network-limited on a four-hundred-gig link but well within HBM capacity.\n\nHere is the habit to take away. Before you trust any performance claim, do three checks. First, are the units bits or bytes? Divide or multiply by eight. Second, is the capacity decimal or binary? Apply the seven percent correction. Third, does the number land in the right order of magnitude on the latency ladder or bandwidth hierarchy? If someone claims NVMe read latency of five nanoseconds, that is cache territory, not storage. If someone says their network does a hundred gigabytes per second on a hundred-gig link, they confused bits and bytes. Fast unit math is the cheapest debugging tool you will ever have.",
+  "sections": [
+    {
+      "title": "Units as Foundation",
+      "text": "Every systems calculation rests on units. Get them wrong and all downstream reasoning is silently corrupted, from capacity planning to incident analysis.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Latency Ladder",
+      "text": "From an L1 cache hit at one nanosecond to a cross-continent round trip at a hundred fifty milliseconds, the latency hierarchy spans six orders of magnitude. Instant calibration against this ladder catches bad assumptions fast.",
+      "startPercent": 14
+    },
+    {
+      "title": "Bits Versus Bytes",
+      "text": "Networks quote bits per second, storage and memory quote bytes. The eightfold conversion is the single most common source of unit errors in systems work. A four-hundred-gigabit link is fifty gigabytes per second, not four hundred.",
+      "startPercent": 35
+    },
+    {
+      "title": "SI Versus IEC: The Seven Percent Trap",
+      "text": "Vendors use decimal terabytes, operating systems report binary tebibytes. A one-terabyte SSD shows as 931 GiB, and at petabyte scale the gap becomes tens of terabytes of phantom missing capacity.",
+      "startPercent": 52
+    },
+    {
+      "title": "The Bandwidth Hierarchy",
+      "text": "DDR5 at seventy-five gigabytes per second, HBM3 at over eight hundred, NVLink at nine hundred, PCIe 5.0 x16 at sixty-four, NVMe Gen 4 at seven. Knowing the hierarchy lets you instantly identify which layer is the real bottleneck.",
+      "startPercent": 68
+    },
+    {
+      "title": "Three Quick Checks",
+      "text": "Before trusting any performance claim: are the units bits or bytes, is the capacity decimal or binary, and does the number land in the right order of magnitude? Fast unit math is the cheapest debugging tool you will ever have.",
+      "startPercent": 87
+    }
+  ]
+}

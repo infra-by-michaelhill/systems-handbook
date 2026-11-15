@@ -1,0 +1,143 @@
+{
+  "id": "linux/network-stack-internals",
+  "topic": "linux",
+  "pageId": "linux/network-stack-internals",
+  "pagePath": "linux/network-stack-internals.md",
+  "title": "Network Stack Internals",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "Walk through the receive path of a TCP packet from NIC DMA to userspace `recv()` and identify the main CPU cost centers.",
+    "Why can one overloaded CPU become a network bottleneck even on a multi-queue NIC, and how do RPS/RFS change that behavior?",
+    "When does `skb_clone()` avoid copies, and when does `skb_cow()` force copy-on-write that increases latency?",
+    "Why does `SO_RCVBUF` tuning directly impact high-BDP WAN throughput, and how does kernel autotuning interact with manual limits?",
+    "How do SYN queue pressure and accept queue pressure fail differently, and which counters distinguish them?",
+    "Why does `SO_REUSEPORT` improve accept scalability, and when do you need `BPF_PROG_TYPE_SK_REUSEPORT` for custom distribution?",
+    "How do GRO, TSO, and GSO reduce per-packet overhead at different pipeline stages?",
+    "When should packet policy live in netfilter/nftables versus tc/XDP versus full bypass (DPDK/AF_XDP)?",
+    "How do conntrack and large rulesets impact tail latency on busy gateways?",
+    "Which node-level metrics quickly separate NIC drops, softirq backlog, socket pressure, and TCP retransmission problems?"
+  ],
+  "rawMarkdown": "# Network Stack Internals\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Walk through the receive path of a TCP packet from NIC DMA to userspace `recv()` and identify the main CPU cost centers.\n2. Why can one overloaded CPU become a network bottleneck even on a multi-queue NIC, and how do RPS/RFS change that behavior?\n3. When does `skb_clone()` avoid copies, and when does `skb_cow()` force copy-on-write that increases latency?\n4. Why does `SO_RCVBUF` tuning directly impact high-BDP WAN throughput, and how does kernel autotuning interact with manual limits?\n5. How do SYN queue pressure and accept queue pressure fail differently, and which counters distinguish them?\n6. Why does `SO_REUSEPORT` improve accept scalability, and when do you need `BPF_PROG_TYPE_SK_REUSEPORT` for custom distribution?\n7. How do GRO, TSO, and GSO reduce per-packet overhead at different pipeline stages?\n8. When should packet policy live in netfilter/nftables versus tc/XDP versus full bypass (DPDK/AF_XDP)?\n9. How do conntrack and large rulesets impact tail latency on busy gateways?\n10. Which node-level metrics quickly separate NIC drops, softirq backlog, socket pressure, and TCP retransmission problems?\n\n## Mental Model\nLinux networking is a staged pipeline with explicit ownership boundaries:\n\n1. NIC + driver move packets using DMA rings.\n2. Softirq/NAPI code converts NIC work into kernel packet objects (`sk_buff`) and protocol processing.\n3. Transport and socket layers manage flow control, retransmission, and buffering.\n4. Queueing/policy layers (netfilter, tc, XDP, qdiscs) shape, filter, and steer traffic.\n5. Userspace consumes/produces data via sockets, with optional bypass paths for extreme rates.\n\nOperationally, packet drops and latency spikes usually come from overload at one stage (RX ring, softnet backlog, conntrack table, qdisc queue, socket buffers), not from \"the network\" as a whole.\n\n## Control Flow / Architecture\nReceive path (simplified):\n\n1. NIC receives frame and DMAs it into RX ring memory.\n2. Driver schedules packet processing:\n   - Legacy interrupt-heavy path (`netif_rx`) for immediate handoff.\n   - NAPI poll path (preferred) for batched processing under load.\n3. Packet may be handled by XDP before `sk_buff` allocation.\n4. Driver builds/attaches `sk_buff`, optional GRO coalescing happens.\n5. `netif_receive_skb()` dispatches by protocol.\n6. IPv4 path: `ip_rcv()` -> `tcp_v4_rcv()` (or UDP/other handlers).\n7. Socket receive queue is filled; process wakes and calls `recv()`.\n\nTransmit path (simplified):\n\n1. Application `send()`/`write()` enters `tcp_sendmsg()`.\n2. TCP builds segments and applies congestion/window logic.\n3. IP output path handles routing/headers.\n4. `dev_queue_xmit()` enqueues to qdisc/driver TX queue.\n5. NIC transmits frames, possibly using TSO offload.\n\n## Internal Mechanics\n### 1) `sk_buff` (`skb`)\n`sk_buff` is the kernel's packet descriptor. It tracks metadata and references packet bytes (not always a flat copy).\n\nKey fields to reason about:\n\n- `head`, `data`, `tail`, `end`: pointer bounds for buffer headroom/payload/tailroom.\n- `len`: logical packet length.\n- `protocol`: L3 protocol (`ETH_P_IP`, etc.).\n- `dev`: associated `net_device`.\n- `cb[48]`: per-layer control scratchpad reused by subsystems.\n\nNon-linear payloads:\n\n- Large packets can be represented as fragments (`skb_frag_t`) pointing to page fragments.\n- Enables scatter-gather DMA and reduces copy cost.\n\nCopy behavior:\n\n- `skb_clone()`: clones metadata and shares underlying data pages (refcounted).\n- `skb_copy()`: deep copy of data + metadata.\n- `skb_cow()`: copy-on-write when a shared skb must be modified.\n\nZero-copy direction:\n\n- RX: NIC DMA writes into memory pages; skb references those pages.\n- TX: with offloads/zero-copy APIs, kernel can reference user or page-backed buffers instead of copying each packet payload.\n\n### 2) Receive path details (NAPI, GRO, steering, XDP)\nNAPI:\n\n- Under load, driver disables frequent interrupts and uses `poll()` budgeted loops.\n- Batch processing reduces interrupt storms and cache thrash.\n- `netif_rx` path exists, but modern high-rate drivers are primarily NAPI-driven.\n- Common poll budgets are intentionally finite. A NAPI poll weight of `64` packets and a host-wide `net.core.netdev_budget` around `300` packets per softirq cycle are common anchor values. Repeated budget exhaustion raises latency before the link itself is saturated.\n\nRing-size intuition:\n\n- NIC RX/TX rings are often configured in the `256-4096` entry range\n- too small and bursts overflow the ring\n- too large and latency-sensitive traffic can sit behind oversized batches\n\nGRO (Generic Receive Offload):\n\n- Coalesces packets from same flow before upper-layer processing.\n- Cuts per-packet overhead (fewer protocol traversals/allocations).\n- Increases burst size delivered upward, which can affect latency under some workloads.\n\nSteering:\n\n- RPS (Receive Packet Steering): hashes flows and enqueues processing on selected CPUs.\n- RFS (Receive Flow Steering): tries to align packet processing with CPU where consuming app thread runs.\n- Useful when hardware RSS alone does not align flow-to-core locality.\n\nCritical call chain:\n\n- `netif_receive_skb()` -> `ip_rcv()` -> `tcp_v4_rcv()` -> socket queue.\n\nXDP placement:\n\n- XDP hook runs before skb allocation in driver path.\n- Best for early drop/redirect and high-rate filtering.\n\n### 3) Transmit path details (TSO/GSO)\nTransmit chain:\n\n- `send()` -> `tcp_sendmsg()` -> TCP segmentation logic -> `ip_output()` -> `dev_queue_xmit()` -> NIC driver.\n\nOffload behavior:\n\n- TSO (TCP Segmentation Offload): stack hands large segments to NIC; NIC emits MTU-sized frames.\n- GSO (Generic Segmentation Offload): software fallback when NIC lacks TSO capability.\n\nWhy this matters:\n\n- Fewer packets through expensive stack layers means lower CPU/pps overhead.\n- Misconfigured/off-disabled offloads can cause sudden CPU spikes at same throughput.\n\n### 4) Socket buffers and throughput math\nSocket memory knobs:\n\n```bash\ncat /proc/sys/net/core/rmem_default\ncat /proc/sys/net/core/rmem_max\ncat /proc/sys/net/core/wmem_default\ncat /proc/sys/net/core/wmem_max\ncat /proc/sys/net/ipv4/tcp_rmem\ncat /proc/sys/net/ipv4/tcp_wmem\n```\n\nSemantics:\n\n- `setsockopt(SO_RCVBUF/SO_SNDBUF)` user value is internally doubled by kernel bookkeeping/accounting rules.\n- TCP autotuning expands buffers within min/default/max (`tcp_rmem`, `tcp_wmem`) based on RTT and bandwidth signals.\n\nPractical defaults to remember:\n\n- `net.core.rmem_default` is often around `208 KiB`\n- tuned `rmem_max` and `wmem_max` values are often in the multi-megabyte range\n\nCapacity rule:\n\n- Required buffer is approximately BDP (`bandwidth * RTT`).\n- If socket windows are below BDP, throughput is capped even when link capacity is available.\n\n### 5) TCP kernel behavior: queues, states, and controls\nState machine includes:\n\n- `LISTEN`, `SYN_SENT`, `SYN_RECV`, `ESTABLISHED`, `FIN_WAIT1`, `FIN_WAIT2`, `CLOSE_WAIT`, `CLOSING`, `LAST_ACK`, `TIME_WAIT`, `CLOSED`.\n\nListen path internals:\n\n- SYN queue: half-open handshakes.\n- Accept queue: fully established connections pending `accept()`.\n- `listen(backlog)` and kernel caps determine effective queue depth.\n\nSYN flood controls:\n\n```bash\ncat /proc/sys/net/ipv4/tcp_syncookies\n```\n\nTIME_WAIT:\n\n- Holds closed connection tuple for around 2*MSL to prevent delayed-packet confusion.\n- `SO_REUSEADDR` and `tcp_tw_reuse` change reuse behavior, but aggressive tuning can break assumptions in NAT/load-balanced environments.\n\nCongestion control:\n\n```bash\nsysctl net.ipv4.tcp_congestion_control\nsysctl net.ipv4.tcp_available_congestion_control\n```\n\n- CUBIC is common default; BBR and Reno are alternatives depending on path characteristics.\n\nNagle:\n\n- Nagle coalesces small sends to reduce tiny-packet overhead.\n- `TCP_NODELAY` disables it for latency-sensitive RPC/market-data style traffic.\n\n### 6) Netfilter and nftables\nNetfilter hook points:\n\n- `PREROUTING`, `INPUT`, `FORWARD`, `OUTPUT`, `POSTROUTING`.\n\niptables vs nftables:\n\n- iptables: legacy rule chains and match/target model.\n- nftables: unified ruleset model with sets/maps plus an internal expression VM/JIT path, with better rule management and scaling characteristics.\n\nConntrack/NAT:\n\n- Conntrack tracks flow state; table pressure causes drops and latency spikes.\n- Sizing knob:\n\n```bash\ncat /proc/sys/net/netfilter/nf_conntrack_max\n```\n\n- NAT operations (`SNAT`, `DNAT`, `MASQUERADE`) are netfilter transformations over tracked flows.\n\nPerformance note:\n\n- Long linear rulesets or overloaded conntrack can dominate CPU in busy gateways.\n- For very high packet rates, move simple early policy to XDP/tc where possible.\n\n### 7) Traffic Control (`tc`)\nqdiscs and their role:\n\n- `pfifo_fast`: historical default FIFO behavior.\n- `fq` / `fq_codel`: fairness + queue management (common modern defaults vary by distro/kernel).\n- `htb`: hierarchical shaping.\n- `tbf`: token-bucket rate limiting.\n\nBasic operations:\n\n```bash\n# Fair queue default\ntc qdisc add dev eth0 root fq\n# or fq_codel\ntc qdisc add dev eth0 root fq_codel\n\n# HTB shaping + class + filter example\ntc qdisc add dev eth0 root handle 1: htb default 10\ntc class add dev eth0 parent 1: classid 1:10 htb rate 5gbit ceil 5gbit\ntc filter add dev eth0 protocol ip parent 1: prio 1 u32 match ip dport 443 0xffff flowid 1:10\n```\n\n`tc` supports shaping, policing, and classification chains (`tc class add`, `tc filter add`).\n\neBPF in tc:\n\n- `cls_bpf` filters can classify, drop, rewrite, or redirect packets at ingress/egress qdisc hooks.\n\n### 8) `SO_REUSEPORT`\n`SO_REUSEPORT` lets multiple sockets bind the same `ip:port`.\n\nBenefits:\n\n- Kernel hashes incoming flows across listener sockets.\n- Reduces accept lock contention in multi-thread/multi-process servers.\n- Improves cache locality when each worker owns its socket.\n\nAdvanced:\n\n- `BPF_PROG_TYPE_SK_REUSEPORT` can override default hash distribution for custom steering (for example, tenant-aware or CPU-aware selection).\n\n### 9) Kernel bypass and selective bypass\nDPDK:\n\n- User-space drivers via UIO/VFIO, hugepages for mbufs, polling loop design.\n- Avoids kernel network stack entirely for max packet rate and deterministic latency.\n- Common in telecom, HFT, and high-throughput edge systems.\n\nXDP and AF_XDP:\n\n- XDP keeps processing in kernel driver path with low overhead.\n- AF_XDP redirects selected flows to user-space sockets for targeted bypass without full DPDK architecture.\n\nRDMA:\n\n- RDMA NICs provide remote memory access with minimal CPU and kernel networking path involvement.\n- Widely used in HPC and high-performance storage fabrics.\n\n## Operational Relevance\n- AI/GPU clusters: network microbursts and retransmits can look like storage or scheduler stalls at job level; stack-level counters disambiguate quickly.\n- HPC and quant: tail latency is often dominated by queueing/softirq/core-locality effects, not link bandwidth.\n- Distributed control planes: conntrack or nftables mis-sizing can fail entire clusters under rolling deploy spikes.\n- Multi-tenant environments: steering (`RSS/RPS/RFS/SO_REUSEPORT`) and qdisc policy determine whether one noisy flow degrades all tenants.\n\n## Debugging / Failure Scenarios\n### 1) High packet drops on one node\nGoal: identify whether drops happen at NIC, softnet backlog, qdisc, or TCP retransmit layer.\n\n```bash\nip -s link\nethtool -S eth0\ncat /proc/net/softnet_stat\nss -s\nnetstat -s\ntc -s qdisc show dev eth0\n```\n\nInterpretation shortcuts:\n\n- NIC RX drop/error counters rising: ring size/driver/NIC issue.\n- `softnet_stat` drops/time_squeeze rising: CPU softirq saturation.\n- qdisc drops rising: egress queue pressure/shaping mismatch.\n- TCP retransmits rising with low drops: congestion/path quality issue.\n- `rx_missed_errors > 0` or similar ring-overflow counters in `ethtool -S` usually mean the NIC/driver could not drain RX rings fast enough, not that the upstream network is inherently lossy.\n\n### 2) Service accepts slowly under connection storms\nGoal: determine queue pressure and listener scaling issues.\n\n```bash\nss -lntp\nss -s\nsysctl net.core.somaxconn\nsysctl net.ipv4.tcp_max_syn_backlog\n```\n\nActions:\n\n- Validate app `listen(backlog)` vs kernel caps.\n- Enable/tune `SO_REUSEPORT` with one listener per worker/core.\n- Evaluate SYN cookie behavior during spikes.\n\n### 3) Throughput lower than line rate on long-RTT links\nGoal: test if socket/window sizing is below BDP.\n\n```bash\nsysctl net.ipv4.tcp_rmem\nsysctl net.ipv4.tcp_wmem\nsysctl net.core.rmem_max\nsysctl net.core.wmem_max\nss -ti dst <peer_ip>\n```\n\nIf cwnd/windows are capped below BDP, raise limits and retest.\n\n### 4) Firewall path consumes too much CPU\nGoal: isolate packet filtering and conntrack overhead.\n\n```bash\nnft list ruleset\ncat /proc/sys/net/netfilter/nf_conntrack_max\ncat /proc/sys/net/netfilter/nf_conntrack_count\nperf top -a\n```\n\nIf hot functions are conntrack or rule traversal, reduce rule depth, aggregate with sets/maps, or move early-drop logic to XDP/tc.\n\n## Observability\nCore commands:\n\n```bash\nss -tulpen             # socket state\nss -s                  # summary stats\nnetstat -s             # protocol statistics (TCP errors, retransmits)\nip -s link             # NIC packet/error counters\nethtool -g eth0        # ring sizes\nethtool -l eth0        # RSS queue count\nethtool -S eth0        # NIC driver statistics\ncat /proc/net/dev      # per-interface stats\ncat /proc/net/sockstat # socket usage summary\ntc -s qdisc show       # qdisc stats (dropped, overlimits)\ncat /proc/net/softnet_stat # per-CPU softirq stats (drops, throttled)\n```\n\nbpftrace examples:\n\n```bash\n# TCP retransmit events\nbpftrace -e 'kprobe:tcp_retransmit_skb { @[comm] = count(); }'\n\n# TCP drops\nbpftrace -e 'kprobe:tcp_drop { @[comm] = count(); }'\n\n# Approximate in-kernel RX-to-TCP processing latency\nbpftrace -e '\nkprobe:netif_receive_skb { @ts[arg0] = nsecs; }\nkprobe:tcp_v4_rcv /@ts[arg0]/ {\n  @lat_us = hist((nsecs - @ts[arg0]) / 1000);\n  delete(@ts[arg0]);\n}'\n\n# Packet drops by callsite\nbpftrace -e 'kprobe:kfree_skb_reason { @[kstack] = count(); }'\n```\n\nperf network tracepoints:\n\n```bash\nperf stat -a -e net:* -- sleep 10\n```\n\nProduction telemetry to keep:\n\n1. Per-interface drop/error rates and queue occupancy trends.\n2. Softirq/CPU distribution and packet steering effectiveness.\n3. Retransmit, RTT, cwnd, and out-of-order metrics per service tier.\n4. Conntrack utilization and eviction/failure events.\n5. qdisc backlog, overlimits, and drop counters.\n\n## References\n- Linux kernel networking docs index: https://docs.kernel.org/networking/index.html\n- Linux kernel `sk_buff` docs: https://docs.kernel.org/networking/skbuff.html\n- Linux networking scaling (RPS/RFS/XPS): https://docs.kernel.org/networking/scaling.html\n- Linux NAPI docs: https://docs.kernel.org/networking/napi.html\n- Linux XDP docs (example page): https://docs.kernel.org/networking/xdp-rx-metadata.html\n- Brendan Gregg blog (network performance and tracing): https://www.brendangregg.com/blog/\n- Cloudflare on `SO_REUSEPORT`: https://blog.cloudflare.com/the-sad-state-of-linux-socket-balancing/\n- Cloudflare on TIME_WAIT/port reuse behavior: https://blog.cloudflare.com/how-to-stop-running-out-of-ephemeral-ports-and-start-to-love-long-lived-connections/\n- DPDK project: https://www.dpdk.org/\n- DPDK documentation: https://doc.dpdk.org/guides/\n- Cilium BPF and XDP reference guide: https://docs.cilium.io/en/stable/reference-guides/bpf/#bpf-and-xdp-reference-guide\n- LWN networking index: https://lwn.net/Kernel/Index/#Networking\n- LWN article on NAPI/GRO-era scaling context: https://lwn.net/Articles/358910/\n- Julia Evans networking posts: https://jvns.ca/categories/networking/\n- Julia Evans networking zine: https://wizardzines.com/zines/networking/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Network Stack Internals on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Network Stack Internals is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Network Stack Internals is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-sk_buff-skb",
+      "title": "1) `sk_buff` (`skb`)",
+      "level": 3
+    },
+    {
+      "id": "2-receive-path-details-napi-gro-steering-xdp",
+      "title": "2) Receive path details (NAPI, GRO, steering, XDP)",
+      "level": 3
+    },
+    {
+      "id": "3-transmit-path-details-tsogso",
+      "title": "3) Transmit path details (TSO/GSO)",
+      "level": 3
+    },
+    {
+      "id": "4-socket-buffers-and-throughput-math",
+      "title": "4) Socket buffers and throughput math",
+      "level": 3
+    },
+    {
+      "id": "5-tcp-kernel-behavior-queues-states-and-controls",
+      "title": "5) TCP kernel behavior: queues, states, and controls",
+      "level": 3
+    },
+    {
+      "id": "6-netfilter-and-nftables",
+      "title": "6) Netfilter and nftables",
+      "level": 3
+    },
+    {
+      "id": "7-traffic-control-tc",
+      "title": "7) Traffic Control (`tc`)",
+      "level": 3
+    },
+    {
+      "id": "8-so_reuseport",
+      "title": "8) `SO_REUSEPORT`",
+      "level": 3
+    },
+    {
+      "id": "9-kernel-bypass-and-selective-bypass",
+      "title": "9) Kernel bypass and selective bypass",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-high-packet-drops-on-one-node",
+      "title": "1) High packet drops on one node",
+      "level": 3
+    },
+    {
+      "id": "2-service-accepts-slowly-under-connection-storms",
+      "title": "2) Service accepts slowly under connection storms",
+      "level": 3
+    },
+    {
+      "id": "3-throughput-lower-than-line-rate-on-long-rtt-links",
+      "title": "3) Throughput lower than line rate on long-RTT links",
+      "level": 3
+    },
+    {
+      "id": "4-firewall-path-consumes-too-much-cpu",
+      "title": "4) Firewall path consumes too much CPU",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

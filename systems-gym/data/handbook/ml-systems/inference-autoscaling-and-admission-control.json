@@ -1,0 +1,126 @@
+{
+  "id": "ml-systems/inference-autoscaling-and-admission-control",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-autoscaling-and-admission-control",
+  "pagePath": "ml-systems/inference-autoscaling-and-admission-control.md",
+  "title": "Inference Autoscaling and Admission Control",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/inference-control-plane.md",
+    "ml-systems/inference-latency-and-tail-control.md"
+  ],
+  "keyQuestions": [
+    "Why are GPU utilization and replica count usually poor primary autoscaling signals for LLM serving?",
+    "What signals better predict user-visible latency and imminent overload?",
+    "When should a service shed work instead of queuing it?",
+    "How do queue caps, token budgets, and tenant quotas work together?",
+    "Why can autoscaling destabilize inference fleets during cold-start-heavy bursts?",
+    "What is the difference between scaling for throughput and scaling for latency SLOs?",
+    "How do admission policies prevent noisy-neighbor behavior in shared fleets?",
+    "Which control loops need to be slow and which need to be fast?"
+  ],
+  "rawMarkdown": "# Inference Autoscaling and Admission Control\n\n## Key Questions\n1. Why are GPU utilization and replica count usually poor primary autoscaling signals for LLM serving?\n2. What signals better predict user-visible latency and imminent overload?\n3. When should a service shed work instead of queuing it?\n4. How do queue caps, token budgets, and tenant quotas work together?\n5. Why can autoscaling destabilize inference fleets during cold-start-heavy bursts?\n6. What is the difference between scaling for throughput and scaling for latency SLOs?\n7. How do admission policies prevent noisy-neighbor behavior in shared fleets?\n8. Which control loops need to be slow and which need to be fast?\n\n## Mental Model\nInference fleets have two coupled control loops:\n\n- autoscaling:\n  - changes available capacity\n- admission control:\n  - decides which work may enter the system now\n\nAutoscaling is usually too slow to protect the service from sudden overload. Admission control is the fast protection boundary. If admission policy is weak, the service converts bursts into long queues and tail collapse while the autoscaler is still warming new capacity.\n\n## Control Flow / Architecture\n### Fast-path protection\n1. Request arrives.\n2. Service checks queue length, token budget, and tenant policy.\n3. Request is admitted, delayed, downgraded, or rejected.\n\n### Slow-path capacity control\n1. Control plane watches queueing and latency signals.\n2. Additional warm or cold capacity is requested.\n3. New capacity loads, warms, and joins the fleet.\n4. Admission limits are adjusted as available capacity changes.\n\n## Internal Mechanics\n### Better autoscaling signals\nUseful signals include:\n\n- queued requests\n- queued prompt tokens\n- p95 or p99 TTFT\n- active KV tokens\n- admitted versus rejected rate\n\nRaw GPU utilization can stay high in both healthy throughput regimes and unhealthy queue-collapse regimes. It lacks enough context to drive scaling alone.\n\nOperational targets:\n- active KV pressure in the `70-85%` range is often a healthier scaling input than raw GPU utilization.\n- if request rejection stays above roughly `~5%` outside explicitly degraded modes, treat it as a capacity warning rather than \"normal shedding.\"\n\n### Admission control\nAdmission decisions commonly use:\n\n- max queue length\n- max queued tokens\n- max active sequences\n- tenant or priority quotas\n- request-shape guards for long prompts or huge max-token asks\n\nGood admission protects the fleet from work it cannot serve within policy.\n\n### Autoscaling lag\nAutoscaling is often bounded by:\n\n- image start time\n- model load time\n- warmup time\n- scheduler propagation\n\nFor large-model fleets this often means `30-120s` before fresh capacity is truly useful, which is why cold-start-heavy bursts need admission protection first.\n\nThat lag is why queueing must be bounded independently.\n\n### Multi-tenant isolation\nShared inference fleets need:\n\n- quotas\n- priorities\n- fair scheduling\n- explicit downgrade or rejection paths\n\nOtherwise one tenant's burst becomes another tenant's p99 incident.\n\n## Operational Relevance\n- Admission control is the primary overload tool for inference.\n- Autoscaling should be guided by latency-correlated signals, not just device activity.\n- Shared fleets need policies that make overload behavior predictable rather than accidental.\n- Scale-from-zero or cold-capacity recoveries can be `10-100x` slower than routing into warm capacity, so policies that look safe in stateless CPU services are often wrong for LLM serving.\n\n## Debugging / Failure Scenarios\n### Scenario: replicas scale up but latency still collapses\nCheck whether:\n\n- scaling is too slow relative to burst size\n- cold-start time dominates\n- queue caps are too loose\n- long-prompt traffic is consuming token budget faster than expected\n- cache-pressure and queue-depth thresholds are so close together that the autoscaler is oscillating instead of adding stable headroom\n\n### Scenario: one tenant causes global p99 regression\nCheck quota enforcement, token-based admission, and tenant-level queue isolation.\n\n### Scenario: rejection rate rises while GPUs are not full\nCheck whether memory or KV budget, not compute, is the limiting resource.\n\n### Scenario: fleet oscillates every couple of minutes\nIf you see a repeated `~2m` rise-and-fall pattern in queue depth or TTFT, suspect scaling thresholds that are too close together relative to model-load and warmup time.\n\n## Observability\n- admitted, queued, rejected request rate\n- queued token count\n- active sequence count\n- per-tenant quota utilization\n- scaling events and time-to-ready\n- TTFT percentiles during scaling\n- KV-cache utilization alongside queue depth\n\n## References\n- TensorRT-LLM runtime policy flags: https://nvidia.github.io/TensorRT-LLM/performance/performance-tuning-guide/useful-runtime-flags.html\n- vLLM metrics design: https://docs.vllm.ai/en/latest/design/v1/metrics.html\n- vLLM metrics instrumentator: https://docs.vllm.ai/en/latest/api/vllm/entrypoints/serve/instrumentator/metrics/\n\n## Labs\n- [inference-admission-control-lab.md](labs/inference-admission-control-lab.md)\n- [data-loader-starvation-drill.md](labs/data-loader-starvation-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "fast-path-protection",
+      "title": "Fast-path protection",
+      "level": 3
+    },
+    {
+      "id": "slow-path-capacity-control",
+      "title": "Slow-path capacity control",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "better-autoscaling-signals",
+      "title": "Better autoscaling signals",
+      "level": 3
+    },
+    {
+      "id": "admission-control",
+      "title": "Admission control",
+      "level": 3
+    },
+    {
+      "id": "autoscaling-lag",
+      "title": "Autoscaling lag",
+      "level": 3
+    },
+    {
+      "id": "multi-tenant-isolation",
+      "title": "Multi-tenant isolation",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-replicas-scale-up-but-latency-still-collapses",
+      "title": "Scenario: replicas scale up but latency still collapses",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-tenant-causes-global-p99-regression",
+      "title": "Scenario: one tenant causes global p99 regression",
+      "level": 3
+    },
+    {
+      "id": "scenario-rejection-rate-rises-while-gpus-are-not-full",
+      "title": "Scenario: rejection rate rises while GPUs are not full",
+      "level": 3
+    },
+    {
+      "id": "scenario-fleet-oscillates-every-couple-of-minutes",
+      "title": "Scenario: fleet oscillates every couple of minutes",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

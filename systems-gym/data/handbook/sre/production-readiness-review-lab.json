@@ -1,0 +1,67 @@
+{
+  "id": "sre/labs/production-readiness-review-lab",
+  "topic": "sre",
+  "pageId": "sre/labs/production-readiness-review-lab",
+  "pagePath": "sre/labs/production-readiness-review-lab.md",
+  "title": "Lab: Production Readiness Review",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "sre/production-readiness.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Production Readiness Review\n\n**Type**: Hands-on Lab\n**Section**: sre/production-readiness.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor\n\n## Objective\n\nWrite a concise production-readiness review for a service or training platform change using real operational criteria: dependencies, rollback, observability, capacity, and recovery behavior.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/sre/production-readiness-review\ncd ~/labs/sre/production-readiness-review\ncat > scenario.txt <<'EOF'\nChange: launch a new internal embedding service on GPU-backed nodes\nTraffic target: 3k req/s peak\nHard dependencies: Redis feature cache, object store for model weights\nSoft dependency: recommendation service for optional reranking\nRollback exists but has never been timed\nAlerting exists for 5xx and p99 but has never been test-fired\nCheckpoint/weight reload after node restart takes 7 minutes\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Write the PRR summary\nWrite:\n- one-paragraph system summary\n- one-paragraph risk summary\n\n### Exercise 2: Classify findings\nCreate two short lists:\n- blockers before launch\n- observations acceptable for a follow-up window\n\n### Exercise 3: Write the decision\nEnd with one of:\n- approve\n- approve with follow-up actions\n- block pending fixes\n\nand explain why in three sentences.\n\n## Validation\n- the review should identify at least one blocker tied to tested rollback or unverified alerting\n- the output should read like an operating decision, not a feature review\n\n## Teardown\n\n```bash\nrm -rf ~/labs/sre/production-readiness-review\n```\n\n## Discussion\nThe point of this lab is judgment compression. A good PRR artifact makes the risk and the decision obvious to people who did not build the service.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-write-the-prr-summary",
+      "title": "Exercise 1: Write the PRR summary",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-classify-findings",
+      "title": "Exercise 2: Classify findings",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-write-the-decision",
+      "title": "Exercise 3: Write the decision",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,304 @@
+{
+  "topic": "debugging",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "debugging-scenario-01",
+      "topic": "debugging",
+      "title": "High p99 Latency With Conflicting Early Signals",
+      "context": "A service is breaching its p99 latency SLO and users report visible slowness. CPU is elevated on some instances but not all, one downstream service looks slightly slower, and the on-call channel is already filling with competing theories. A rollback is available but not obviously justified yet. You need to decide how to narrow the incident quickly without turning the first 15 minutes into random hypothesis chasing.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/high-latency.md",
+        "observability/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "latency",
+        "triage",
+        "methodology",
+        "traces"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "debugging-scenario-01-f1",
+          "question": "What is the correct first frame when multiple plausible latency theories appear at once?",
+          "answer": "Freeze the incident frame, scope the blast radius, and run the cheapest discriminating checks first. Confirm the latency signal is trustworthy, split by route, instance, and region, then decompose the path into local work versus downstream wait before debating root cause. The goal is to reduce the hypothesis space quickly rather than reward whichever engineer speaks first.\n\nIn practice, structured narrowing beats intuition contests. A latency incident with several plausible branches should get more disciplined, not more improvisational.",
+          "answerChecklist": [
+            "confirm the metric and scope before debating causes",
+            "run low-cost discriminating checks before deep dives"
+          ]
+        },
+        {
+          "id": "debugging-scenario-01-f2",
+          "question": "Why is it dangerous to jump straight to rollback or scale-out when the signal is still ambiguous?",
+          "answer": "Because you can erase evidence without learning whether the bottleneck is local, downstream, or measurement-related. Rollback and scale-out are valid mitigations only once they align with a narrowed branch; otherwise they may add state changes and noise while leaving the actual queueing path untouched. In an ambiguous latency incident, preserving evidence and ranking hypotheses is part of mitigation quality.\n\nGood incident response protects both users and diagnosis quality.",
+          "answerChecklist": [
+            "avoid state-changing mitigations before narrowing the branch",
+            "preserve evidence while reducing user impact"
+          ],
+          "expectedSignals": [
+            "route or region scope split",
+            "trace decomposition into self-time versus downstream wait",
+            "resource and queue evidence on affected instances"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "debugging-scenario-02",
+      "topic": "debugging",
+      "title": "OOMs Continue After a Simple Restart",
+      "context": "A service restarts repeatedly and the team says it is 'just OOMing again.' A quick restart restores traffic briefly, but kills continue. Some engineers want to raise memory limits immediately, while others suspect a code leak or a host-level pressure problem. You need to determine whether the incident is a cgroup limit issue, a leak, cache growth, or something outside the process entirely.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/oom-and-memory.md",
+        "linux/memory-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "oom",
+        "memory",
+        "cgroup",
+        "restarts"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "debugging-scenario-02-f1",
+          "question": "What do you check first before agreeing that this is 'just another OOM'?",
+          "answer": "First prove that the restart is actually caused by a kernel or cgroup OOM event and determine which kind it is. Check kernel logs, cgroup memory events, and workload-level termination reasons before deciding whether the service exceeded its own limit or the node itself was under broader pressure. Without that split, increasing limits is guesswork.\n\nThe first useful question is not 'how much memory should we add' but 'what memory boundary actually fired.'",
+          "hint": "Verify the kill mechanism before you tune the limit.",
+          "answerChecklist": [
+            "confirm the event is a real OOM and identify whether it is cgroup or node-wide",
+            "avoid changing limits before proving which boundary failed"
+          ],
+          "expectedSignals": [
+            "kernel OOM evidence",
+            "cgroup memory events and current or max counters",
+            "workload termination reason or exit code"
+          ]
+        },
+        {
+          "id": "debugging-scenario-02-f2",
+          "question": "Why is a restart that briefly restores service not evidence that memory limits were simply too low?",
+          "answer": "Because many different memory failure modes temporarily disappear after a restart: leaks, fragmentation, cache accumulation, and some node-level pressure patterns all reset the visible state for a while. A short recovery window only proves that the process starts from a cleaner baseline, not that the configured limit was wrong. The useful distinction is whether memory grows back unbounded, plateaus near a real working set, or reflects host-level pressure unrelated to the process.\n\nOperators need that shape before they decide whether to raise limits, roll back code, or investigate the node.",
+          "answerChecklist": [
+            "restart relief does not distinguish low limits from leak or fragmentation",
+            "look for the post-restart memory shape before choosing mitigation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "debugging-scenario-03",
+      "topic": "debugging",
+      "title": "Kubernetes Pod Stuck and No One Agrees Which Layer Owns It",
+      "context": "A rollout stalls because one of the new pods never becomes healthy. Different people claim the issue is image pull auth, CSI, CNI, scheduling, or the application itself. The pod has moved through multiple visible states during the incident, and an impatient teammate wants to force delete it. You need to determine which branch is actually active and avoid turning a recoverable workload issue into a harder-to-debug platform problem.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/kubernetes-pod-stuck.md",
+        "orchestration/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "pod",
+        "rollout",
+        "triage"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "debugging-scenario-03-f1",
+          "question": "What is the first high-value move before anyone force deletes the pod?",
+          "answer": "Capture the exact current phase, reason, and recent events so the branch is explicit. Pending, ContainerCreating, Terminating, and CrashLoopBackOff are different problems with different owning layers. Force deletion before establishing the branch can erase evidence and create new cleanup or attachment work that obscures the original failure.\n\nThe debugging discipline here is to let the pod state machine tell you which layer to inspect next instead of treating all stuck pods as equivalent.",
+          "hint": "The pod phase is not cosmetic. It is the branch selector.",
+          "answerChecklist": [
+            "identify the exact pod phase and event history first",
+            "avoid force deletion before preserving evidence"
+          ],
+          "expectedSignals": [
+            "pod describe output and events",
+            "node assignment or scheduling reason",
+            "image, volume, network, or crash-specific failure evidence"
+          ]
+        },
+        {
+          "id": "debugging-scenario-03-f2",
+          "question": "Why is it wrong to discuss CNI, CSI, and application crashes as one blended problem class?",
+          "answer": "Because each phase implicates a different control path and a different mitigation. Scheduling constraints, image and registry access, volume attach or mount, network sandbox setup, and actual container crashes occur in different parts of the lifecycle and should narrow investigation rather than expand it. Blending them together makes every stuck pod feel mysterious when the state machine is already offering a useful partition of the problem.\n\nGood operators let the platform's state transitions reduce ambiguity instead of ignoring them.",
+          "answerChecklist": [
+            "pod lifecycle phases map to different failure classes",
+            "use platform state transitions to narrow the problem"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "debugging-scenario-04",
+      "topic": "debugging",
+      "title": "GPU Training Regression With Unclear Ownership",
+      "context": "Training step time regresses and MFU drops well below baseline after a maintenance window. Some engineers think the data loader changed, others think NCCL or the network is at fault, and hardware ops notes one rack recently had thermal work. The regression is real but not catastrophic, so the team risks debating theories longer than the evidence deserves. You need to decide how to split the problem into compute, communication, and input-pipeline branches quickly.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/gpu-training-degradation.md",
+        "hardware/gpu-architecture.md",
+        "compute-platforms/collective-communication.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "training",
+        "mfU",
+        "collectives"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "debugging-scenario-04-f1",
+          "question": "What is the first useful branching model for a training regression like this?",
+          "answer": "Split the regression into three classes immediately: compute path, communication path, and input pipeline. Check whether GPUs are busy doing useful work, waiting on collectives, or idling behind data delivery. That framing is more useful than arguing directly about NCCL, code, or hardware because it groups evidence by where the step time is actually being lost.\n\nA good first move is to re-establish baseline step timing and then ask where the missing time moved.",
+          "answerChecklist": [
+            "split the problem into compute, communication, and input branches",
+            "re-establish baseline before chasing subsystem owners"
+          ]
+        },
+        {
+          "id": "debugging-scenario-04-f2",
+          "question": "Why should a maintenance window increase your suspicion of topology, thermal, or fabric drift even if the code did not change?",
+          "answer": "Because maintenance often changes the fleet or environment without changing application code: firmware, cooling behavior, node placement, and communication paths can all shift while the model stays constant. If the regression tracks a maintenance boundary, hardware and topology explanations gain prior probability and should be tested early instead of being treated as exotic.\n\nThe point is not to blame hardware automatically. It is to rank hypotheses based on what actually changed.",
+          "answerChecklist": [
+            "use the maintenance window as a prior-probability clue",
+            "test topology, thermal, and fabric drift early when the timing aligns"
+          ],
+          "expectedSignals": [
+            "baseline versus current MFU and step timing",
+            "collective or fabric health indicators",
+            "GPU thermals, clocks, and rack-level correlation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "debugging-scenario-05",
+      "topic": "debugging",
+      "title": "Node Looks Unhealthy but the Failure Boundary Is Ambiguous",
+      "context": "A node falls out of service and workloads start moving away from it. The host may be unreachable, or it may only be unreachable from the control plane. Kubelet health is uncertain, hardware logs mention errors, and some people want to reboot it immediately to get capacity back. You need to decide whether this is a network-path issue, a kubelet or runtime failure, a pressure condition, or a real hardware fault before you erase the evidence.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/node-unhealthy.md",
+        "linux/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "node",
+        "unhealthy",
+        "hardware",
+        "kubelet"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "debugging-scenario-05-f1",
+          "question": "What do you prove first before deciding on reboot, drain, or replacement?",
+          "answer": "First prove the failure boundary: is the host dead, is the control-plane path broken, or is the workload agent unhealthy while the machine still runs. Check reachability, control-plane condition timeline, and local service or hardware evidence before taking action. Rebooting too early can hide whether the issue was network, kubelet, runtime, disk pressure, or genuine hardware instability.\n\nThe first operator task is boundary detection, not recovery theatrics.",
+          "hint": "Reachability and ownership boundary come before recovery action.",
+          "answerChecklist": [
+            "prove host versus control-plane versus agent failure boundary first",
+            "avoid rebooting before collecting evidence"
+          ],
+          "expectedSignals": [
+            "node condition and event timeline",
+            "host or BMC reachability",
+            "kubelet, runtime, and hardware log evidence"
+          ]
+        },
+        {
+          "id": "debugging-scenario-05-f2",
+          "question": "Why is immediate reboot a poor first instinct when hardware errors may be involved?",
+          "answer": "Because reboot can temporarily hide the symptom while destroying the context you need to distinguish transient software failure from a replacement-worthy hardware pattern. Kernel, disk, CPU, GPU, and platform faults often require logs, SEL records, or crash artifacts that are easiest to inspect before the node is recycled. If the fault is truly hardware-bound, quick recovery without evidence just sets up a repeat incident.\n\nThe disciplined path is preserve evidence, classify the fault, then decide whether in-place recovery is even appropriate.",
+          "answerChecklist": [
+            "reboot can erase evidence needed for hardware diagnosis",
+            "classify transient versus persistent fault before deciding recovery mode"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "debugging-scenario-06",
+      "topic": "debugging",
+      "title": "Network Incident With Pressure to Jump Layers Too Fast",
+      "context": "Clients are seeing timeouts and retransmits, but some pings still work and one engineer already suspects an application bug. Another person wants to blame DNS because one lookup also looked slow. The incident may involve path loss, policy drop, conntrack pressure, or a layer-7 symptom riding on top of a lower-layer problem. You need to force the investigation into a useful layer split before the team skips directly to whichever subsystem feels familiar.",
+      "relatedPages": [
+        "debugging/methodology.md",
+        "debugging/network-failure.md",
+        "networking/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "network",
+        "timeouts",
+        "dns",
+        "retransmits"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "debugging-scenario-06-f1",
+          "question": "What is the first useful move when network symptoms span multiple possible layers?",
+          "answer": "Force a layer split early: determine whether the failure is in basic reachability, TCP session establishment, name resolution, policy, or application protocol. A few targeted checks at L3, L4, and DNS often cut away most of the hypothesis space faster than a deep dive into any one service. The danger is not missing a clever root cause. It is letting the team skip the simple layer partitioning that would expose the actual class of fault.\n\nLayer discipline is the fastest path out of ambiguity.",
+          "answerChecklist": [
+            "split the problem by layer before choosing a subsystem owner",
+            "use simple L3 or L4 or DNS checks to reduce the branch space quickly"
+          ]
+        },
+        {
+          "id": "debugging-scenario-06-f2",
+          "question": "Why is partial success, such as some pings working, not enough to clear the network path?",
+          "answer": "Because different layers and traffic shapes exercise different paths, policies, and buffers. A host can answer ICMP while TCP handshakes fail, large packets blackhole, conntrack fills, or DNS resolution intermittently degrades. Partial success only tells you the failure is selective, not that the network is healthy.\n\nOperators need to ask which protocol and path failed, not whether any packet got through at all.",
+          "answerChecklist": [
+            "partial network success does not clear the path",
+            "different protocols and packet sizes can expose different failures"
+          ],
+          "expectedSignals": [
+            "TCP retransmit and queue evidence",
+            "layer-specific test results",
+            "DNS and policy-path observations"
+          ]
+        }
+      ]
+    }
+  ]
+}

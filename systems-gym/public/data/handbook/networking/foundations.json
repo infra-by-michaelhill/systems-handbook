@@ -1,0 +1,151 @@
+{
+  "id": "networking/foundations",
+  "topic": "networking",
+  "pageId": "networking/foundations",
+  "pagePath": "networking/foundations.md",
+  "title": "Networking Foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "A packet is dropped somewhere between hosts. Which layer should you test first, and why?",
+    "A service is reachable within one subnet but not across subnets. Is this an L2 adjacency issue, ARP/NDP, routing, ACL, or MTU path problem?",
+    "Why can blocking ICMP break production traffic even when TCP and UDP are \"allowed\"?",
+    "How do DSCP and ECN markings influence queueing and congestion behavior in real networks?",
+    "When does a /30 make sense operationally versus /31 or /29 in point-to-point infrastructure?",
+    "How do stale ARP/NDP entries manifest, and how do you prove neighbor resolution is the fault domain?",
+    "Why can jumbo frames improve throughput but also introduce blackholes in mixed-MTU paths?",
+    "How do VLAN trunk/access misconfigurations present differently from L3 routing failures?",
+    "What does the socket 5-tuple explain about conntrack/NAT behavior and flow stickiness?",
+    "Which single commands quickly isolate L2, L3, transport, and DNS failure domains?"
+  ],
+  "rawMarkdown": "# Networking Foundations\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A packet is dropped somewhere between hosts. Which layer should you test first, and why?\n2. A service is reachable within one subnet but not across subnets. Is this an L2 adjacency issue, ARP/NDP, routing, ACL, or MTU path problem?\n3. Why can blocking ICMP break production traffic even when TCP and UDP are \"allowed\"?\n4. How do DSCP and ECN markings influence queueing and congestion behavior in real networks?\n5. When does a /30 make sense operationally versus /31 or /29 in point-to-point infrastructure?\n6. How do stale ARP/NDP entries manifest, and how do you prove neighbor resolution is the fault domain?\n7. Why can jumbo frames improve throughput but also introduce blackholes in mixed-MTU paths?\n8. How do VLAN trunk/access misconfigurations present differently from L3 routing failures?\n9. What does the socket 5-tuple explain about conntrack/NAT behavior and flow stickiness?\n10. Which single commands quickly isolate L2, L3, transport, and DNS failure domains?\n\n## Mental Model\nNetworking diagnostics work fastest when you separate planes:\n\n1. Link plane: can frames move on the local segment? (Ethernet, MAC, VLAN, ARP/NDP)\n2. Network plane: can packets be routed end-to-end? (IP addresses, prefixes, routes, ICMP)\n3. Transport plane: is the flow semantic what the app expects? (TCP/UDP ports and behavior)\n4. Application/control plane: naming, policy, and service behavior (DNS, load balancers, ACLs)\n\nThe layered model is not just conceptual. It is the shortest path to fault isolation.\n\n## Control Flow / Architecture\nTypical packet path (simplified):\n\n1. Application writes to socket (TCP/UDP).\n2. Host chooses source IP/port and route.\n3. If next-hop MAC unknown, ARP (IPv4) or NDP (IPv6) resolves neighbor.\n4. L2 frame is built (dst/src MAC, EtherType, payload, FCS).\n5. Switch forwards by MAC/VLAN; router forwards by IP prefix.\n6. Each routed hop decrements TTL (or IPv6 hop limit).\n7. Destination host demultiplexes by protocol + port tuple to socket.\n\nWhere this page stops:\n\n- kernel queueing internals (`sk_buff`, NAPI, qdisc, XDP) are covered in [network-stack-internals.md](../linux/network-stack-internals.md).\n\n## Internal Mechanics\n### 1) Layered model (OSI and TCP/IP)\nOSI 7-layer reference:\n\n1. Physical: bits on wire/fiber/radio.\n2. Data Link: frames, MAC addressing, local delivery.\n3. Network: logical addressing and routing (IP).\n4. Transport: end-to-end flow semantics (TCP/UDP).\n5. Session: dialog/state coordination.\n6. Presentation: encoding/encryption/compression.\n7. Application: protocol semantics (HTTP, DNS, etc.).\n\nTCP/IP operational model (common 4-layer view):\n\n1. Link (OSI 1-2)\n2. Internet (OSI 3)\n3. Transport (OSI 4)\n4. Application (OSI 5-7)\n\nDiagnostic value:\n\n- link failures: carrier, VLAN, MAC/ARP/NDP\n- network failures: addressing, route, ICMP path behavior\n- transport failures: port/listener/state/flow semantics\n- app failures: DNS, protocol errors, auth, timeouts\n\n### 2) IP addressing and subnetting\nIPv4 basics:\n\n- CIDR `/N` means `N` network bits and remaining host bits.\n- broadcast exists per subnet (`all host bits = 1`, except point-to-point patterns).\n\nFast subnet math (address count, not \"usable hosts\"):\n\n- `/24` -> 256 total addresses\n- `/25` -> 128 total addresses\n- `/30` -> 4 total addresses\n\nUsable host count may be lower in classic broadcast subnets (network + broadcast reservations).\n\nRFC1918 private IPv4 ranges:\n\n- `10.0.0.0/8`\n- `172.16.0.0/12`\n- `192.168.0.0/16`\n\nThese are common for internal east-west fabrics, overlays, and tenant segmentation.\n\nIPv6 basics:\n\n- 128-bit addresses in hex groups.\n- link-local: `fe80::/10`\n- global unicast: `2000::/3`\n\nTransition approaches:\n\n- dual-stack (native v4 + v6)\n- NAT64 (v6 clients to v4 services through translation)\n\n### 3) Ethernet and link layer\nEthernet frame components (wire-level):\n\n- preamble + SFD\n- destination MAC\n- source MAC\n- EtherType (or length in legacy framing variants)\n- payload\n- FCS (CRC)\n\nMAC addressing:\n\n- globally administered addresses use vendor OUI assignments.\n- locally administered bit indicates non-globally-assigned address space (often virtualized/overlay contexts).\n\nMTU behavior:\n\n- standard Ethernet MTU: 1500 bytes payload.\n- jumbo frames: often ~9000 bytes.\n- mixed MTU domains create PMTUD/fragmentation failure patterns if not engineered consistently.\n\n### 4) ARP (IPv4) and NDP (IPv6)\nARP mechanics:\n\n- request: \"who has IP X?\"\n- reply: \"IP X is at MAC Y.\"\n\nARP cache:\n\n- neighbor entries age and can become stale.\n- stale/incorrect entries cause unidirectional or intermittent failures.\n- poisoning/spoofing is possible without L2 protections.\n\nGratuitous ARP:\n\n- unsolicited ARP announcement used for failover and ownership updates (for example VRRP failover).\n\nIPv6 NDP equivalent:\n\n- Neighbor Solicitation (NS) / Neighbor Advertisement (NA)\n- role-equivalent to ARP, but built on ICMPv6 mechanisms.\n\n### 5) ICMP\nICMPv4 operational types:\n\n- echo request/reply (ping)\n- destination unreachable\n- time exceeded\n- redirect\n\nOperational use:\n\n- `ping`: reachability and round-trip sanity check\n- `traceroute`/`tracepath`: hop discovery via TTL expiration\n- PMTUD: \"fragmentation needed\" (IPv4) and equivalent PTB behavior in v6\n\nICMP blocking consequence:\n\n- PMTUD can fail, causing blackholes for larger packets.\n- traffic may appear \"partially working\" (small requests succeed, large payloads hang).\n\n### 6) IP packet structure\nIPv4 header fields:\n\n- version, IHL\n- DSCP/ECN\n- total length\n- identification\n- flags (`DF`, `MF`)\n- fragment offset\n- TTL\n- protocol\n- header checksum\n- source/destination IP\n\nOperationally important fields:\n\n- TTL: path length visibility (`traceroute`)\n- DF: path-MTU behavior\n- DSCP: QoS/queueing classification\n- ECN: congestion signaling without drop\n\nIPv6 differences:\n\n- fixed 40-byte base header\n- flow label support\n- extension-header model\n- routers do not fragment transit packets (source-driven fragmentation model)\n\n### 7) Transport layer overview\nTCP:\n\n- reliable, ordered, connection-oriented byte stream.\n- use when correctness/ordering outweigh per-packet overhead.\n\nUDP:\n\n- connectionless, no delivery/order guarantees.\n- use when low overhead or application-level reliability/control is preferred.\n\nPort ranges:\n\n- well-known: `0-1023`\n- registered: `1024-49151`\n- ephemeral: `49152-65535` (common default class)\n\nSocket identity:\n\n- 5-tuple = protocol, source IP, source port, destination IP, destination port.\n- fundamental for conntrack/NAT state and flow hashing.\n\n### 8) Latency ladder and physical limits\nOrders of magnitude worth memorizing:\n\n- speed of light in fiber is roughly `5 us/km`, so geography sets a floor before protocol overhead exists.\n- intra-rack and intra-datacenter RTT is often in the `50-500 us` class.\n- cross-country RTT is commonly `30-60 ms`.\n- intercontinental RTT is commonly `100-200 ms`.\n\nWhy this matters:\n\n- bandwidth has improved much faster than latency, so distributed systems are usually constrained by round trips and queueing, not raw line rate alone.\n\n### 9) Key infrastructure protocols (brief)\nVLAN (802.1Q):\n\n- adds tag for L2 segmentation.\n- access port carries one VLAN untagged; trunk carries multiple VLANs tagged.\n- common pattern is VLAN-per-tenant or VLAN-per-security-zone isolation.\n\nSTP/RSTP:\n\n- prevents L2 loops in redundant topologies.\n- blocks/selects forwarding paths based on tree logic.\n- classic STP state progression includes blocking/listening/learning/forwarding (RSTP simplifies convergence semantics with rapid transitions).\n- convergence behavior affects outage windows during failure transitions.\n\nLACP (802.3ad/802.1AX):\n\n- bundles multiple links into one logical channel.\n- supports active/passive negotiation.\n- load spread is hash-based, so per-flow throughput may still be bounded by one physical link.\n\n### 10) Essential commands reference\nCore command set:\n\n```bash\n# interfaces / addresses\nip addr\nip link\nip -s link\n\n# routes\nip route\nip route get 8.8.8.8\n\n# ARP / NDP\nip neigh\narp -n\n\n# connectivity and path\nping -c 4 <host>\nping6 -c 4 <host>\nmtr -n <host>\ntraceroute -n <host>\ntracepath <host>\n\n# sockets\nss -tulpen\nss -s\n\n# DNS quick checks\ndig +short <name>\ndrill <name>\nhost <name>\nnslookup <name>\n\n# packet capture\ntcpdump -i eth0 -n -c 100\ntcpdump -i eth0 -n 'tcp port 443 and host 10.0.0.10'\ntcpdump -i eth0 -n 'icmp or icmp6'\n```\n\n## Operational Relevance\n- Distributed training and storage systems are hypersensitive to small loss, MTU mismatch, and queueing behavior.\n- Correctly separating L2/L3/transport issues reduces mean-time-to-restore during incidents.\n- Addressing and subnet discipline directly impacts blast radius and automation reliability.\n- Protocol-level knowledge (ARP/NDP/ICMP/PMTUD) is required to diagnose gray failures that basic health checks miss.\n\n## Debugging / Failure Scenarios\n### 1) Host can ping gateway but cannot reach remote subnet\n1. Validate local route table and source IP selection (`ip route`, `ip route get`).\n2. Verify next-hop neighbor resolution (`ip neigh`).\n3. Check intermediate ACL/firewall and return path symmetry.\n4. Confirm no MTU/PMTUD blackhole (`tracepath`, DF tests).\n\n### 2) Service works for small payloads but large requests hang\n1. Suspect PMTUD failure from blocked ICMP.\n2. Compare MTU along path (`ip link`, `tracepath`).\n3. Capture ICMP frag-needed/PTB behavior (`tcpdump`).\n4. Remediate ICMP policy or clamp MSS where appropriate.\n\n### 3) Intermittent failover packet loss on VIP move\n1. Verify gratuitous ARP/NA announcements on failover.\n2. Check neighbor cache churn/stale entries on peers.\n3. Validate L2 convergence and FHRP/VRRP timing.\n\n### 4) East-west traffic drops only on one VLAN\n1. Check trunk/access mismatch and allowed VLAN set.\n2. Inspect STP state on involved ports.\n3. Validate SVI/subinterface addressing and route leakage boundaries.\n\n### 5) High interface throughput but poor application performance\n1. Separate packet rate, retransmits, and latency from raw bits/s.\n2. Validate transport semantics (TCP HOL/retransmit or UDP loss sensitivity).\n3. Capture representative traffic and inspect DSCP/ECN/MTU behavior.\n\n## Observability\nMinimum recurring checks:\n\n```bash\nip -s link\nip route\nip neigh\nss -s\nmtr -n <critical-destination>\n```\n\nPacket-level truth source:\n\n```bash\ntcpdump -i <iface> -n -c 200 'host <peer> and (tcp or udp or icmp or icmp6)'\n```\n\nHigh-signal heuristics:\n\n1. L2 issue indicators: neighbor failures, MAC moves, VLAN/STP anomalies.\n2. L3 issue indicators: route misses, asymmetric paths, TTL/ICMP abnormalities.\n3. Transport issue indicators: socket backlog growth, retransmit/loss symptoms, PMTUD failure signatures.\n\n## References\n- RFC 791 (IPv4): https://www.rfc-editor.org/rfc/rfc791\n- RFC 793 (TCP): https://www.rfc-editor.org/rfc/rfc793\n- RFC 826 (ARP): https://www.rfc-editor.org/rfc/rfc826\n- RFC 4443 (ICMPv6): https://www.rfc-editor.org/rfc/rfc4443\n- RFC 4291 (IPv6 Addressing Architecture): https://www.rfc-editor.org/rfc/rfc4291\n- RFC 1918 (Private IPv4 Address Space): https://www.rfc-editor.org/rfc/rfc1918\n- IEEE 802.1Q (VLAN tagging) and IEEE 802.1AX/802.3ad (LACP) standards\n- W. Richard Stevens, *TCP/IP Illustrated, Volume 1*\n- `ip(8)` man page: https://man7.org/linux/man-pages/man8/ip.8.html\n- `ss(8)` man page: https://man7.org/linux/man-pages/man8/ss.8.html\n- `tcpdump(8)` man page: https://man7.org/linux/man-pages/man8/tcpdump.8.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Networking Foundations on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Networking Foundations is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Networking Foundations is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-layered-model-osi-and-tcpip",
+      "title": "1) Layered model (OSI and TCP/IP)",
+      "level": 3
+    },
+    {
+      "id": "2-ip-addressing-and-subnetting",
+      "title": "2) IP addressing and subnetting",
+      "level": 3
+    },
+    {
+      "id": "3-ethernet-and-link-layer",
+      "title": "3) Ethernet and link layer",
+      "level": 3
+    },
+    {
+      "id": "4-arp-ipv4-and-ndp-ipv6",
+      "title": "4) ARP (IPv4) and NDP (IPv6)",
+      "level": 3
+    },
+    {
+      "id": "5-icmp",
+      "title": "5) ICMP",
+      "level": 3
+    },
+    {
+      "id": "6-ip-packet-structure",
+      "title": "6) IP packet structure",
+      "level": 3
+    },
+    {
+      "id": "7-transport-layer-overview",
+      "title": "7) Transport layer overview",
+      "level": 3
+    },
+    {
+      "id": "8-latency-ladder-and-physical-limits",
+      "title": "8) Latency ladder and physical limits",
+      "level": 3
+    },
+    {
+      "id": "9-key-infrastructure-protocols-brief",
+      "title": "9) Key infrastructure protocols (brief)",
+      "level": 3
+    },
+    {
+      "id": "10-essential-commands-reference",
+      "title": "10) Essential commands reference",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-host-can-ping-gateway-but-cannot-reach-remote-subnet",
+      "title": "1) Host can ping gateway but cannot reach remote subnet",
+      "level": 3
+    },
+    {
+      "id": "2-service-works-for-small-payloads-but-large-requests-hang",
+      "title": "2) Service works for small payloads but large requests hang",
+      "level": 3
+    },
+    {
+      "id": "3-intermittent-failover-packet-loss-on-vip-move",
+      "title": "3) Intermittent failover packet loss on VIP move",
+      "level": 3
+    },
+    {
+      "id": "4-east-west-traffic-drops-only-on-one-vlan",
+      "title": "4) East-west traffic drops only on one VLAN",
+      "level": 3
+    },
+    {
+      "id": "5-high-interface-throughput-but-poor-application-performance",
+      "title": "5) High interface throughput but poor application performance",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

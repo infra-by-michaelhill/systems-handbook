@@ -1,0 +1,67 @@
+{
+  "id": "data-systems/labs/spark-shuffle-skew-drill",
+  "topic": "data-systems",
+  "pageId": "data-systems/labs/spark-shuffle-skew-drill",
+  "pagePath": "data-systems/labs/spark-shuffle-skew-drill.md",
+  "title": "Incident Drill: Spark Shuffle Skew",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "data-systems/spark-and-cluster-execution.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Spark Shuffle Skew\n\n**Type**: Incident Drill\n**Section**: data-systems/spark-and-cluster-execution.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA daily Spark job that usually finishes in 18 minutes is now taking more than an hour. Cluster CPU is moderate, executors are alive, and object-store throughput is normal. The Spark UI shows one stage with nearly all tasks complete while one task runs for a very long time.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/data-systems/spark-skew\ncd ~/labs/data-systems/spark-skew\ncat > evidence.txt <<'EOF'\napp: sales-aggregation\ninput_rows: 3.2B\nstage_14_tasks_total: 400\nstage_14_tasks_completed: 399\nstage_14_median_task_time_s: 48\nstage_14_max_task_time_s: 2147\nstage_14_shuffle_read_gb_total: 860\nlargest_task_shuffle_read_gb: 318\nexecutor_spill_disk_gb_total: 420\nfailed_tasks: 0\nexecutor_lost: 0\nobject_store_error_rate: normal\ndownstream_sink_latency: normal\nkey_distribution_note: customer_id=0 appears in 18% of source rows\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the dominant problem\n\nState whether the strongest evidence points to:\n\n- cluster-manager starvation\n- object-store throttling\n- partition skew and shuffle imbalance\n- sink-side write slowdown\n\n### Exercise 2: Explain the clues\n\nExplain why these facts matter:\n\n- one task is much slower than the median\n- the largest task reads a disproportionate share of shuffle data\n- spill is high but executor loss is zero\n- one key dominates the input\n\n### Exercise 3: Pick the safest first mitigation\n\nChoose one:\n\n- add more executors immediately\n- restart the application\n- rewrite or salt the skewed key path and reduce shuffle concentration\n- increase sink parallelism\n\nExplain why the wrong answer can add cost without fixing the tail.\n\n### Exercise 4: Define the next two observations\n\nList the next two Spark UI or metrics views you would inspect to confirm the diagnosis.\n\n## Validation\n\nYou should conclude:\n\n- the dominant issue is skewed shuffle work, not cluster death or sink pressure\n- the long tail comes from a hot partition or hot key, not a globally slow stage\n- spill is a consequence amplifier, not the primary root cause\n- adding generic parallelism does not reliably fix one oversized partition\n\n## Discussion\n\nThis drill is about resisting the reflex to blame Spark in the abstract. The cluster may be healthy while one bad key distribution dominates the stage tail and wastes the rest of the cluster.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-dominant-problem",
+      "title": "Exercise 1: Classify the dominant problem",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-clues",
+      "title": "Exercise 2: Explain the clues",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-pick-the-safest-first-mitigation",
+      "title": "Exercise 3: Pick the safest first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-next-two-observations",
+      "title": "Exercise 4: Define the next two observations",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

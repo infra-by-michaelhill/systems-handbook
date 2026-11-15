@@ -1,0 +1,62 @@
+{
+  "id": "release-engineering/labs/schema-migration-drill",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/labs/schema-migration-drill",
+  "pagePath": "release-engineering/labs/schema-migration-drill.md",
+  "title": "Incident Drill: Schema Migration Rollback",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "release-engineering/schema-and-data-migrations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Schema Migration Rollback\n\n**Type**: Incident Drill\n**Section**: release-engineering/schema-and-data-migrations.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA service deployment was rolled back successfully, but errors continue because the migration already wrote incompatible rows. You need to determine whether the team skipped expand-and-contract sequencing.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/release-engineering/schema-migration\ncd ~/labs/release-engineering/schema-migration\ncat > evidence.txt <<'EOF'\nrelease v220 added non-null column payment_state and wrote enum values NEW,PENDING,SETTLED\nrollback to v219 completed\nv219 expects boolean paid only\nerrors started after rollback, not before\nDB migration marked complete before rollback\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Explain why code rollback was insufficient\nState the data-compatibility problem in one sentence.\n\n### Exercise 2: Identify the migration mistake\nChoose one:\n- backfill too slow\n- expand-and-contract skipped\n- canary too small\n- CPU limits too low\n\n### Exercise 3: Choose the safest near-term mitigation\nPick one:\n- redeploy v219 again\n- patch readers to tolerate both schemas while planning a proper contract step\n- drop the new column immediately\n- fail open on every deserialization error\n\n## Validation\nYou should conclude the rollback failed semantically because data had already moved beyond what the old code could read.\n\n## Discussion\nThis is why schema work belongs in release engineering. Rollback safety is the real difficulty, not just migration syntax.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-explain-why-code-rollback-was-insufficient",
+      "title": "Exercise 1: Explain why code rollback was insufficient",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-migration-mistake",
+      "title": "Exercise 2: Identify the migration mistake",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-safest-near-term-mitigation",
+      "title": "Exercise 3: Choose the safest near-term mitigation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-sharding-discovery-and-config",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/sharding-discovery-and-config",
+  "pagePath": "service-architecture/sharding-discovery-and-config.md",
+  "title": "Sharding, Discovery, and Config",
+  "estimatedDuration": "8m",
+  "script": "Once a system grows beyond one owner or one node, it needs maps. It needs a map of where state lives, a map of where services are reachable, and a map of which configuration is authoritative. Sharding, discovery, and config all look like metadata, but operationally they are control planes. When those maps are stale or inconsistent, the data plane keeps running with the wrong assumptions.\n\nThis is why discovery and config incidents often show up as latency or correctness problems long before anyone labels them a control-plane outage. Traffic may move faster than ownership. Ownership may move faster than configuration. A client may still hold an old shard map while the write authority has already changed. One bad live config push can therefore behave like a software rollout without any of the usual safeguards.\n\nThe practical lesson is to treat these systems with deployment discipline. Version them. Roll them out in stages. Make ownership transitions explicit. Decide whether you are moving traffic, moving authority, or changing behavior, because those are different operations with different failure modes.",
+  "sections": [
+    {
+      "title": "Metadata Is A Control Plane",
+      "text": "Shard maps, discovery entries, and configuration bundles guide live traffic and state ownership, so they deserve the same rigor as code and deploy systems.",
+      "startPercent": 0
+    },
+    {
+      "title": "Traffic Ownership Behavior",
+      "text": "Routing, authority, and config changes often move on different timelines, and incidents happen when those movements are treated as one thing.",
+      "startPercent": 37
+    },
+    {
+      "title": "Roll Metadata Like Production Software",
+      "text": "Versioned rollout, staged convergence, and explicit fallback are what keep mapping systems from becoming invisible outage multipliers.",
+      "startPercent": 73
+    }
+  ]
+}

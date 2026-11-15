@@ -1,0 +1,61 @@
+{
+  "id": "hardware/labs/pcie-link-downshift-drill",
+  "topic": "hardware",
+  "pageId": "hardware/labs/pcie-link-downshift-drill",
+  "pagePath": "hardware/labs/pcie-link-downshift-drill.md",
+  "title": "Incident Drill: PCIe Link Downshift",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "hardware/pcie-and-interconnects.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: PCIe Link Downshift\n\n**Type**: Incident Drill\n**Section**: hardware/pcie-and-interconnects.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA GPU node delivers half the expected throughput in collective-heavy training. GPU utilization looks normal, no XID errors appear, and NCCL does not hang. The root cause is a PCIe link training below its expected width.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/hardware/pcie-downshift\ncd ~/labs/hardware/pcie-downshift\ncat > evidence.txt <<'EOF'\nnvidia-smi topo -m shows GPU0 <-> mlx5_0 = PIX\nall_reduce_perf bus bandwidth on node17 is 48% of peers\nlspci -vv for NIC: LnkSta: Speed 16GT/s, Width x8\nexpected NIC slot capability: Gen4 x16\nGPU thermals normal\nIB symbol errors zero\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Rule out the obvious false leads\nExplain why this evidence deprioritizes:\n- thermal throttling\n- fabric packet loss\n- wrong root complex placement\n\n### Exercise 2: Identify the hardware bottleneck\nState what `Speed 16GT/s, Width x8` implies relative to expected `x16`.\n\n### Exercise 3: Choose the first operational action\nPick one:\n- retune NCCL\n- drain and inspect the node for slot/cable/firmware issues\n- raise application batch size\n- move traffic to a different subnet\n\n## Validation\nYou should conclude the node is topology-correct but bandwidth-limited by a downshifted PCIe link and should be drained for hardware remediation.\n\n## Discussion\nThis is a classic hardware-performance incident: no obvious “fault” alarm fires, but the node silently underdelivers because one physical link is below expected capacity.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-rule-out-the-obvious-false-leads",
+      "title": "Exercise 1: Rule out the obvious false leads",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-hardware-bottleneck",
+      "title": "Exercise 2: Identify the hardware bottleneck",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-operational-action",
+      "title": "Exercise 3: Choose the first operational action",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

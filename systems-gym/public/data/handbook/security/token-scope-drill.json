@@ -1,0 +1,62 @@
+{
+  "id": "security/labs/token-scope-drill",
+  "topic": "security",
+  "pageId": "security/labs/token-scope-drill",
+  "pagePath": "security/labs/token-scope-drill.md",
+  "title": "Incident Drill: Overscoped Service Token",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "security/identity-and-access.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Overscoped Service Token\n\n**Type**: Incident Drill\n**Section**: security/identity-and-access.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA compromised service account token from a low-risk internal tool is found to have read access to production secrets and cluster-wide metadata. You need to determine whether the blast radius came from token theft or authorization scope.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/security/token-scope\ncd ~/labs/security/token-scope\ncat > evidence.txt <<'EOF'\ntoken source: internal notebook helper pod\nrole binding: cluster-admin\npod security context otherwise restricted\naudit log shows successful get/list on secrets in unrelated namespaces\nno evidence of kernel breakout\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Identify the dominant security failure\nState why the decisive problem is authorization scope, not container escape.\n\n### Exercise 2: Choose the first containment step\nPick one:\n- rotate the token and narrow RBAC\n- only patch the kernel\n- restart the notebook pod\n- disable audit logging\n\n### Exercise 3: Define one preventive control\nChoose a control that would have reduced blast radius even if token theft still happened.\n\n## Validation\nYou should conclude the token was dangerous because its scope was wildly oversized, independent of how it was obtained.\n\n## Discussion\nThis drill keeps the focus on the control that actually failed: least privilege.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-identify-the-dominant-security-failure",
+      "title": "Exercise 1: Identify the dominant security failure",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-choose-the-first-containment-step",
+      "title": "Exercise 2: Choose the first containment step",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-define-one-preventive-control",
+      "title": "Exercise 3: Define one preventive control",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

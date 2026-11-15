@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-foundations",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/foundations",
+  "pagePath": "systems-programming/foundations.md",
+  "title": "Systems Programming Foundations",
+  "estimatedDuration": "9m",
+  "script": "The mental model for systems programming foundations is a contract, not a source file. Correctness depends on four layers agreeing: source semantics, compiler behavior, ABI boundaries, and the runtime loader. A program can fail while each layer still did something legal on its own. That is why optimized builds, library rollouts, and preload changes can all break code without any obvious source-level mistake.\n\nA few anchors make that contract concrete. The path from source to a running process has 6 stages: preprocessing, compilation, backend lowering, assembly, linking, and dynamic loading. On System V AMD64, the first 6 integer or pointer arguments travel in registers before the stack is involved. Go goroutine stacks start at about 2 KB and grow dynamically. Those numbers are not trivia. They tell you where calling convention, layout, and runtime behavior stop matching naive source intuition.\n\nFailure usually looks like `-O2` behaving differently from `-O0`, old binaries breaking after a shared-object upgrade, or behavior that only appears when `LD_PRELOAD` or loader paths change. The first diagnostic move is to decide which contract layer moved. If the problem tracks optimization level, rebuild with UBSan and ASan and compare disassembly around the suspect logic. If it tracks a library or launcher change, inspect exported symbols with `nm -D`, inspect ELF metadata with `readelf`, and inspect loaded DSOs through `/proc/<pid>/maps` before changing the code.\n\nDecision guidance is straightforward. Use atomics or mutexes for synchronization because `volatile` does not create cross-thread ordering. Treat a public ABI like a versioned API surface. Treat object files, symbols, and DSOs as part of the program you are debugging. The fastest root-cause path is usually proving whether the break is in language semantics, binary interface, or runtime symbol resolution.",
+  "sections": [
+    {
+      "title": "Use The Contract Model",
+      "text": "Source semantics, compiler behavior, ABI rules, and loader behavior together define the real program, so debugging has to span all four layers.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Binary Anchors",
+      "text": "The 6-stage build-to-runtime path, the first 6 AMD64 argument registers, and Go's roughly 2 KB starting goroutine stacks are the kind of details that explain why binaries diverge from source intuition.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Optimized-only bugs, ABI breakage after a library change, and preload-dependent behavior are high-signal signs that the contract shifted below the source layer.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Classify the failure by layer first, then use sanitizers and disassembly for semantic bugs or symbol and loader inspection for ABI and runtime-resolution failures.",
+      "startPercent": 80
+    }
+  ]
+}

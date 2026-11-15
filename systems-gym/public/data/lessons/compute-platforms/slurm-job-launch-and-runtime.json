@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-slurm-job-launch-and-runtime",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-job-launch-and-runtime",
+  "pagePath": "compute-platforms/slurm-job-launch-and-runtime.md",
+  "title": "Slurm Job Launch and Runtime",
+  "estimatedDuration": "9m",
+  "script": "Slurm job launch is easiest to reason about as a distributed transaction with several boundary crossings. The client requests an allocation. The controller authorizes a step. Node daemons prepare local execution. Step daemons create processes, cgroups, and I O wiring. MPI or PMIx layers turn those tasks into a coordinated distributed program. Most launch incidents are failures at one of those boundaries, not generic scheduler problems.\n\nThat distinction matters because users often describe the symptom imprecisely. They say, \"the job has resources but nothing is running.\" Operationally, that is a strong clue. It means the scheduler likely did its job and the failure is now in the launch path: `srun`, `slurmd`, `slurmstepd`, PMI or PMIx integration, cgroup setup, prologs, SPANK plugins, container hooks, or node-local state.\n\nThe useful mental model is that allocation and execution are different system phases. An allocation proves that policy, fit, and controller state allowed the job to reserve resources. It says nothing about whether local launch plumbing is healthy on every node in the allocation. Large AI and HPC jobs make this painful because one slow or broken host can hold the entire step in startup limbo while expensive resources sit idle.\n\nThis is why `slurmstepd` deserves more attention than many teams give it. It is where per-step reality lives: cgroups, process tracking, signal forwarding, standard I O, cleanup, and often the first visible evidence of launch failure. If step daemons wedge, if cgroups are stale, or if prolog logic fails before user code starts, the symptom from the top can still look like a generic job failure even though the root cause is in platform plumbing.\n\nPMI and PMIx add another layer of confusion because they sit on the line between scheduler launch and distributed runtime initialization. When rank wireup fails, teams often blame MPI or NCCL immediately. But the first broken boundary may be launch metadata, environment propagation, or authentication. Good operators debug from the scheduler boundary downward rather than starting from the application stack upward.\n\nRuntime supervision is part of the same lifecycle. Cleanup quality determines whether reused nodes are healthy. Requeue behavior depends on how far launch progressed and what residual state was left behind. Partial-launch failures often leave behind the exact kind of stale cgroup, mount, or spool state that makes the next launch fail too. So launch and runtime are not separate topics. They are one chain of control-plane and node-local state transitions.\n\nThe staff-level lesson is to treat an idle allocation as structured evidence. It tells you the control plane admitted the job and that the next failure surface is local execution. Once you identify which launch boundary stopped progressing, the debugging path becomes much shorter and much more repeatable.",
+  "sections": [
+    {
+      "title": "Launch Is A Distributed Transaction",
+      "text": "Client, controller, node daemon, step daemon, and runtime wiring each create distinct boundaries where launch can stop progressing.",
+      "startPercent": 0
+    },
+    {
+      "title": "Allocation Success Does Not Prove Execution Health",
+      "text": "If resources exist but no work is running, the investigation should move toward launch wiring, step daemons, and environment propagation.",
+      "startPercent": 28
+    },
+    {
+      "title": "Step Daemons And Runtime Wiring Carry The Risk",
+      "text": "Cgroups, PMI or PMIx, prologs, containers, and step cleanup all shape whether distributed jobs start cleanly and recover predictably.",
+      "startPercent": 58
+    },
+    {
+      "title": "Treat Idle Allocations As Structured Evidence",
+      "text": "Cleanup, partial failure, and requeue behavior all depend on the same path that started the job, so launch and runtime have to be debugged as one lifecycle.",
+      "startPercent": 84
+    }
+  ]
+}

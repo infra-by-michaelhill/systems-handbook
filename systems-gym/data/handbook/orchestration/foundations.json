@@ -1,0 +1,149 @@
+{
+  "id": "orchestration/foundations",
+  "topic": "orchestration",
+  "pageId": "orchestration/foundations",
+  "pagePath": "orchestration/foundations.md",
+  "title": "foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "What happens between `kubectl apply -f deployment.yaml` and the first container process becoming `Running`, and which component can stall each stage?",
+    "A Pod is `Pending` with seemingly free nodes. Is this scheduler fit failure, quota/admission rejection, or delayed kubelet/runtime execution?",
+    "How does an etcd watch stream map to controller reconcile behavior, and what breaks when watch connections churn or fall behind?",
+    "What is the practical difference between Deployment, ReplicaSet, and Pod-level reconciliation loops during rollout and failure recovery?",
+    "How does kubelet detect dead containers, what role does PLEG play, and what symptoms indicate PLEG starvation?",
+    "During termination, when does Kubernetes send `SIGTERM`, run `PreStop`, and escalate to `SIGKILL`?",
+    "When etcd quorum is lost, which Kubernetes actions continue (if any) and which classes of operations fail immediately?",
+    "Which isolation boundaries are provided by containers, and which risks remain because containers share a kernel?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. What happens between `kubectl apply -f deployment.yaml` and the first container process becoming `Running`, and which component can stall each stage?\n2. A Pod is `Pending` with seemingly free nodes. Is this scheduler fit failure, quota/admission rejection, or delayed kubelet/runtime execution?\n3. How does an etcd watch stream map to controller reconcile behavior, and what breaks when watch connections churn or fall behind?\n4. What is the practical difference between Deployment, ReplicaSet, and Pod-level reconciliation loops during rollout and failure recovery?\n5. How does kubelet detect dead containers, what role does PLEG play, and what symptoms indicate PLEG starvation?\n6. During termination, when does Kubernetes send `SIGTERM`, run `PreStop`, and escalate to `SIGKILL`?\n7. When etcd quorum is lost, which Kubernetes actions continue (if any) and which classes of operations fail immediately?\n8. Which isolation boundaries are provided by containers, and which risks remain because containers share a kernel?\n\n## Mental Model\nKubernetes is a distributed control system, not a single scheduler binary.\n\n- Desired state: API objects persisted in etcd.\n- Observers: controllers, scheduler, kubelet consuming object state.\n- Actuators: kubelet and runtime changing node-local reality.\n- Feedback: status updates, events, heartbeats, conditions.\n\nThe model is level-triggered reconciliation: components repeatedly drive actual state toward desired state. There is no single \"apply and done\" transaction.\n\nContainers are process isolation constructs on a shared kernel.\n\n- Isolation comes from namespaces, cgroups, mount/pivot root, capability filtering, seccomp/apparmor.\n- Isolation does not equal VM-grade kernel isolation; kernel bugs or privileged escapes still cross workload boundaries.\n\nPods are the unit of scheduling and failure handling.\n\n- All containers in a Pod share network namespace and IP.\n- Pod lifecycle semantics, restart policy, probes, and grace periods apply at Pod scope.\n\n## Control Flow / Architecture\n### End-to-end path: apply to running process\n1. Client sends object to API server (`kubectl apply` does patch/create semantics).\n2. API server runs authn, authz, admission, validation, then writes to etcd.\n3. Deployment controller observes Deployment and creates/updates ReplicaSet.\n4. ReplicaSet controller creates Pod objects to satisfy replica target.\n5. Scheduler watches unscheduled Pods, chooses a node, writes `spec.nodeName` (bind).\n6. Kubelet on bound node observes PodSpec and calls CRI runtime to create sandbox and containers.\n7. CNI configures networking; CSI mounts volumes; image pulls complete.\n8. Container process starts; kubelet updates Pod conditions and status.\n\n### Control loops and trigger semantics\n- Level-triggered controllers:\n  - Reconcile toward current desired state each pass.\n  - Missing one event is tolerable if later list/watch catches up.\n- Edge-trigger assumptions:\n  - Dangerous in Kubernetes because event loss and watch reconnects happen.\n  - Robust controllers derive state from object reality, not single event edges.\n\n### Core architectural actors\n- etcd: strongly consistent object store and watch source.\n- API server: validated, authorized, versioned gateway over state.\n- Controller manager: object graph reconcilers (ReplicaSet, Node, Endpoints, Job, etc).\n- Scheduler: one-Pod-at-a-time placement with queueing and plugin framework.\n- Kubelet: node-local reconciler for Pod execution and node status.\n\n## Internal Mechanics\n### The container model in Kubernetes context\nA running container is created from OCI image layers and runtime spec, with namespace/cgroup constraints.\n\n- Namespaces: PID, NET, IPC, MNT, UTS, optionally USER.\n- cgroups: CPU, memory, pids, I/O constraints and accounting.\n- Root filesystem: snapshot/overlay with writable upper layer.\n- Security context influences capability set, seccomp, fs permissions.\n\nOperational implication: noisy-neighbor and kernel-surface risks still exist unless hardened policy is applied.\n\n### Pod as scheduling and sharing boundary\n- Shared network namespace:\n  - Sidecars and app containers communicate over localhost.\n  - Port collisions are within Pod scope.\n- PID namespace options:\n  - Shared process namespace allows cross-container process visibility.\n- Init containers:\n  - Must complete in order before app containers start.\n- Sidecar lifecycle coupling:\n  - Pod readiness and shutdown are affected by sidecar behavior.\n\n### etcd watch and resourceVersion\nControllers and kubelets typically run LIST then WATCH pattern.\n\n- LIST returns current objects and a `resourceVersion` checkpoint.\n- WATCH streams changes after that version.\n- If compaction removes old revisions, watchers get \"too old resource version\" and must relist.\n\nOptimistic concurrency uses `resourceVersion` on update.\n\n- If object changed since read, update conflicts.\n- Controller retries with fresh read-modify-write loop.\n\nWhen etcd is unavailable or loses quorum:\n\n- API writes fail.\n- Most reads degrade or fail depending on API server cache and request path.\n- Controllers and scheduler cannot make durable progress.\n\n### API server behavior that matters operationally\n- Request chain: authentication -> authorization -> admission -> persistence.\n- Watch fan-out: API server multiplexes many watch clients from etcd-backed storage.\n- API Priority and Fairness (APF): classifies requests into queues with concurrency shares.\n\nFailure mode: bulk expensive requests can starve latency-sensitive control traffic without APF tuning.\n\n### Controller manager and reconcile mechanics\n- Controllers are independent loops keyed by object type/ownership.\n- Deployment controller manages rollout strategy and ReplicaSet setpoint.\n- ReplicaSet controller enforces pod replica count.\n- Node controller manages node liveness and taints.\n- Endpoint/EndpointSlice controllers connect Service selectors to backend sets.\n\nCrash behavior:\n\n- On restart, controllers relist state and continue reconciliation.\n- Because reconciliation is level-driven, transient controller downtime is usually recoverable without manual repair.\n\n### Kubelet reconciliation and PLEG\nKubelet sync loop compares desired pods from API server against local runtime state.\n\n- Creates/tears down pod sandboxes and containers through CRI.\n- Updates status, probe results, and node heartbeat.\n\nPLEG (Pod Lifecycle Event Generator):\n\n- Polls runtime state and generates container lifecycle events for kubelet sync.\n- If PLEG is delayed/stuck, kubelet can stop reacting to dead containers or probe changes promptly.\n\nSymptoms of PLEG issues:\n\n- Pods stuck in `ContainerCreating` or stale `Running` despite container exits.\n- Kubelet logs indicating PLEG unhealthy thresholds exceeded.\n\n### Pod lifecycle and termination details\nCommon progression:\n\n- `Pending` (admission/scheduling/image/volume/network setup)\n- `ContainerCreating`\n- `Running`\n- `Terminating`\n\nTermination sequence:\n\n1. API marks pod for deletion and sets grace deadline.\n2. Kubelet runs `PreStop` hook (if configured).\n3. Kubelet sends `SIGTERM` to container PID 1.\n4. After grace period, sends `SIGKILL` to remaining processes.\n5. Runtime teardown and volume/network cleanup follow.\n\nIf process ignores `SIGTERM`, pod remains terminating until grace expires, then forced kill.\n\n## Operational Relevance\n- Most incident response depends on mapping symptoms to the control stage that is failing.\n- etcd and API server health dominate cluster control latency.\n- Controller lag causes drift between desired and actual replicas/endpoints.\n- Kubelet/runtime/CNI/CSI lag causes node-local start failures even when scheduling succeeded.\n\nPractical triage pattern:\n\n1. Confirm object exists and accepted by API server.\n2. Confirm owner controllers created expected subordinate objects.\n3. Confirm scheduler bound pod.\n4. Confirm kubelet received pod and progressed runtime stages.\n5. Confirm probes/readiness and service endpoint publication.\n\n## Debugging / Failure Scenarios\n### Scenario: Deployment applied, no containers start\n1. `kubectl get deploy,rs,pod -o wide` to find where chain stopped.\n2. If no Pod objects: Deployment/ReplicaSet reconciliation issue.\n3. If Pod unscheduled: scheduler fit/taint/affinity/resource issue.\n4. If scheduled but not running: inspect kubelet events for pull, CNI, CSI, CRI errors.\n\n### Scenario: Pod stuck in Pending with free capacity\nLikely causes:\n\n- Node selectors/affinity reduce eligible nodes to zero.\n- Taints without tolerations.\n- Extended resource (GPU) scarcity despite CPU/memory availability.\n- Volume topology constraints.\n\n### Scenario: etcd quorum loss\nExpected behavior:\n\n- New writes fail broadly.\n- Controllers stop converging desired state.\n- Scheduler cannot persist bindings.\n- Existing containers may keep running on nodes temporarily.\n\n### Scenario: Pod termination hangs\nLikely causes:\n\n- Long `terminationGracePeriodSeconds` and uncooperative process.\n- Blocking `PreStop` hook.\n- Runtime teardown issues.\n\n### Scenario: kubelet appears healthy but pods not updating\nLikely causes:\n\n- PLEG unhealthy.\n- Runtime event path issues.\n- API server watch disruptions.\n\n## Observability\nTrack each stage separately.\n\n- API layer:\n  - API server request latency by verb/resource.\n  - 4xx/5xx rate by authn/authz/admission stage.\n  - APF queue length and dispatch latency.\n- State layer:\n  - etcd fsync latency, leader changes, quorum status, watch progress.\n- Controller layer:\n  - Workqueue depth, reconcile latency, error/retry rates.\n- Scheduler layer:\n  - Scheduling latency percentiles, unschedulable backlog, plugin failure counts.\n- Node layer:\n  - Kubelet sync loop latency, PLEG health, runtime operation latency.\n- Pod lifecycle:\n  - Time from creation -> scheduled -> running -> ready.\n  - Termination duration percentiles and forced kill count.\n\n## References\n- Kubernetes Architecture: https://kubernetes.io/docs/concepts/architecture/\n- API Concepts (resourceVersion, watch, consistency): https://kubernetes.io/docs/reference/using-api/api-concepts/\n- kubelet design and node status docs: https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/\n- API Priority and Fairness docs: https://kubernetes.io/docs/concepts/cluster-administration/flow-control/\n- Kubernetes SIG API Machinery design proposals and notes.\n- Hightower, Burns, Beda. \"Kubernetes: Up and Running\" (internals chapters).\n- Tim Hockin Kubernetes internals talks.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Foundations on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Foundations is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Foundations is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "end-to-end-path-apply-to-running-process",
+      "title": "End-to-end path: apply to running process",
+      "level": 3
+    },
+    {
+      "id": "control-loops-and-trigger-semantics",
+      "title": "Control loops and trigger semantics",
+      "level": 3
+    },
+    {
+      "id": "core-architectural-actors",
+      "title": "Core architectural actors",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "the-container-model-in-kubernetes-context",
+      "title": "The container model in Kubernetes context",
+      "level": 3
+    },
+    {
+      "id": "pod-as-scheduling-and-sharing-boundary",
+      "title": "Pod as scheduling and sharing boundary",
+      "level": 3
+    },
+    {
+      "id": "etcd-watch-and-resourceversion",
+      "title": "etcd watch and resourceVersion",
+      "level": 3
+    },
+    {
+      "id": "api-server-behavior-that-matters-operationally",
+      "title": "API server behavior that matters operationally",
+      "level": 3
+    },
+    {
+      "id": "controller-manager-and-reconcile-mechanics",
+      "title": "Controller manager and reconcile mechanics",
+      "level": 3
+    },
+    {
+      "id": "kubelet-reconciliation-and-pleg",
+      "title": "Kubelet reconciliation and PLEG",
+      "level": 3
+    },
+    {
+      "id": "pod-lifecycle-and-termination-details",
+      "title": "Pod lifecycle and termination details",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-deployment-applied-no-containers-start",
+      "title": "Scenario: Deployment applied, no containers start",
+      "level": 3
+    },
+    {
+      "id": "scenario-pod-stuck-in-pending-with-free-capacity",
+      "title": "Scenario: Pod stuck in Pending with free capacity",
+      "level": 3
+    },
+    {
+      "id": "scenario-etcd-quorum-loss",
+      "title": "Scenario: etcd quorum loss",
+      "level": 3
+    },
+    {
+      "id": "scenario-pod-termination-hangs",
+      "title": "Scenario: Pod termination hangs",
+      "level": 3
+    },
+    {
+      "id": "scenario-kubelet-appears-healthy-but-pods-not-updating",
+      "title": "Scenario: kubelet appears healthy but pods not updating",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

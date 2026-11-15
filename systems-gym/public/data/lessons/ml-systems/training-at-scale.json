@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-training-at-scale",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/training-at-scale",
+  "pagePath": "ml-systems/training-at-scale.md",
+  "title": "Training at Scale",
+  "estimatedDuration": "8m",
+  "script": "Large-scale training is controlled numerical instability spread across many machines. The job only works if model math, optimizer state, communication, data feed, and hardware behavior all stay aligned for long enough to finish.\n\nThat is why production telemetry for training has to include more than GPU utilization. Gradient norms, loss shape, scale or overflow behavior, barrier skew, and step-time decomposition are all part of operational health. A numerically unstable run can waste as much compute as a bad node or a bad fabric link.\n\nAt scale, every stage matters: data arrives, forward and backward execute, gradients synchronize, optimizer state updates, checkpoints are taken, and the whole loop repeats under scheduler supervision. Problems in any one of those phases can appear as generic slowness or hangs unless you decompose the step explicitly.\n\nOperationally, training is about spending expensive synchronized compute on valid progress. The fastest way to waste money is to keep running a job whose numerics, communication path, or checkpoint state are already telling you the run is no longer trustworthy.",
+  "sections": [
+    {
+      "title": "Training Stability Is Operational",
+      "text": "Loss behavior, gradient norms, and precision signals are production health indicators, not purely research metrics.",
+      "startPercent": 0
+    },
+    {
+      "title": "Every Step Has Multiple Failure Surfaces",
+      "text": "Input, compute, communication, optimizer updates, and checkpointing can each become the pacing or invalidating factor in a scaled run.",
+      "startPercent": 36
+    },
+    {
+      "title": "Spend Gpu Time Only On Valid Progress",
+      "text": "The core operator skill is deciding quickly whether a run is healthy enough to continue or already burning compute on invalid work.",
+      "startPercent": 72
+    }
+  ]
+}

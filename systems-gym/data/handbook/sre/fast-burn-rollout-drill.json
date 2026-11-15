@@ -1,0 +1,62 @@
+{
+  "id": "sre/labs/fast-burn-rollout-drill",
+  "topic": "sre",
+  "pageId": "sre/labs/fast-burn-rollout-drill",
+  "pagePath": "sre/labs/fast-burn-rollout-drill.md",
+  "title": "Incident Drill: Fast Burn During Rollout",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "sre/change-management.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Fast Burn During Rollout\n\n**Type**: Incident Drill\n**Section**: sre/change-management.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nA canary rollout is live at 10% traffic. Error rate is elevated only on the canary subset, and a multi-window burn-rate alert has fired. Product wants to keep rolling because the aggregate fleet still looks “mostly fine.” You are the on-call SRE.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/sre/fast-burn-rollout\ncd ~/labs/sre/fast-burn-rollout\ncat > evidence.txt <<'EOF'\noverall fleet error rate: 0.35%\ncanary error rate: 4.8%\nlatency on canary also elevated\ntraffic on stable version normal\nrelease started 12 minutes ago\nslo objective 99.9%\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Decide whether to continue or stop\nState the safest decision and why aggregate error rate is misleading.\n\n### Exercise 2: Identify the governing signal\nChoose one:\n- average fleet CPU\n- canary-local SLO impact and burn\n- desire to finish rollout quickly\n- number of engineers watching the dashboard\n\n### Exercise 3: Define the next handoff artifact\nWrite down the one-paragraph rollback recommendation you would send.\n\n## Validation\nYou should conclude the rollout should pause or roll back based on canary-local degradation and burn, not on aggregate fleet smoothing.\n\n## Discussion\nThis is the operational point of guarded rollout: isolate bad change before fleet-wide blast radius hides inside averages.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-decide-whether-to-continue-or-stop",
+      "title": "Exercise 1: Decide whether to continue or stop",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-governing-signal",
+      "title": "Exercise 2: Identify the governing signal",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-define-the-next-handoff-artifact",
+      "title": "Exercise 3: Define the next handoff artifact",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

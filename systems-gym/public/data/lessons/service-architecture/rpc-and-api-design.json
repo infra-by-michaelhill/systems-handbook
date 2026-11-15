@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-rpc-and-api-design",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/rpc-and-api-design",
+  "pagePath": "service-architecture/rpc-and-api-design.md",
+  "title": "RPC and API Design",
+  "estimatedDuration": "8m",
+  "script": "An API is an operational contract, not just a code interface. It defines request shape, response shape, failure semantics, deadline expectations, compatibility rules, and what operators will be able to understand when traffic goes wrong. Good API design reduces ambiguity under failure. Bad API design forces clients to guess.\n\nThe first design choice is the interaction model. Unary RPC works well for fast bounded work. Streaming helps when production and consumption can overlap. Async submission is better for long-running jobs. Batch interfaces reduce per-call cost but must still define per-item failure and partial success clearly. Those are not stylistic preferences. They change queuing, timeout, and retry behavior in production.\n\nThe second design choice is compatibility and error meaning. Mixed-version fleets are normal. Clients need to know whether they should retry, stop, degrade, or page someone. If error models and schema evolution rules do not answer that, every client invents a different behavior. Operationally, that is how thin APIs become large outages.",
+  "sections": [
+    {
+      "title": "API As Operational Contract",
+      "text": "A service interface defines timing, compatibility, and failure meaning as much as it defines fields and methods.",
+      "startPercent": 0
+    },
+    {
+      "title": "Choose The Right Interaction Shape",
+      "text": "Unary, streaming, async, and batch interfaces each create different runtime behaviors around deadlines, flow control, and recovery.",
+      "startPercent": 36
+    },
+    {
+      "title": "Make Failure Legible",
+      "text": "Clients and operators need error models and compatibility rules that clearly indicate whether to retry, degrade, or stop.",
+      "startPercent": 72
+    }
+  ]
+}

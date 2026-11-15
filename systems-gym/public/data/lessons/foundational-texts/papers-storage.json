@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-papers-storage",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-storage",
+  "pagePath": "foundational-texts/papers-storage.md",
+  "title": "Papers Storage",
+  "estimatedDuration": "7m",
+  "script": "Storage papers are where write amplification, compaction, metadata, and recovery stop being vague implementation details and become first-class design choices. If you work on databases, lakehouse systems, filesystems, or checkpoint infrastructure, these papers explain why the system behaves the way it does under load and failure.\n\nRead them for the recurring themes. Immutable files and logs turn random writes into append-friendly behavior, but they move cost into cleaning, compaction, and metadata management. Metadata planes become critical because lookup and recovery depend on them. Background maintenance is never truly background; it eventually shows up in tail latency, queueing, or throughput collapse.\n\nThat is why papers like Bigtable, LFS, and WiscKey remain useful even when the exact products or media have changed. The mechanisms repeat. Sequential writes still trade against cleaning. Key-value separation still moves amplification somewhere else rather than making it disappear. SSDs and object stores shift the economics, but they do not remove them.\n\nUse this section when you need deeper intuition for why a storage stack degrades gradually, why maintenance is inseparable from performance, or why a new design that looks obviously better is often just pushing cost into a different phase of the system.",
+  "sections": [
+    {
+      "title": "Storage Papers Expose Cost Shifts",
+      "text": "These readings show how append paths, metadata planes, and maintenance work define long-term storage behavior under load.",
+      "startPercent": 0
+    },
+    {
+      "title": "Background Work Is Foreground Cost",
+      "text": "Compaction, cleaning, and garbage collection eventually surface in latency and throughput, so they must be treated as core mechanics.",
+      "startPercent": 36
+    },
+    {
+      "title": "Mechanisms Repeat Across Eras",
+      "text": "Even when hardware and products change, the same amplification and recovery tradeoffs keep reappearing in modern storage systems.",
+      "startPercent": 72
+    }
+  ]
+}

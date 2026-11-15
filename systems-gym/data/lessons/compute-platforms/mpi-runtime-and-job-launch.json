@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-mpi-runtime-and-job-launch",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/mpi-runtime-and-job-launch",
+  "pagePath": "compute-platforms/mpi-runtime-and-job-launch.md",
+  "title": "MPI Runtime and Job Launch",
+  "estimatedDuration": "12m",
+  "script": "A 64-GPU training job gets its allocation. Every node is healthy. The scheduler did its job. And then nothing happens. The job sits there, consuming expensive GPU-hours, producing no work. After twenty minutes someone kills it, resubmits, and the same thing happens again. That pattern — healthy allocation, zero progress — is the signature of a launch-path failure, and it is one of the most expensive categories of wasted compute in GPU clusters.\n\nMPI launch is a distributed control-plane event before it is an application event. That distinction matters because it changes where you look when things go wrong. The runtime must discover nodes, create process managers, propagate environment, establish out-of-band control channels, and then bind ranks to CPUs, memory, and NICs correctly. If any of those steps is inconsistent across nodes, the job can fail before useful compute begins. And here is what makes launch failures especially painful: they often produce no error message at all. The job just hangs, because one rank is waiting for a bootstrap response that will never arrive.\n\nThe launch path has a specific sequence that maps directly to debugging order. First, the scheduler grants an allocation and exposes the node list and task layout. Second, the launcher — srun, mpirun, or a wrapper — starts per-node agents. Third, the process manager exchanges rank metadata and bootstrap addresses. Fourth, PMIx or PMI wireup shares environment, rank IDs, and job topology. Fifth, the MPI library selects transport: shared memory for local ranks, TCP or RDMA for remote ranks. Sixth, ranks enter MPI_Init, establish communicators, and begin application work. Each of those steps is a distinct failure boundary, and the operational skill is figuring out which boundary stopped progressing.\n\nThe launcher choice matters more than it appears. srun is Slurm-native — use it when the scheduler should own task startup and accounting. mpirun is MPI-stack native — use it when runtime-specific startup or mapping rules matter. PMIx is the metadata exchange layer between the scheduler and the MPI runtime, and mismatched PMIx versions are one of the most common causes of startup failure. A cluster upgraded its Slurm without rebuilding the MPI stack against the new PMIx, and suddenly every multi-node job hangs at MPI_Init. That is not a network problem or a model problem. It is a version boundary problem in the launch path.\n\nRank mapping and binding determine whether the job runs well even after it starts successfully. Ranks can be placed by slot, by core, by socket, or by NUMA domain. Bad placement causes remote NUMA memory access, shared last-level-cache contention, NIC or GPU affinity mismatch, and inconsistent collective timing across ranks. A 64-rank job where two ranks are on the wrong NUMA socket will have slightly slower collectives because those ranks arrive late to every barrier. That skew multiplies across thousands of iterations into hours of lost training time. You can verify binding with srun --cpu-bind=verbose, lstopo, and numactl --hardware.\n\nEnvironment propagation is the other silent killer. MPI jobs depend on more environment than most services: LD_LIBRARY_PATH, module-injected compiler or MPI paths, fabric selectors like UCX_NET_DEVICES or NCCL_SOCKET_IFNAME, and PMIx library paths. One node with stale environment can fail the whole job because communicator setup is global. All ranks must agree on the communication topology, and if one rank's environment points at a different fabric device or a missing library, the global handshake fails. The common version of this: a job works fine from an interactive session on a login node but fails under scheduler launch because the batch environment does not carry the same module state or exported variables.\n\nEarly-rank failure semantics complete the picture. In tightly coupled MPI jobs, one rank exiting usually means communicator failure, collective hang or abort, and job teardown by the launcher or scheduler. This is operationally different from queue-based batch systems where one worker failure may be tolerated. MPI launch and teardown should be treated as all-or-nothing unless the runtime explicitly supports failure-tolerant execution.\n\nSo when a job has an allocation but no progress, the diagnostic order is: check the launcher output from all nodes, not just the head node. Verify PMIx version compatibility between the scheduler and the MPI stack. Confirm that the bootstrap interface resolves correctly and that firewall or security policy is not blocking ephemeral control ports. Validate rank-to-core mapping and NUMA locality. Compare the effective environment inside the allocation against what works interactively. That sequence resolves most launch failures in minutes instead of hours, because it follows the actual control-flow boundary crossings instead of guessing.",
+  "sections": [
+    {
+      "title": "Healthy Allocation, Zero Progress",
+      "text": "Launch-path failures produce no error — just expensive silence. The job hangs because one bootstrap step failed on one node.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Launch Path Is Six Boundaries",
+      "text": "Node discovery, agent start, rank metadata, PMIx wireup, transport selection, and MPI_Init each create distinct points where launch can stop progressing.",
+      "startPercent": 14
+    },
+    {
+      "title": "Launcher And PMIx Version Boundaries",
+      "text": "srun versus mpirun chooses who owns startup. Mismatched PMIx versions between scheduler and MPI stack are one of the most common causes of multi-node hangs.",
+      "startPercent": 32
+    },
+    {
+      "title": "Binding Determines Whether Success Is Also Performance",
+      "text": "Wrong NUMA placement creates rank skew that multiplies across thousands of iterations into hours of lost training time.",
+      "startPercent": 50
+    },
+    {
+      "title": "Environment Propagation Is The Silent Killer",
+      "text": "One node with stale environment fails the whole job because communicator setup is global. The classic symptom: works interactively, fails under batch.",
+      "startPercent": 66
+    },
+    {
+      "title": "Debug The Bootstrap Chain First",
+      "text": "Launcher output from all nodes, PMIx compatibility, interface resolution, binding, and effective environment resolve most launch failures in minutes.",
+      "startPercent": 84
+    }
+  ]
+}

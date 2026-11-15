@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-collective-communication",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/collective-communication",
+  "pagePath": "compute-platforms/collective-communication.md",
+  "title": "Collective Communication",
+  "estimatedDuration": "8m",
+  "script": "This lesson explains collective communication as the scaling boundary for distributed GPU work. The important idea is that collectives are not generic network traffic. They are synchronization paths where one weak link or one poor topology choice degrades the whole job.\n\nThink in layers. Inside a node, NVLink or PCIe topology sets the local cost. Across nodes, the fabric, rail layout, and transport choice set the inter-node cost. Algorithm choice then decides how that hardware is used. Ring patterns tend to maximize bandwidth for larger transfers, while tree-like patterns can reduce latency for smaller messages.\n\nThe practical operator mistake is assuming bandwidth on paper guarantees performance in practice. Idle InfiniBand links, silent NCCL hangs, or one throttled GPU can make a large job behave like the slowest component in the system. That is why profiling, topology awareness, and failure isolation matter more than raw link specs.\n\nWhen collectives go wrong, start with topology, then transport, then algorithm, then straggler behavior. That ordering is usually faster than blaming the training framework first.",
+  "sections": [
+    {
+      "title": "Collectives Are Synchronization Paths",
+      "text": "Distributed GPU jobs move at the speed of the slowest meaningful communication edge, not at the speed suggested by nominal link bandwidth.",
+      "startPercent": 0
+    },
+    {
+      "title": "Topology Before Theory",
+      "text": "Node layout, fabric design, and transport choice usually explain performance gaps faster than abstract algorithm discussions do.",
+      "startPercent": 37
+    },
+    {
+      "title": "Debug In The Right Order",
+      "text": "Start with topology, transport, and stragglers before assuming the application layer is the dominant problem.",
+      "startPercent": 73
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "id": "software-engineering/labs/stack-queue-heap-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/stack-queue-heap-lab",
+  "pagePath": "software-engineering/labs/stack-queue-heap-lab.md",
+  "title": "Lab: Stacks, Queues, and Heaps in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/heaps-stacks.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Stacks, Queues, and Heaps in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/heaps-stacks.md\n**Difficulty**: Intermediate\n**Time**: 45-75 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nImplement fundamental stack, queue, and priority-queue utilities in Python and validate the invariants that make them useful.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Heaps, Stacks, and Queues](../heaps-stacks.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/stack-queue-heap\ncd ~/labs/software-engineering/stack-queue-heap\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/structures.py tests/test_structures.py\n```\n\n## Exercises\n\n### Exercise 1: Implement the structures\n\nCreate `src/structures.py`:\n\n```python\nfrom collections import deque\nfrom dataclasses import dataclass, field\nimport heapq\nfrom itertools import count\n\n\n@dataclass\nclass Stack:\n    _items: list[str] = field(default_factory=list)\n\n    def push(self, value: str) -> None:\n        self._items.append(value)\n\n    def pop(self) -> str:\n        return self._items.pop()\n\n\n@dataclass\nclass Queue:\n    _items: deque[str] = field(default_factory=deque)\n\n    def enqueue(self, value: str) -> None:\n        self._items.append(value)\n\n    def dequeue(self) -> str:\n        return self._items.popleft()\n\n\nclass PriorityScheduler:\n    def __init__(self) -> None:\n        self._counter = count()\n        self._heap: list[tuple[int, int, str]] = []\n\n    def push(self, priority: int, item: str) -> None:\n        heapq.heappush(self._heap, (priority, next(self._counter), item))\n\n    def pop(self) -> tuple[int, str]:\n        priority, _, item = heapq.heappop(self._heap)\n        return priority, item\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_structures.py`:\n\n```python\nfrom src.structures import PriorityScheduler, Queue, Stack\n\n\ndef test_stack_is_lifo() -> None:\n    stack = Stack()\n    stack.push(\"a\")\n    stack.push(\"b\")\n    assert stack.pop() == \"b\"\n\n\ndef test_queue_is_fifo() -> None:\n    queue = Queue()\n    queue.enqueue(\"a\")\n    queue.enqueue(\"b\")\n    assert queue.dequeue() == \"a\"\n\n\ndef test_priority_scheduler_is_stable() -> None:\n    scheduler = PriorityScheduler()\n    scheduler.push(1, \"first\")\n    scheduler.push(1, \"second\")\n    assert scheduler.pop() == (1, \"first\")\n    assert scheduler.pop() == (1, \"second\")\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\n### Exercise 3: Explain the design choices\n\nDocument briefly:\n\n- why `list` is fine for stack behavior\n- why `deque` is required for queue behavior\n- why the heap entries include `(priority, sequence, item)` instead of `(priority, item)`\n\n## Validation\n\n- duplicate priorities are popped deterministically\n- queue behavior uses `deque`, not `list.pop(0)`\n- tests pass\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/stack-queue-heap\n```\n\n## Discussion\n\nThese structures are the core frontier-management tools behind traversals, schedulers, retry systems, and streaming algorithms.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-the-structures",
+      "title": "Exercise 1: Implement the structures",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-explain-the-design-choices",
+      "title": "Exercise 3: Explain the design choices",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

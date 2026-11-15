@@ -1,0 +1,26 @@
+{
+  "id": "networking-network-observability",
+  "topic": "networking",
+  "pageId": "networking/network-observability",
+  "pagePath": "networking/network-observability.md",
+  "title": "Network Observability",
+  "estimatedDuration": "7m",
+  "script": "Network observability is valuable when it shows where packets wait, drop, retransmit, or get policy-transformed. Link throughput alone is not enough. The network is a layered system, so the telemetry has to be layered too.\n\nAt minimum you need to see path health, retransmission behavior, buffer or queue pressure, drops, latency distribution, and where in the path the issue becomes visible. In modern environments that often means combining host counters, switch or fabric counters, protocol-level metrics, and flow-aware telemetry rather than relying on one dashboard source.\n\nThe reason this matters is that network incidents often look like application incidents first. Queue growth at one interface, ECN marks in one fabric tier, or retransmits on one host can explain p99 spikes long before any device declares itself down.\n\nOperationally, the goal is branch reduction again. Good network observability should tell you whether the problem is path loss, congestion, host queueing, policy drops, or control-plane drift within minutes.",
+  "sections": [
+    {
+      "title": "Observe The Path Not Just The Link",
+      "text": "Useful network telemetry has to show queueing, loss, retransmits, and policy behavior across the packet path rather than only bandwidth totals.",
+      "startPercent": 0
+    },
+    {
+      "title": "Layered Signals Beat Single Dashboards",
+      "text": "Host, fabric, and protocol-level evidence together are what reveal where a networking problem actually begins.",
+      "startPercent": 36
+    },
+    {
+      "title": "Make It Narrow The Branch Quickly",
+      "text": "The purpose of network observability is to separate congestion, path failure, host queueing, and control-plane issues early in an incident.",
+      "startPercent": 72
+    }
+  ]
+}

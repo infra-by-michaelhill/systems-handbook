@@ -1,0 +1,62 @@
+{
+  "id": "orchestration/labs/pdb-eviction-lab",
+  "topic": "orchestration",
+  "pageId": "orchestration/labs/pdb-eviction-lab",
+  "pagePath": "orchestration/labs/pdb-eviction-lab.md",
+  "title": "Lab: PodDisruptionBudget and Eviction Behavior",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "orchestration/kubernetes-reliability.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: PodDisruptionBudget and Eviction Behavior\n\n**Type**: Hands-on Lab\n**Section**: orchestration/kubernetes-reliability.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: `kind` or any disposable Kubernetes cluster; `kubectl`\n\n## Objective\n\nCreate a small deployment with a `PodDisruptionBudget` and observe how voluntary eviction behaves.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/orchestration/pdb-eviction\ncd ~/labs/orchestration/pdb-eviction\ncat > app.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: pdb-demo\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: pdb-demo\n  template:\n    metadata:\n      labels:\n        app: pdb-demo\n    spec:\n      containers:\n        - name: web\n          image: nginx:stable\n---\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: pdb-demo\nspec:\n  minAvailable: 2\n  selector:\n    matchLabels:\n      app: pdb-demo\nEOF\nkubectl apply -f app.yaml\nkubectl rollout status deploy/pdb-demo\n```\n\n## Exercises\n\n### Exercise 1: Attempt a voluntary eviction\n\n```bash\nPOD=$(kubectl get pod -l app=pdb-demo -o jsonpath='{.items[0].metadata.name}')\nkubectl delete pod \"$POD\"\n```\n\nObserve:\n- direct delete may succeed because it bypasses PDB semantics differently than drain/eviction flow\n\n### Exercise 2: Inspect the PDB\n\n```bash\nkubectl describe pdb pdb-demo\n```\n\nExplain why this PDB blocks safe voluntary reduction below two available replicas.\n\n## Validation\n- the PDB should clearly show zero allowed disruptions at steady state\n\n## Teardown\n\n```bash\nkubectl delete -f app.yaml\nrm -rf ~/labs/orchestration/pdb-eviction\n```\n\n## Discussion\nThe point is not Kubernetes syntax. The point is to make disruption budgets feel like a concrete capacity constraint rather than a policy checkbox.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-attempt-a-voluntary-eviction",
+      "title": "Exercise 1: Attempt a voluntary eviction",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-inspect-the-pdb",
+      "title": "Exercise 2: Inspect the PDB",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

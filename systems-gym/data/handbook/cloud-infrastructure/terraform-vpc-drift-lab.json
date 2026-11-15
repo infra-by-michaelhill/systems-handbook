@@ -1,0 +1,97 @@
+{
+  "id": "cloud-infrastructure/labs/terraform-vpc-drift-lab",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/labs/terraform-vpc-drift-lab",
+  "pagePath": "cloud-infrastructure/labs/terraform-vpc-drift-lab.md",
+  "title": "Lab: Terraform VPC Provisioning and Drift Detection",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "cloud-infrastructure/iac-and-terraform.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Terraform VPC Provisioning and Drift Detection\n\n**Type**: Hands-on Lab\n**Section**: cloud-infrastructure/iac-and-terraform.md\n**Difficulty**: Intermediate\n**Time**: 60-90 min\n**Requirements**: AWS account; Terraform 1.5+; AWS CLI; IAM permissions for VPC, EC2, Elastic IP, and route table operations\n\n## Objective\n\nProvision a small AWS VPC with Terraform, intentionally create drift in the AWS console, and then use `terraform plan`, `terraform state`, `terraform apply -refresh-only`, `terraform import`, and `terraform apply` to bring Terraform and AWS back into agreement. The goal is to make drift visible as an operational problem rather than an abstract concept.\n\n## Prerequisites\n\n### Software\n\n- `terraform version`\n- `aws --version`\n- `jq --version`\n\n### AWS prerequisites\n\n- An AWS CLI profile with permissions to create and destroy:\n  - VPCs\n  - subnets\n  - internet gateways\n  - NAT gateways\n  - route tables\n  - Elastic IPs\n- At least two available Availability Zones in the selected region\n\n### Prior Reading\n\n- [Terraform in Cloud Operations](../iac-and-terraform.md)\n\n## Setup\n\nCreate a clean working directory:\n\n```bash\nmkdir -p ~/labs/cloud/terraform-vpc-drift\ncd ~/labs/cloud/terraform-vpc-drift\n```\n\nSet a region and confirm credentials:\n\n```bash\nexport AWS_REGION=us-west-2\nexport AWS_PROFILE=default\naws sts get-caller-identity\n```\n\nExpected output:\n\n```json\n{\n  \"UserId\": \"AIDA...\",\n  \"Account\": \"123456789012\",\n  \"Arn\": \"arn:aws:iam::123456789012:user/your-user\"\n}\n```\n\nCreate `variables.tf`:\n\n```hcl\nvariable \"aws_region\" {\n  type    = string\n  default = \"us-west-2\"\n}\n\nvariable \"name_prefix\" {\n  type    = string\n  default = \"tf-vpc-drift\"\n}\n```\n\nCreate `main.tf`:\n\n```hcl\nterraform {\n  required_version = \">= 1.5.0\"\n\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = \">= 5.0\"\n    }\n  }\n}\n\nprovider \"aws\" {\n  region = var.aws_region\n}\n\ndata \"aws_availability_zones\" \"available\" {\n  state = \"available\"\n}\n\nlocals {\n  azs = slice(data.aws_availability_zones.available.names, 0, 2)\n\n  common_tags = {\n    Lab         = \"terraform-vpc-drift\"\n    ManagedBy   = \"terraform\"\n    Environment = \"lab\"\n  }\n}\n\nresource \"aws_vpc\" \"main\" {\n  cidr_block           = \"10.42.0.0/16\"\n  enable_dns_hostnames = true\n  enable_dns_support   = true\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-vpc\"\n  })\n}\n\nresource \"aws_internet_gateway\" \"main\" {\n  vpc_id = aws_vpc.main.id\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-igw\"\n  })\n}\n\nresource \"aws_subnet\" \"public_a\" {\n  vpc_id                  = aws_vpc.main.id\n  cidr_block              = \"10.42.0.0/24\"\n  availability_zone       = local.azs[0]\n  map_public_ip_on_launch = true\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-public-a\"\n    Tier = \"public\"\n  })\n}\n\nresource \"aws_subnet\" \"public_b\" {\n  vpc_id                  = aws_vpc.main.id\n  cidr_block              = \"10.42.1.0/24\"\n  availability_zone       = local.azs[1]\n  map_public_ip_on_launch = true\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-public-b\"\n    Tier = \"public\"\n  })\n}\n\nresource \"aws_subnet\" \"private_a\" {\n  vpc_id            = aws_vpc.main.id\n  cidr_block        = \"10.42.10.0/24\"\n  availability_zone = local.azs[0]\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-private-a\"\n    Tier = \"private\"\n  })\n}\n\nresource \"aws_subnet\" \"private_b\" {\n  vpc_id            = aws_vpc.main.id\n  cidr_block        = \"10.42.11.0/24\"\n  availability_zone = local.azs[1]\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-private-b\"\n    Tier = \"private\"\n  })\n}\n\nresource \"aws_eip\" \"nat\" {\n  domain = \"vpc\"\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-nat-eip\"\n  })\n}\n\nresource \"aws_nat_gateway\" \"main\" {\n  allocation_id = aws_eip.nat.id\n  subnet_id     = aws_subnet.public_a.id\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-nat\"\n  })\n\n  depends_on = [aws_internet_gateway.main]\n}\n\nresource \"aws_route_table\" \"public\" {\n  vpc_id = aws_vpc.main.id\n\n  route {\n    cidr_block = \"0.0.0.0/0\"\n    gateway_id = aws_internet_gateway.main.id\n  }\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-public-rt\"\n  })\n}\n\nresource \"aws_route_table\" \"private\" {\n  vpc_id = aws_vpc.main.id\n\n  route {\n    cidr_block     = \"0.0.0.0/0\"\n    nat_gateway_id = aws_nat_gateway.main.id\n  }\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-private-rt\"\n  })\n}\n\nresource \"aws_route_table_association\" \"public_a\" {\n  subnet_id      = aws_subnet.public_a.id\n  route_table_id = aws_route_table.public.id\n}\n\nresource \"aws_route_table_association\" \"public_b\" {\n  subnet_id      = aws_subnet.public_b.id\n  route_table_id = aws_route_table.public.id\n}\n\nresource \"aws_route_table_association\" \"private_a\" {\n  subnet_id      = aws_subnet.private_a.id\n  route_table_id = aws_route_table.private.id\n}\n\nresource \"aws_route_table_association\" \"private_b\" {\n  subnet_id      = aws_subnet.private_b.id\n  route_table_id = aws_route_table.private.id\n}\n```\n\nCreate `outputs.tf`:\n\n```hcl\noutput \"vpc_id\" {\n  value = aws_vpc.main.id\n}\n\noutput \"public_subnet_ids\" {\n  value = [aws_subnet.public_a.id, aws_subnet.public_b.id]\n}\n\noutput \"private_subnet_ids\" {\n  value = [aws_subnet.private_a.id, aws_subnet.private_b.id]\n}\n\noutput \"public_route_table_id\" {\n  value = aws_route_table.public.id\n}\n\noutput \"private_route_table_id\" {\n  value = aws_route_table.private.id\n}\n```\n\nInitialize Terraform:\n\n```bash\nterraform init\n```\n\nExpected output highlights:\n\n```text\nInitializing the backend...\nInitializing provider plugins...\n- Finding hashicorp/aws versions matching \">= 5.0.0\"...\n- Installed hashicorp/aws ...\nTerraform has been successfully initialized!\n```\n\n## Exercises\n\n### Exercise 1: Apply the baseline VPC\n\nPreview and apply:\n\n```bash\nterraform plan -out=tfplan\nterraform apply tfplan\n```\n\nExpected output highlights:\n\n```text\nPlan: 12 to add, 0 to change, 0 to destroy.\nApply complete! Resources: 12 added, 0 changed, 0 destroyed.\n```\n\nInspect the resulting state objects:\n\n```bash\nterraform state list\nterraform output\n```\n\nExpected resources include:\n\n```text\naws_eip.nat\naws_internet_gateway.main\naws_nat_gateway.main\naws_route_table.private\naws_route_table.public\naws_route_table_association.private_a\naws_route_table_association.private_b\naws_route_table_association.public_a\naws_route_table_association.public_b\naws_subnet.private_a\naws_subnet.private_b\naws_subnet.public_a\naws_subnet.public_b\naws_vpc.main\n```\n\n### Exercise 2: Create drift in the AWS console\n\nMake two manual changes in the AWS console:\n\n1. Open `VPC -> Subnets`, find the subnet tagged `tf-vpc-drift-public-a`, and change its `Name` tag to `tf-vpc-drift-public-a-drifted`.\n2. Open `VPC -> Route Tables`, find the subnet `tf-vpc-drift-private-b`, and change its route-table association from the private route table to the public route table.\n\nWhy these two edits:\n\n- Tag drift should show up as an in-place update: `~`\n- Route-table association drift should show up as a replacement: `-/+`\n\nNow run:\n\n```bash\nterraform plan\n```\n\nExpected diff highlights:\n\n```text\n  # aws_subnet.public_a will be updated in-place\n  ~ resource \"aws_subnet\" \"public_a\" {\n        id = \"subnet-0abc1234\"\n      ~ tags = {\n          ~ \"Name\" = \"tf-vpc-drift-public-a-drifted\" -> \"tf-vpc-drift-public-a\"\n            \"Lab\"  = \"terraform-vpc-drift\"\n        }\n    }\n\n  # aws_route_table_association.private_b must be replaced\n-/+ resource \"aws_route_table_association\" \"private_b\" {\n      ~ id             = \"rtbassoc-0123abcd\" -> (known after apply)\n      ~ route_table_id = \"rtb-0public1234\" -> \"rtb-0private5678\" # forces replacement\n        subnet_id      = \"subnet-0def5678\"\n    }\n\nPlan: 0 to add, 1 to change, 1 to destroy, 1 to add.\n```\n\n### Exercise 3: Inspect Terraform state and refresh it deliberately\n\nList state again:\n\n```bash\nterraform state list\n```\n\nInspect one resource before and after refresh-only. First inspect the route-table association:\n\n```bash\nterraform state show aws_route_table_association.private_b\n```\n\nRun a refresh-only apply:\n\n```bash\nterraform apply -refresh-only\n```\n\nTerraform documents `-refresh-only` as a planning mode that updates state and root outputs without applying configuration changes. This is useful when you want Terraform's state to reflect reality before deciding how to reconcile the drift.\n\nExpected output highlights:\n\n```text\nNote: Objects have changed outside of Terraform\n...\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.\n```\n\nInspect the drifted subnet in state:\n\n```bash\nterraform state show aws_subnet.public_a\n```\n\nExpected highlight:\n\n```text\ntags = {\n  \"Name\" = \"tf-vpc-drift-public-a-drifted\"\n  \"Lab\"  = \"terraform-vpc-drift\"\n}\n```\n\nNow ask Terraform how it would reconcile the now-refreshed state back to code:\n\n```bash\nterraform plan\n```\n\nYou should still see the same logical changes, but now you know the state file also reflects the drifted reality.\n\n### Exercise 4: Reconcile the drift\n\nApply the declared configuration:\n\n```bash\nterraform apply\n```\n\nExpected output highlights:\n\n```text\nApply complete! Resources: 0 added, 1 changed, 1 destroyed, 1 added.\n```\n\nConfirm you are back to a clean state:\n\n```bash\nterraform plan\n```\n\nExpected output:\n\n```text\nNo changes. Your infrastructure matches the configuration.\n```\n\n### Exercise 5: Import a console-created route table\n\nCreate a new route table outside Terraform in the AWS console:\n\n1. Open `VPC -> Route Tables`\n2. Choose `Create route table`\n3. Select the lab VPC\n4. Name it `tf-vpc-drift-console-import`\n5. Do not associate it to a subnet\n\nAppend this resource to `main.tf`:\n\n```hcl\nresource \"aws_route_table\" \"console_import\" {\n  vpc_id = aws_vpc.main.id\n\n  tags = merge(local.common_tags, {\n    Name = \"${var.name_prefix}-console-import\"\n  })\n}\n```\n\nBefore importing, Terraform believes it needs to create that object:\n\n```bash\nterraform plan\n```\n\nExpected output highlight:\n\n```text\n  # aws_route_table.console_import will be created\n  + resource \"aws_route_table\" \"console_import\" {\n      + id     = (known after apply)\n      + vpc_id = \"vpc-0abc1234\"\n    }\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n```\n\nFind the AWS route-table ID:\n\n```bash\naws ec2 describe-route-tables \\\n  --filters \"Name=tag:Name,Values=tf-vpc-drift-console-import\" \\\n            \"Name=vpc-id,Values=$(terraform output -raw vpc_id)\" \\\n  --query 'RouteTables[0].RouteTableId' \\\n  --output text\n```\n\nImport it:\n\n```bash\nterraform import aws_route_table.console_import rtb-0123456789abcdef0\n```\n\nExpected output highlights:\n\n```text\naws_route_table.console_import: Import prepared!\naws_route_table.console_import: Refreshing state... [id=rtb-0123456789abcdef0]\nImport successful!\n```\n\nConfirm the object is now bound to a single Terraform address:\n\n```bash\nterraform state show aws_route_table.console_import\nterraform plan\n```\n\nExpected final output:\n\n```text\nNo changes. Your infrastructure matches the configuration.\n```\n\n## Validation\n\nRun the full validation sequence:\n\n```bash\nterraform state list | sort\nterraform output\nterraform plan\n```\n\nPass criteria:\n\n- Both manual drift cases were visible in `terraform plan`\n- You observed both `~` and `-/+` diff types\n- `terraform apply -refresh-only` updated state without reconciling the live infrastructure\n- `terraform import` bound the console-created route table to exactly one Terraform address\n- The final `terraform plan` prints `No changes. Your infrastructure matches the configuration.`\n\n## Teardown\n\nDestroy all resources:\n\n```bash\nterraform destroy\n```\n\nIf the NAT gateway delays destruction, wait for AWS to release it and re-run the command once.\n\n## Discussion\n\nThis lab demonstrates the real operational meaning of Terraform state:\n\n- `terraform plan` is your primary drift detector\n- `terraform apply -refresh-only` is the safe way to update state from reality before deciding on reconciliation\n- `terraform import` is how you adopt existing infrastructure without recreating it\n- route-table associations are a good example of resources that often replace instead of update\n\nIn production, the same workflow belongs in CI-backed Terraform delivery with remote state, locking, and change review. The important operational habit is not memorizing commands. It is refusing to \"fix\" drift by guessing.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "aws-prerequisites",
+      "title": "AWS prerequisites",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-apply-the-baseline-vpc",
+      "title": "Exercise 1: Apply the baseline VPC",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-create-drift-in-the-aws-console",
+      "title": "Exercise 2: Create drift in the AWS console",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-inspect-terraform-state-and-refresh-it-deliberately",
+      "title": "Exercise 3: Inspect Terraform state and refresh it deliberately",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-reconcile-the-drift",
+      "title": "Exercise 4: Reconcile the drift",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-import-a-console-created-route-table",
+      "title": "Exercise 5: Import a console-created route table",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

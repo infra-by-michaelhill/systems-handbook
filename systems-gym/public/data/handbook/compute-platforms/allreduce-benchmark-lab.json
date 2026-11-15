@@ -1,0 +1,96 @@
+{
+  "id": "compute-platforms/labs/allreduce-benchmark-lab",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/labs/allreduce-benchmark-lab",
+  "pagePath": "compute-platforms/labs/allreduce-benchmark-lab.md",
+  "title": "Lab: AllReduce Bandwidth Benchmark",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "compute-platforms/collective-communication.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: AllReduce Bandwidth Benchmark\n\n**Type**: Hands-on Lab\n**Section**: compute-platforms/collective-communication.md\n**Difficulty**: Intermediate\n**Time**: 45–75 min\n**Requirements**: 2+ GPUs with NVLink or InfiniBand (preferred); CPU fallback with PyTorch gloo backend\n\n## Objective\n\nBenchmark NCCL AllReduce across 2–8 GPUs at message sizes from 1 MB to 1 GB. You will measure bus bandwidth at each size, observe the transition from latency-dominated (small messages) to bandwidth-dominated (large messages), compare ring vs tree algorithm behavior, and interpret results against theoretical hardware peak. This calibrates your intuition for how long gradient AllReduces take at training scale.\n\n## Prerequisites\n\n### Software\n\n**GPU path** — build nccl-tests from source:\n```bash\n# Requires CUDA toolkit and NCCL installed\nsudo apt-get install -y build-essential\ngit clone https://github.com/NVIDIA/nccl-tests.git\ncd nccl-tests\nmake -j $(nproc) CUDA_HOME=/usr/local/cuda NCCL_HOME=/usr  # adjust paths if needed\n```\n\nVerify the build:\n```bash\n./build/all_reduce_perf --help | head -5\n```\n\n**CPU fallback** — PyTorch with gloo (no build required):\n```bash\npip install torch==2.2.0\n```\n\n### Hardware\n\n- **GPU path**: 2+ NVIDIA GPUs in the same machine (NVLink preferred) or across 2 nodes (InfiniBand preferred)\n- **CPU fallback**: any multi-core machine; will show gloo latency/bandwidth patterns instead of NCCL/NVLink numbers\n\n### Prior Reading\n\n- [Collective Communication](../collective-communication.md) — ring AllReduce algorithm, bus bandwidth definition, topology-aware routing\n\n## Setup\n\n```bash\nmkdir -p ~/labs/allreduce-bench && cd ~/labs/allreduce-bench\n```\n\nCheck available GPU topology:\n```bash\nnvidia-smi topo -m\n```\n\nExpected output on a DGX A100 (8 GPUs, NVSwitch):\n```\n\tGPU0\tGPU1\tGPU2\tGPU3\tGPU4\tGPU5\tGPU6\tGPU7\nGPU0\t X \tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\nGPU1\tNV12\t X \tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\n...\n```\n`NV12` = 12 NVLink lanes = NVLink 3.0 at 600 GB/s aggregate bidirectional.\n\nOn a 2-GPU machine with PCIe (no NVLink):\n```\n\tGPU0\tGPU1\nGPU0\t X \tPIX\nGPU1\tPIX\t X\n```\n`PIX` = same PCIe root complex; peak bandwidth ≈ 32 GB/s (PCIe 4.0 x16).\n\n## Exercises\n\n### Exercise 1: Run the AllReduce sweep (GPU path)\n\n```bash\ncd ~/labs/allreduce-bench\n\n# Sweep message sizes 1MB to 1GB, 2 GPUs\n./nccl-tests/build/all_reduce_perf \\\n    -b 1M -e 1G -f 2 \\\n    -g 2 \\\n    -n 50 \\\n    -w 10 \\\n    -c 1\n\necho \"---\"\n\n# 4 GPUs (if available)\n./nccl-tests/build/all_reduce_perf \\\n    -b 1M -e 1G -f 2 \\\n    -g 4 \\\n    -n 50 \\\n    -w 10 \\\n    -c 1\n\necho \"---\"\n\n# 8 GPUs (if available)\n./nccl-tests/build/all_reduce_perf \\\n    -b 1M -e 1G -f 2 \\\n    -g 8 \\\n    -n 50 \\\n    -w 10 \\\n    -c 1\n```\n\nFlags:\n- `-b 1M -e 1G -f 2`: message sizes from 1 MB to 1 GB, doubling each step\n- `-g N`: number of GPUs\n- `-n 50`: 50 iterations per size\n- `-w 10`: 10 warmup iterations\n- `-c 1`: check correctness\n\nExpected output on 2× A100 (NVLink):\n```\n#                                                              out-of-place                       in-place\n#       size         count      type   redop    root    time   algbw   busbw #wrong     time   algbw   busbw #wrong\n#        (B)    (elements)                               (us)  (GB/s)  (GB/s)            (us)  (GB/s)  (GB/s)\n     1048576        262144     float     sum      -1    102.8    10.2    10.2      0    101.9    10.3    10.3      0\n     2097152        524288     float     sum      -1    115.4    18.2    18.2      0    114.8    18.3    18.3      0\n     4194304       1048576     float     sum      -1    138.2    30.3    30.3      0    137.6    30.5    30.5      0\n    16777216       4194304     float     sum      -1    274.7    61.1    61.1      0    272.3    61.6    61.6      0\n    67108864      16777216     float     sum      -1    802.4    83.6    83.6      0    800.1    83.9    83.9      0\n   268435456      67108864     float     sum      -1   2981.3    90.0    90.0      0   2979.8    90.1    90.1      0\n  1073741824     268435456     float     sum      -1  11721.1    91.6    91.6      0  11718.2    91.6    91.6      0\n```\n\n**Reading the output**:\n- `size (B)`: message size in bytes\n- `time (us)`: latency in microseconds\n- `algbw (GB/s)`: algorithm bandwidth = `size / time`\n- `busbw (GB/s)`: bus bandwidth = `algbw × 2(N-1)/N` (for ring AllReduce with N ranks)\n- `#wrong`: correctness check; must be 0\n\n**What to observe**:\n- Small messages (1–4 MB): latency-dominated, low bandwidth\n- Large messages (256 MB+): bandwidth saturates; busbw approaches theoretical peak\n- Bus bandwidth ≈ algorithm bandwidth at N=2 (2×(2-1)/2 = 1.0 factor)\n- At N=8: bus bandwidth = algbw × 2×7/8 = algbw × 1.75\n\n### Exercise 2: Interpret bus bandwidth vs actual bandwidth\n\n```python\npython3 - << 'EOF'\n# Explain the busbw vs algbw relationship for ring AllReduce\n\ndef ring_busbw_factor(n_ranks):\n    \"\"\"Bus bandwidth multiplier for ring AllReduce with n_ranks.\"\"\"\n    return 2 * (n_ranks - 1) / n_ranks\n\nprint(\"Ring AllReduce: bus bandwidth = algbw × factor\")\nprint(f\"{'N ranks':>8}  {'busbw factor':>13}  {'Interpretation'}\")\nprint(\"-\" * 60)\nfor n in [2, 4, 8, 16, 32, 64, 128, 256]:\n    factor = ring_busbw_factor(n)\n    print(f\"{n:>8}  {factor:>13.4f}  algbw × {factor:.4f}\")\n\nprint()\nprint(\"Key insight: bus bandwidth normalizes for algorithm overhead.\")\nprint(\"It represents 'how efficiently are we using each link'.\")\nprint(\"Compare busbw against the theoretical link bandwidth:\")\nprint()\nprint(\"  A100 NVLink 3.0 (2 GPUs):  ~200 GB/s unidirectional = 100 GB/s effective per direction\")\nprint(\"  A100 NVLink 3.0 (8 GPUs):  ~600 GB/s aggregate bidirectional\")\nprint(\"  H100 NVSwitch:              ~900 GB/s aggregate bidirectional\")\nprint(\"  HDR InfiniBand (1 port):    200 Gbps = 25 GB/s unidirectional\")\nprint(\"  PCIe 4.0 x16:              ~32 GB/s unidirectional\")\nprint()\nprint(\"Achieved busbw / theoretical peak = utilization\")\nprint(\"Target: > 50% utilization. Well-tuned runs: 70–85%.\")\nEOF\n```\n\n### Exercise 3: Compare ring vs tree algorithm\n\nForce NCCL to use different algorithms and measure the latency difference for small messages:\n\n```bash\n# Ring algorithm (default for large messages)\nNCCL_ALGO=Ring ./nccl-tests/build/all_reduce_perf \\\n    -b 1K -e 4M -f 2 \\\n    -g 8 -n 50 -w 10\n\necho \"--- Tree algorithm ---\"\n\n# Tree algorithm (default for small messages)\nNCCL_ALGO=Tree ./nccl-tests/build/all_reduce_perf \\\n    -b 1K -e 4M -f 2 \\\n    -g 8 -n 50 -w 10\n```\n\nExpected comparison (8× A100, small messages):\n```\nRing:\n     1024           256     float     sum  →  time=  84.2 us   busbw=  0.015 GB/s\n     4096          1024     float     sum  →  time=  96.8 us   busbw=  0.057 GB/s\n    65536         16384     float     sum  →  time= 145.3 us   busbw=  0.608 GB/s\n\nTree:\n     1024           256     float     sum  →  time=  31.4 us   busbw=  0.040 GB/s\n     4096          1024     float     sum  →  time=  38.2 us   busbw=  0.145 GB/s\n    65536         16384     float     sum  →  time=  62.7 us   busbw=  1.410 GB/s\n```\n\nTree is 2–3× lower latency for small messages. For gradient tensors < 256 KB, tree algorithm reduces collective overhead.\n\n### Exercise 4: Scale with world size\n\nMeasure how bandwidth scales as you add more GPUs:\n\n```bash\nfor gpus in 2 4 8; do\n    echo \"=== $gpus GPUs ===\"\n    ./nccl-tests/build/all_reduce_perf \\\n        -b 256M -e 1G -f 2 \\\n        -g $gpus \\\n        -n 20 -w 5 2>/dev/null | tail -5\n    echo\ndone\n```\n\nExpected (A100 NVSwitch, 1 GB message):\n```\n=== 2 GPUs ===\n1073741824  ...  time=12012 us  algbw=89.4 GB/s  busbw=89.4 GB/s\n\n=== 4 GPUs ===\n1073741824  ...  time=5841 us   algbw=183.8 GB/s  busbw=275.7 GB/s\n\n=== 8 GPUs ===\n1073741824  ...  time=3102 us   algbw=346.1 GB/s  busbw=606.7 GB/s\n```\n\nBus bandwidth increases with more GPUs because more links are used in parallel. Algorithm bandwidth (per-device effective rate) also increases because NVSwitch allows all GPUs to communicate simultaneously rather than in a sequential ring.\n\n### Exercise 5: CPU fallback with PyTorch gloo\n\nIf no GPU is available, simulate the benchmark with PyTorch distributed:\n\n```bash\ncat > gloo_allreduce_bench.py << 'EOF'\n\"\"\"\nCPU AllReduce bandwidth benchmark using PyTorch distributed + gloo.\nSimulates the message-size sweep from nccl-tests.\n\"\"\"\nimport os, time, statistics, torch, torch.distributed as dist\n\nos.environ.setdefault(\"MASTER_ADDR\", \"localhost\")\nos.environ.setdefault(\"MASTER_PORT\", \"12355\")\nos.environ.setdefault(\"RANK\", os.environ.get(\"RANK\", \"0\"))\nos.environ.setdefault(\"WORLD_SIZE\", os.environ.get(\"WORLD_SIZE\", \"2\"))\n\ndist.init_process_group(\"gloo\")\nrank = dist.get_rank()\nworld_size = dist.get_world_size()\n\nWARMUP = 5\nITERS = 20\n\ndef bench_allreduce(size_bytes):\n    numel = size_bytes // 4  # float32\n    t = torch.ones(numel)\n    for _ in range(WARMUP):\n        dist.all_reduce(t)\n    dist.barrier()\n    times = []\n    for _ in range(ITERS):\n        t0 = time.perf_counter()\n        dist.all_reduce(t)\n        dist.barrier()\n        times.append(time.perf_counter() - t0)\n    median_s = statistics.median(times)\n    algbw = size_bytes / median_s / 1e9\n    factor = 2 * (world_size - 1) / world_size\n    busbw = algbw * factor\n    return median_s * 1e6, algbw, busbw\n\nif rank == 0:\n    print(f\"gloo CPU AllReduce (world_size={world_size})\")\n    print(f\"{'Size':>12}  {'Time (us)':>10}  {'AlgBW (GB/s)':>13}  {'BusBW (GB/s)':>13}\")\n    print(\"-\" * 55)\n\nfor exp in range(20, 30):  # 1MB to 512MB\n    size = 2 ** exp\n    us, algbw, busbw = bench_allreduce(size)\n    if rank == 0:\n        print(f\"{size:>12,}  {us:>10.1f}  {algbw:>13.3f}  {busbw:>13.3f}\")\n\ndist.destroy_process_group()\nEOF\n\ntorchrun --nproc_per_node=2 gloo_allreduce_bench.py\n```\n\nExpected CPU output (8-core laptop, 2 processes):\n```\ngloo CPU AllReduce (world_size=2)\n        Size   Time (us)  AlgBW (GB/s)  BusBW (GB/s)\n-------------------------------------------------------\n   1,048,576      412.3         2.545         2.545\n   4,194,304     1502.1         2.793         2.793\n  16,777,216     5923.4         2.832         2.832\n  67,108,864    23714.8         2.829         2.829\n 268,435,456    94821.2         2.831         2.831\n```\n\nCPU bandwidth is ~2–3 GB/s — memory bandwidth limited by the copy through shared memory. Compare: NVLink at 90–600 GB/s, InfiniBand at 20–50 GB/s.\n\n## Validation\n\n```bash\npython3 - << 'EOF'\n# Parse nccl-tests output and verify bandwidth targets\nimport subprocess, re, sys\n\n# Run a quick 4-point sweep\ntry:\n    result = subprocess.run(\n        [\"./nccl-tests/build/all_reduce_perf\",\n         \"-b\", \"1M\", \"-e\", \"512M\", \"-f\", \"4\",\n         \"-g\", \"2\", \"-n\", \"20\", \"-w\", \"5\"],\n        capture_output=True, text=True, timeout=120\n    )\n    lines = result.stdout.splitlines()\n    data_lines = [l for l in lines if re.match(r'\\s+\\d+', l)]\n    if not data_lines:\n        print(\"SKIP: nccl-tests not available, skipping GPU validation\")\n        sys.exit(0)\n\n    max_busbw = 0\n    for line in data_lines:\n        parts = line.split()\n        if len(parts) >= 7:\n            try:\n                busbw = float(parts[6])\n                max_busbw = max(max_busbw, busbw)\n            except ValueError:\n                pass\n\n    print(f\"Peak bus bandwidth: {max_busbw:.1f} GB/s\")\n    if max_busbw < 5:\n        print(\"FAIL: bus bandwidth below 5 GB/s — check NCCL configuration or topology\")\n    elif max_busbw < 50:\n        print(\"WARN: bus bandwidth below 50 GB/s — PCIe-only or limited interconnect\")\n    else:\n        print(f\"PASS: bus bandwidth {max_busbw:.1f} GB/s\")\nexcept FileNotFoundError:\n    print(\"SKIP: nccl-tests binary not found — run CPU fallback instead\")\nexcept subprocess.TimeoutExpired:\n    print(\"FAIL: benchmark timed out\")\nEOF\n```\n\nPass criteria: peak bus bandwidth > 50% of theoretical interconnect peak for the target hardware.\n\n## Teardown\n\n```bash\ncd ~\nrm -rf ~/labs/allreduce-bench\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **Small messages are latency-dominated.** At 1 MB with 8 GPUs and N-1=7 ring steps, each step traverses the NVLink fabric — even at ~1 µs per step, 7 steps adds meaningful latency relative to the message size. Tree AllReduce (log2(8)=3 steps) is 2–3× faster for these sizes.\n\n2. **Large messages saturate the interconnect.** At 256 MB+, the bandwidth per link is fully utilized. Ring AllReduce bus bandwidth approaches the theoretical NVLink or IB peak. This is where gradient AllReduces in production training operate — typical gradient tensors are 10 MB to 10 GB.\n\n3. **Bus bandwidth scales with GPU count on NVSwitch systems.** Unlike a physical ring (where adding GPUs doesn't add bandwidth), NVSwitch provides a full crossbar — each GPU communicates with all others simultaneously. At 8 GPUs you achieve ~7× more bus bandwidth than at 2 GPUs for the same message size.\n\n4. **CPU vs GPU is not just speed.** gloo CPU AllReduce at 3 GB/s is adequate for small models but would make a 70B parameter gradient sync (980 GB) take 327 seconds — training would be completely communication-bound. NVLink at 600 GB/s reduces this to ~1.6 seconds.\n\n**Production implication**: before launching a large training run, run `all_reduce_perf` at the gradient tensor sizes your model produces (typically `num_params × 2 bytes` for BF16 gradients). The measured bus bandwidth directly predicts your gradient synchronization time. If `allreduce_time / step_time > 0.30`, communication is the bottleneck and you should investigate topology, NCCL tuning, or gradient compression.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "hardware",
+      "title": "Hardware",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-run-the-allreduce-sweep-gpu-path",
+      "title": "Exercise 1: Run the AllReduce sweep (GPU path)",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-interpret-bus-bandwidth-vs-actual-bandwidth",
+      "title": "Exercise 2: Interpret bus bandwidth vs actual bandwidth",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-compare-ring-vs-tree-algorithm",
+      "title": "Exercise 3: Compare ring vs tree algorithm",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-scale-with-world-size",
+      "title": "Exercise 4: Scale with world size",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-cpu-fallback-with-pytorch-gloo",
+      "title": "Exercise 5: CPU fallback with PyTorch gloo",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

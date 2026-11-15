@@ -1,0 +1,26 @@
+{
+  "id": "cloud-infrastructure-cost-engineering",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/cost-engineering",
+  "pagePath": "cloud-infrastructure/cost-engineering.md",
+  "title": "Cost Engineering",
+  "estimatedDuration": "7m",
+  "script": "This lesson frames cloud cost engineering as a performance discipline. The real target is not minimum hourly price. It is minimum cost per successful outcome, whether that outcome is a token served, a training run completed, or a service request handled within SLO.\n\nSpend is shaped by three things: rate, quantity, and efficiency. Rate is what each hour, request, or gigabyte costs. Quantity is how much of it you consume. Efficiency is how much useful work you get from that spend. That is why a cheaper purchase model can still be more expensive operationally. Spot is only cheap if interruption is cheap. Savings Plans are only smart if they cover the stable floor after you remove waste, not the blended average that includes bursty demand.\n\nCost attribution has to reflect idle shared capacity as well as direct usage. Otherwise teams only see the resources they actively consume and never feel the cost of stranded GPU headroom, oversized clusters, or noisy network topology. The most expensive surprises often come from architecture rather than raw compute: NAT gateways, cross-AZ transfer, S3 request fanout, and poor placement.\n\nA good anomaly workflow starts with spend shape by service, tag, and environment, then joins that with throughput and utilization. If the dashboard only shows dollars, it is finance reporting. If it shows dollars per useful outcome, it becomes an engineering tool.",
+  "sections": [
+    {
+      "title": "Cost Per Useful Outcome",
+      "text": "Cloud cost engineering becomes actionable when you measure dollars per successful request, training run, or token, not just hourly infrastructure spend.",
+      "startPercent": 0
+    },
+    {
+      "title": "Commitments And Flexibility",
+      "text": "Savings Plans, on-demand capacity, and Spot should map to workload shape, interruption tolerance, and the stable demand floor rather than to blended averages.",
+      "startPercent": 39
+    },
+    {
+      "title": "Architecture Drives Bills",
+      "text": "Idle headroom, NAT, cross-AZ traffic, and request fanout often matter as much as instance size, which is why utilization must be read alongside spend.",
+      "startPercent": 74
+    }
+  ]
+}

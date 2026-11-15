@@ -1,0 +1,51 @@
+{
+  "id": "cloud-infrastructure-kubernetes-at-scale",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/kubernetes-at-scale",
+  "pagePath": "cloud-infrastructure/kubernetes-at-scale.md",
+  "title": "Kubernetes At Scale",
+  "estimatedDuration": "16m",
+  "script": "Here is the mistake almost everyone makes the first time they run a large Kubernetes fleet: they see a pending pod and treat it as a scheduling problem. At small scale, that is reasonable. At fleet scale, it is too narrow. The strong mental model is three coupled control loops: scheduling, provisioning, and disruption. The scheduler decides whether a pod can fit on existing nodes. The provisioner decides whether new nodes should exist. The disruption controller decides when nodes and pods may be drained, replaced, or consolidated. Most large-cluster incidents happen when those loops disagree with each other.\n\nLet me show you why that framing matters before we go deep. A pod can be perfectly valid from the scheduler's perspective — its resource requests are reasonable, its affinity rules are satisfiable. But it can be impossible from the provisioner's perspective — no node group or provisioner is configured to create a node that satisfies the pod's constraints. And even after it finally lands, it can be blocked by disruption policy — a PDB prevents the drain that would have freed resources. In other words, \"pending\" is not one state with one cause. It is a symptom produced by multiple controllers talking past each other. Once you internalize that, the debugging question changes. You stop asking \"why did the scheduler fail?\" and start asking \"which loop is saying no?\"\n\nNode-pool design is where you turn this understanding into architecture. System workloads, CPU services, GPU training, and GPU inference should not all fight inside one generic pool. Labels select. Taints exclude. Tolerations opt in. Topology spread prevents concentration. A tainted GPU pool with matching tolerations is not just a convenience. It is how you prevent specialized nodes from becoming expensive general-purpose nodes. Without taints, any pod that fits the resource shape can land on a GPU node, which means a $30-per-hour GPU instance can end up running a log shipper that would be fine on a $0.50-per-hour CPU node.\n\nMulti-cluster design follows the same logic but at a higher level. Teams run multiple clusters for blast-radius isolation, environment separation, geographic placement, tenant isolation, and hardware segmentation. But here is the tradeoff people underestimate: each cluster adds another control plane, another add-on surface, another upgrade calendar, and another observability and IAM boundary. More clusters reduce some risks while multiplying others. The right number of clusters should be intentional, not accidental. Use separate clusters when the failure domain or hardware policy truly differs. Do not create new clusters just to avoid namespace hygiene.\n\nNow let us look at the provisioner loop, because this is where many teams misdiagnose autoscaling. Cluster Autoscaler works from predefined node groups. It watches for pending pods that are unschedulable for a reason a larger node fleet could fix, then expands the appropriate node group. Its strengths are predictability, easier quota and budget reasoning, and simpler compliance review. Karpenter takes a different approach — it provisions instances more directly from pod requirements, which means less node-group sprawl and better adaptation to heterogeneous workloads, but more power in the provisioning layer means more need for clear constraints and spend guardrails.\n\nWhen pending pods do not trigger scale-up, the common causes are not mysterious. The pod's resource request exceeds every available node shape. The pod's affinity, selectors, or taints do not match any scalable node group. The node group is already at maximum size. Cloud quota or capacity is exhausted. Or the extended resource model is wrong — the GPU device plugin did not initialize correctly, so the control plane's model of schedulable GPUs does not match reality. Here is the diagnostic pattern: use `kubectl describe pod` to read the full scheduling reason. Use `kubectl get events --sort-by=.lastTimestamp` to see what the autoscaler tried. If the scheduling reason says the pod described an impossible node — no pool can create what it needs — the autoscaler is not broken. The workload specification is.\n\nQuota is a subtler version of the same confusion. ResourceQuota caps namespace aggregate resource consumption. LimitRange sets per-pod defaults and bounds. But quota answers the admission question: may this namespace consume more? It does not answer the placement question: does a node exist right now that can actually run this pod? A namespace can have unused GPU quota and still have pods pending because there is no real cluster capacity, the taints or tolerations do not match, CPU or memory side constraints prevent fit, or the device plugin never initialized correctly. That distinction between admission budget and placement feasibility is exactly the kind of thing that saves hours during an incident. If you chase quota when the real problem is capacity, you will stare at dashboards showing available budget while pods stay stuck.\n\nDisruption is the third loop, and it is where maintenance plans meet the reality of running workloads. PodDisruptionBudgets protect against voluntary disruption: drains, rollouts, and controlled scale-down. They are one of the most useful tools in production Kubernetes. But they have a hard boundary that people often miss. PDBs do not protect against node crash, kernel panic, OOM kill, or preemption outside the eviction path. If your resilience plan assumes PDBs cover all disruption, it covers less than you think.\n\nFor long-running GPU training jobs, the constraint gets sharper. Imagine you need to upgrade Kubernetes while 48-hour training jobs are running. If the workload does not support checkpoint and clean resume, there is no magical upgrade path that drains those nodes with zero interruption. The honest strategy is: freeze scheduling of new long jobs to the old pool, create new capacity at the target version, let existing jobs finish undisturbed on the old nodes, and steer new work to the upgraded pool. Kubernetes alone does not make an in-flight GPU job survive node termination. Checkpoint infrastructure does. The upgrade plan is really a workload-lifecycle plan.\n\nCost and packing tie all three loops back together. Reliable fleet economics come from right-sized requests, node pools narrow enough for good packing but broad enough for capacity flexibility, and cost attribution that includes idle shared capacity. A team using zero pods on a cluster with expensive reserved GPU headroom is still consuming shared cost. If the chargeback model ignores that idle headroom, no team has incentive to reduce it. Cost visibility without workload attribution is just a bigger number. It does not change behavior.\n\nSo when you are on call and the cluster looks strange, use the three-loop model. Is the pod unschedulable because no existing node fits? Is any provisioner actually allowed to create the node shape the workload described? Are new nodes launching but not becoming ready because bootstrap or device plugins are failing? Is a PDB or drain policy blocking the move you are trying to make? Kubernetes at scale is not one scheduler with some nodes attached. It is several control loops negotiating with each other, and your job is to figure out which one is telling the system no.",
+  "sections": [
+    {
+      "title": "Three Coupled Control Loops",
+      "text": "Scheduling, provisioning, and disruption are the three loops that create large-cluster behavior — pending pods are never just a scheduler story, they are a symptom of loops disagreeing.",
+      "startPercent": 0
+    },
+    {
+      "title": "Node-Pool Design Creates Policy",
+      "text": "Labels, taints, tolerations, and topology spread turn workload shape into placement policy and prevent expensive specialized nodes from being consumed by general workloads.",
+      "startPercent": 14
+    },
+    {
+      "title": "Multi-Cluster Tradeoffs",
+      "text": "Each cluster reduces blast radius and policy collision but adds another control plane, upgrade calendar, and observability boundary — the right count should be intentional.",
+      "startPercent": 26
+    },
+    {
+      "title": "Provisioner Diagnostics",
+      "text": "When autoscaling does not fire, read the full scheduling reason first — the common causes are constraint mismatches, max-size limits, or device-plugin failures, not broken autoscalers.",
+      "startPercent": 38
+    },
+    {
+      "title": "Quota Is Not Placement",
+      "text": "ResourceQuota answers whether a namespace may consume more, not whether a node exists that can run the pod — chasing quota when the problem is capacity wastes hours.",
+      "startPercent": 52
+    },
+    {
+      "title": "Disruption Has Hard Limits",
+      "text": "PDBs cover voluntary disruption only, and 48-hour GPU jobs without checkpointing force honest upgrade strategies — freeze, build new, let old finish, steer new work.",
+      "startPercent": 65
+    },
+    {
+      "title": "Cost Attribution Closes The Loop",
+      "text": "Right-sized requests, narrow-enough pools, and chargeback that includes idle GPU headroom connect fleet economics to the engineering decisions that actually drive spend.",
+      "startPercent": 78
+    },
+    {
+      "title": "On-Call With Three Loops",
+      "text": "When the cluster is strange, ask which loop is saying no — fit, provisioning, readiness, or disruption policy. That question resolves most fleet incidents faster than symptom chasing.",
+      "startPercent": 90
+    }
+  ]
+}

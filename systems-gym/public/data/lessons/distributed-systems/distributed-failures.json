@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-distributed-failures",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/distributed-failures",
+  "pagePath": "distributed-systems/distributed-failures.md",
+  "title": "Distributed Failures",
+  "estimatedDuration": "8m",
+  "script": "Distributed failures are rarely clean crashes. More often, a node is slow to some peers, healthy to itself, and missing from someone else’s heartbeat view. The system must make irreversible choices like failover, retry, or reject writes while that uncertainty still exists.\n\nThat is why the biggest outages usually come after the initial fault. Retry storms, elections, failovers, and load shifts amplify the damage faster than the original component failure. A gray failure is especially dangerous because median graphs can look healthy while tail latency, retransmits, or partial timeouts quietly trigger bad control-loop decisions.\n\nThe practical taxonomy matters. Crash-stop, crash-recovery, omission, partition, and gray failures each need different handling. Split brain is the classic safety failure: two nodes both believe they are authoritative. You prevent it with quorum leadership, leases, fencing tokens, or hard fencing like STONITH. Cascading failure is the classic liveness failure: one slowdown exhausts queues and retries everywhere else.\n\nWhen debugging distributed incidents, classify the control path. What detected the anomaly? What policy fired? What safety guard should have prevented duplicate authority or duplicate side effects? And what recovery logic reconciles state afterward? If those steps are implicit, the system will amplify ambiguity instead of containing it.",
+  "sections": [
+    {
+      "title": "Failure Is Ambiguous",
+      "text": "Most distributed outages begin as partial or gray failure where slow and down are observationally hard to distinguish.",
+      "startPercent": 0
+    },
+    {
+      "title": "Amplification Is The Real Outage",
+      "text": "Retries, failovers, and control-loop reactions often do more damage than the initial fault if they are not guarded by safety policy.",
+      "startPercent": 36
+    },
+    {
+      "title": "Control Path Debugging",
+      "text": "The right questions are who detected the fault, what policy ran, what fencing existed, and how state is reconciled after the system recovers.",
+      "startPercent": 72
+    }
+  ]
+}

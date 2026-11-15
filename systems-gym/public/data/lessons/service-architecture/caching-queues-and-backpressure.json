@@ -1,0 +1,26 @@
+{
+  "id": "service-architecture-caching-queues-and-backpressure",
+  "topic": "service-architecture",
+  "pageId": "service-architecture/caching-queues-and-backpressure",
+  "pagePath": "service-architecture/caching-queues-and-backpressure.md",
+  "title": "Caching, Queues, and Backpressure",
+  "estimatedDuration": "8m",
+  "script": "Caches and queues both trade immediacy for efficiency, but they fail in similar ways when they are unbounded. A cache avoids repeated work by reusing earlier results. A queue delays work so the system can smooth bursts or move execution elsewhere. Backpressure is the discipline that stops either mechanism from turning into hidden failure debt.\n\nA useful queue is not proof the system is healthy. It may simply mean work is waiting where operators cannot feel the pain yet. The same is true for caches. A fast hit rate can hide dangerous miss amplification until freshness changes or a hot key expires. Good design therefore sets explicit limits on queue length, queue age, concurrency, and stale-read tolerance.\n\nThe practical lesson is to decide in advance when to serve stale data, when to enqueue, and when to reject. If that decision is left implicit, systems accept work they cannot finish, then fail later under drain storms, cache stampedes, and uncontrolled retries. Good backpressure makes overload visible early and bounded.",
+  "sections": [
+    {
+      "title": "Efficiency Versus Hidden Debt",
+      "text": "Caches and queues are useful only when they are bounded and when operators know what freshness or delay budget is still acceptable.",
+      "startPercent": 0
+    },
+    {
+      "title": "Bound The Waiting Room",
+      "text": "Queue age, queue length, concurrency, and stale-read policy are the real overload controls, not the presence of a cache or queue alone.",
+      "startPercent": 36
+    },
+    {
+      "title": "Reject Before Collapse",
+      "text": "Backpressure is the discipline of saying no early enough that recovery stays bounded instead of arriving as a delayed failure storm.",
+      "startPercent": 72
+    }
+  ]
+}

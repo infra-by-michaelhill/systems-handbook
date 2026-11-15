@@ -1,0 +1,113 @@
+{
+  "id": "distributed-systems/replication",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/replication",
+  "pagePath": "distributed-systems/replication.md",
+  "title": "Replication",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "A PostgreSQL primary fails and the promoted replica was 5 seconds behind. What data can be lost, and how do you prove exactly what was lost?",
+    "Why can synchronous replication improve durability but still reduce availability during replica slowness?",
+    "In multi-leader replication, two regions update the same record concurrently. What determines the winner under LWW, and what is the failure mode under clock skew?",
+    "In leaderless replication with `N=3, W=2, R=2`, what anomalies can still occur despite `W+R>N`?",
+    "Why do read-your-writes and monotonic reads fail when clients bounce across lagging replicas?",
+    "What is the operational difference between anti-entropy and read-repair in Dynamo-style systems?",
+    "When should you choose CRDT types over ad hoc application merge logic?",
+    "How does sloppy quorum improve write availability during partition, and what debt does hinted handoff create?",
+    "Why does statement-based replication fail on nondeterministic SQL functions?",
+    "How does the outbox pattern provide reliable CDC without a distributed transaction between DB and Kafka?"
+  ],
+  "rawMarkdown": "# Replication\n\n## Key Questions\n1. A PostgreSQL primary fails and the promoted replica was 5 seconds behind. What data can be lost, and how do you prove exactly what was lost?\n2. Why can synchronous replication improve durability but still reduce availability during replica slowness?\n3. In multi-leader replication, two regions update the same record concurrently. What determines the winner under LWW, and what is the failure mode under clock skew?\n4. In leaderless replication with `N=3, W=2, R=2`, what anomalies can still occur despite `W+R>N`?\n5. Why do read-your-writes and monotonic reads fail when clients bounce across lagging replicas?\n6. What is the operational difference between anti-entropy and read-repair in Dynamo-style systems?\n7. When should you choose CRDT types over ad hoc application merge logic?\n8. How does sloppy quorum improve write availability during partition, and what debt does hinted handoff create?\n9. Why does statement-based replication fail on nondeterministic SQL functions?\n10. How does the outbox pattern provide reliable CDC without a distributed transaction between DB and Kafka?\n\n## Mental Model\nReplication is an ordering and convergence problem under failure. Every write must be ordered, propagated, acknowledged, and eventually reconciled across replicas that can be slow, partitioned, or restarted. Your design chooses where to pay: write latency, stale-read risk, conflict complexity, or temporary unavailability. Replication strategy is therefore a policy decision about failure behavior, not just a throughput scaling tool.\n\n## Control Flow / Architecture\nReplication control paths by model:\n1. **Single-leader**:\n   - Client writes to primary.\n   - Primary orders writes and ships log/row changes to replicas.\n   - Read path may use primary (fresh) or replicas (possibly stale).\n2. **Multi-leader**:\n   - Multiple primaries accept writes.\n   - Each leader forwards writes to peers.\n   - Conflict resolution pipeline required at apply/merge time.\n3. **Leaderless (Dynamo-style)**:\n   - Client or coordinator writes to `W` replicas in parallel.\n   - Reads query `R` replicas and reconcile divergent versions.\n   - Background anti-entropy plus read repair drive convergence.\n\nCross-cutting architecture:\n- Conflict policy: reject, LWW, CRDT, or application merge.\n- Durability policy: sync, async, or semi-sync acknowledgments.\n- Repair path: replay, anti-entropy trees, or snapshot/state transfer.\n- CDC path: WAL/binlog stream into Kafka and downstream sinks.\n\n## Internal Mechanics\n### Why Replication Is Hard\nCore difficulties:\n- One logical write becomes many physical writes with ordering constraints.\n- Replicas diverge under delay, packet loss, node restarts, and concurrent updates.\n- Tradeoff is explicit: stronger consistency generally increases latency and partition-time unavailability.\n\n### Single-Leader (Primary-Replica)\nModel:\n- Primary is authoritative ordering point for writes.\n- Replicas follow ordered stream and may serve reads.\n\nReplication lag:\n- Replica apply position trails primary commit position.\n- Directly causes stale reads and session consistency violations.\n\nAcknowledgment modes:\n1. **Synchronous**:\n   - Primary waits for replica ACK before success.\n   - Better durability, lower availability if replica path is slow/down.\n2. **Asynchronous**:\n   - Primary ACKs immediately after local commit.\n   - Better latency/availability, but failover can lose acknowledged writes not yet replicated.\n3. **Semi-synchronous**:\n   - Wait for at least one replica ACK.\n   - Compromise between durability and availability/latency.\n   - Seen in MySQL semi-sync and PostgreSQL `synchronous_standby_names`.\n\nReplication methods:\n- Statement-based:\n  - Replays SQL text; nondeterministic functions (`now()`, `rand()`) can diverge replicas.\n- WAL/binlog shipping:\n  - Physical/logical log shipping (e.g., PostgreSQL streaming replication).\n- Row-based:\n  - Replicates row mutations; more verbose but deterministic.\n\nFailover risks:\n- Split-brain if old primary still accepts writes.\n- Data loss on async failover window.\n- Client rerouting delay and stale DNS/connection pools.\n\n### Multi-Leader (Multi-Primary)\nModel:\n- Multiple leaders accept writes, then replicate among themselves.\n\nUse cases:\n- Multi-region active-active writes near users.\n- Offline clients synchronizing later.\n\nConflict handling required:\n- Concurrent writes to same key can race.\n- Resolution policies:\n  - **LWW** (timestamp winner): simple, but can drop causally newer updates under skew.\n  - **Application merge**: domain-specific, correctness burden on app.\n  - **CRDT convergence**: mathematically-defined merge for supported data types.\n\nTopologies:\n- All-to-all: robust but high replication fan-out.\n- Star: hub bottleneck/failure risks and reordering around hub.\n- Ring: propagation delay and ordering vulnerabilities under link faults.\n\n### Leaderless Replication (Dynamo Family)\nModel:\n- No fixed primary.\n- Client/coordinator writes to multiple replicas and reads from multiple replicas.\n\nQuorum math:\n- `N` replicas total, write quorum `W`, read quorum `R`.\n- Overlap condition for read/write intersection: `W + R > N`.\n- Common: `N=3, W=2, R=2` (tolerates one node loss for both reads and writes).\n\nCaveat:\n- Quorum overlap reduces stale reads but does not eliminate all anomalies (e.g., concurrent writes, clock/order ambiguity).\n\nRepair mechanisms:\n- **Read repair**: detect stale response during read, write back newer version.\n- **Anti-entropy**: background synchronization using structures such as Merkle trees.\n- **Sloppy quorum**: accept writes on non-home nodes during partition.\n- **Hinted handoff**: temporary holder later forwards write to intended replica.\n\nReal systems:\n- Dynamo (original), Cassandra, Riak, Voldemort.\n\n### Replication Lag Pathologies\n1. **Read-your-writes violation**:\n   - Write hits primary, read goes to lagging replica.\n   - Mitigate with sticky session routing or LSN/revision token tracking.\n2. **Monotonic-read violation**:\n   - Client observes newer state on replica A, then older on replica B.\n   - Mitigate with replica affinity or minimum-version session tokens.\n3. **Consistent-prefix violation**:\n   - Reads observe effects out of causal/log order.\n   - Mitigate with causal read policies or shard/ordering discipline for related writes.\n4. **Lag monitoring**:\n   - Track byte lag (LSN distance) and time lag (seconds behind source).\n   - Alert on sustained lag and replay-stall conditions.\n\n### CRDTs\nWhat they solve:\n- Deterministic convergence under concurrent updates without coordination for supported semantics.\n\nCore examples:\n1. **G-Counter**:\n   - Per-node only-increment counters; merge by per-node max; total is sum.\n2. **PN-Counter**:\n   - Two G-Counters (increments, decrements); value = `P - N`.\n3. **LWW-Register**:\n   - Picks value with greatest timestamp/clock tuple; simple but can discard intent.\n4. **OR-Set**:\n   - Adds tagged uniquely; remove removes observed tags; concurrent add/remove resolves add-wins.\n\nOperational styles:\n- **Op-based CRDTs**:\n  - Send operations; lower bandwidth, requires reliable causal dissemination assumptions.\n- **State-based CRDTs**:\n  - Exchange and merge state; simpler convergence semantics, higher transfer cost.\n\nAdoption examples:\n- Redis Enterprise CRDT, Riak CRDTs, collaborative editing systems with CRDT-like merge models.\n\n### Log-Based Replication and CDC\nWAL-based CDC:\n- Stream committed changes from database log (WAL/binlog/oplog) into downstream systems.\n- Debezium consumes PostgreSQL/MySQL/MongoDB log streams.\n\nKafka as replication fabric:\n- Database changes published to Kafka topics.\n- Consumers project into caches, search indexes, analytics stores.\n\nLog compaction:\n- Retains latest value per key.\n- Functions as replicated key-value history with bounded storage for superseded keys.\n\nOutbox pattern:\n1. Transaction writes business row + outbox row atomically in same DB transaction.\n2. CDC reads outbox rows and publishes to broker.\n3. Consumer dedupes by event ID for idempotency.\n\nWhy it works:\n- Avoids dual-write race between DB commit and message publish.\n- Provides exactly-once effect at system level when consumers are idempotent.\n\n## Operational Relevance\n1. Replication mode is an incident policy: it decides who can write during partition and what can be lost on failover.\n2. Async replication should always be accompanied by explicit RPO documentation.\n3. Multi-leader deployments require conflict budget and merge semantics before rollout.\n4. Leaderless quorum settings (`N/W/R`) should be tied to expected failure domains, not defaults.\n5. Session guarantees should be encoded in client routing libraries, not left to caller behavior.\n6. CDC pipelines are part of consistency boundary; lag there becomes stale downstream materializations.\n7. CRDT adoption should be scoped to data types that match CRDT algebra; forcing CRDT where business invariants are non-commutative creates hidden bugs.\n\n## Debugging / Failure Scenarios\n1. **PostgreSQL async failover data loss**:\n   - Primary commits transaction `T`; replica not yet replayed `T`.\n   - Primary fails; replica promoted.\n   - `T` disappears from new primary.\n   - Recovery steps:\n     - Compare old primary WAL/archive with promoted timeline.\n     - Identify missing LSN range and affected transactions.\n     - Reconcile from app logs/outbox/idempotent replay sources.\n\n2. **Split-brain primary election**:\n   - Network/control-plane bug leaves old primary writable while new primary promoted.\n   - Resolve by fencing old primary, choosing authoritative timeline, replay/merge conflict set.\n\n3. **Replica lag causes user-visible inconsistency**:\n   - User updates profile then refreshes via read replica and sees old value.\n   - Fix by read-your-writes token or temporary primary routing.\n\n4. **Multi-leader timestamp conflict loss**:\n   - Region with skewed clock wins LWW incorrectly.\n   - Detect via skew metrics + conflict logs; mitigate with HLC/logical clocks or CRDT/merge policy.\n\n5. **Leaderless sloppy quorum debt**:\n   - Partition-era writes accepted on temporary nodes not handed off promptly.\n   - Read anomalies persist until hinted handoff and anti-entropy complete.\n\n6. **CDC dual-write anomaly without outbox**:\n   - DB commit succeeds but message publish fails.\n   - Downstream never receives update; requires reconciliation batch.\n\n7. **Anti-entropy saturation**:\n   - Merkle-tree sync backlog grows; convergence window becomes hours.\n   - Symptoms: long-lived divergent reads and high repair traffic.\n\n## Observability\nReplication-critical telemetry:\n1. **Lag**:\n   - Source-replica byte lag (LSN/binlog offsets).\n   - Time lag (`seconds_behind_master`-style metrics).\n2. **Durability window**:\n   - Async commit acknowledgment minus replicated quorum position (effective RPO exposure).\n3. **Failover health**:\n   - Promotion duration, client reroute latency, split-brain fencing success.\n4. **Conflict metrics**:\n   - LWW overwrites, CRDT merge counts, application merge failure rate.\n5. **Quorum behavior (leaderless)**:\n   - Read/write quorum success rates and fallback/sloppy quorum usage.\n6. **Repair pipeline**:\n   - Hinted handoff queue depth.\n   - Anti-entropy backlog and repair throughput.\n7. **CDC pipeline**:\n   - Source log position vs connector position vs sink apply position.\n   - Outbox unprocessed row age and event duplication rate.\n\nOperational practice:\n- Alert on sustained lag and rising conflict/repair backlog, not only node up/down.\n- Tie SLOs to both primary write success and downstream replication freshness.\n\n## References\n- Kleppmann, M. *Designing Data-Intensive Applications*, Chapter 5.\n- DeCandia, G., et al. \"Dynamo: Amazon's Highly Available Key-value Store.\" SOSP 2007. https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf\n- Cassandra architecture docs: https://cassandra.apache.org/doc/latest/cassandra/architecture/\n- PostgreSQL streaming replication docs: https://www.postgresql.org/docs/current/warm-standby.html\n- Debezium documentation: https://debezium.io/documentation/\n- Shapiro, M., et al. \"Conflict-Free Replicated Data Types.\" SSS 2011. https://hal.inria.fr/inria-00609399/document\n- MySQL semi-synchronous replication docs: https://dev.mysql.com/doc/refman/8.0/en/replication-semisync.html\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Replication on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Replication is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Replication is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "why-replication-is-hard",
+      "title": "Why Replication Is Hard",
+      "level": 3
+    },
+    {
+      "id": "single-leader-primary-replica",
+      "title": "Single-Leader (Primary-Replica)",
+      "level": 3
+    },
+    {
+      "id": "multi-leader-multi-primary",
+      "title": "Multi-Leader (Multi-Primary)",
+      "level": 3
+    },
+    {
+      "id": "leaderless-replication-dynamo-family",
+      "title": "Leaderless Replication (Dynamo Family)",
+      "level": 3
+    },
+    {
+      "id": "replication-lag-pathologies",
+      "title": "Replication Lag Pathologies",
+      "level": 3
+    },
+    {
+      "id": "crdts",
+      "title": "CRDTs",
+      "level": 3
+    },
+    {
+      "id": "log-based-replication-and-cdc",
+      "title": "Log-Based Replication and CDC",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "id": "compute-platforms/labs/slurm-pending-job-lab",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/labs/slurm-pending-job-lab",
+  "pagePath": "compute-platforms/labs/slurm-pending-job-lab.md",
+  "title": "Lab: Explain a Pending Slurm Job",
+  "type": "lab",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "compute-platforms/slurm.md",
+    "compute-platforms/slurm-accounting-fairshare-and-governance.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Explain a Pending Slurm Job\n\n**Type**: Hands-on Lab\n**Section**: compute-platforms/slurm.md\n**Difficulty**: Intermediate\n**Time**: 45–60 min\n**Requirements**: a Slurm environment with `squeue`, `sprio`, `sshare`, and `scontrol`; a login node is enough\n\n## Objective\n\nUse Slurm’s operator-facing commands to explain exactly why a pending job is not starting. The goal is not \"look at one reason string.\" It is to correlate queue reason, priority terms, fairshare state, and allocation constraints until the explanation is mechanically defensible.\n\n## Prerequisites\n\n### Prior Reading\n\n- [Slurm](../slurm.md)\n- [Slurm Accounting, Fairshare, and Governance](../slurm-accounting-fairshare-and-governance.md)\n- [Slurm Partitions, QOS, and Preemption](../slurm-partitions-qos-and-preemption.md)\n\n## Setup\n\nPick one real pending job:\n\n```bash\nsqueue -t PD -o \"%.18i %.9P %.12u %.8T %.10M %.20R\" | head -20\nexport JOBID=<pending_job_id>\n```\n\nIf there are no pending jobs, submit a harmless placeholder job shaped to wait behind current demand:\n\n```bash\ncat > /tmp/slurm-pending-demo.sh <<'EOF'\n#!/bin/bash\nsleep 600\nEOF\nsbatch -p <partition> -N 1 --time=01:00:00 /tmp/slurm-pending-demo.sh\nexport JOBID=$(squeue -u \"$USER\" -t PD -h -o \"%i\" | head -1)\n```\n\n## Exercises\n\n### Exercise 1: Read the first visible reason\n\n```bash\nsqueue -j \"$JOBID\" -o \"%.18i %.9P %.12u %.8T %.10M %.20R\"\nsqueue -j \"$JOBID\" --start\n```\n\nWrite down:\n\n- pending reason\n- estimated start time\n- partition\n\nThis is the first clue, not the full explanation.\n\n### Exercise 2: Inspect the job’s exact shape\n\n```bash\nscontrol show job \"$JOBID\"\n```\n\nExtract:\n\n- requested nodes\n- CPUs, memory, GPUs, and walltime\n- account\n- QOS\n- constraints or features\n- reservation if any\n\nThe point is to compare requested shape to what the queue and partitions can actually satisfy.\n\n### Exercise 3: Break down priority\n\n```bash\nsprio -j \"$JOBID\"\n```\n\nRecord which term dominates:\n\n- age\n- fairshare\n- job size\n- partition\n- QOS\n\nIf the reason says `Priority`, `sprio` should explain why. If it does not, your mental model is incomplete.\n\n### Exercise 4: Check fairshare and governance state\n\n```bash\nsshare -u \"$USER\"\nsshare -A $(scontrol show job \"$JOBID\" | awk -F= '/Account=/{print $2}' | awk '{print $1}')\n```\n\nLook for:\n\n- low normalized shares\n- recent heavy usage\n- account-level debt\n\nIf fairshare is bad, the job is not \"mysteriously stuck.\" It is paying governance debt.\n\n### Exercise 5: Reconcile with cluster state\n\n```bash\nscontrol show job \"$JOBID\" | sed -n '1,12p'\nscontrol show partition\nscontrol show nodes | sed -n '1,80p'\n```\n\nAnswer:\n\n- are free nodes in the wrong partition?\n- are they the wrong hardware type?\n- are nodes drained, reserved, or otherwise excluded?\n- is the job too large or too long for current backfill windows?\n\n## Validation\n\nYou are done when you can write a short explanation in this format:\n\n```text\nJob <JOBID> is pending because <primary reason>. The visible reason is <reason code>, but the governing mechanism is <priority/fairshare/reservation/constraint>. Evidence: <one squeue fact>, <one sprio or sshare fact>, <one scontrol fact>. The least-invasive operator action would be <policy explanation / no action / specific correction>.\n```\n\n## Teardown\n\nIf you submitted a demo job:\n\n```bash\nscancel \"$JOBID\"\nrm -f /tmp/slurm-pending-demo.sh\n```\n\n## Discussion\n\nQuestions to answer:\n\n1. Did the reason string by itself explain the queue state correctly?\n2. Was the real blocker policy, fit, or reservation?\n3. Which command produced the highest-signal evidence fastest?\n4. If this were a user ticket, what would you tell them in one paragraph?",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-read-the-first-visible-reason",
+      "title": "Exercise 1: Read the first visible reason",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-inspect-the-jobs-exact-shape",
+      "title": "Exercise 2: Inspect the job’s exact shape",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-break-down-priority",
+      "title": "Exercise 3: Break down priority",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-check-fairshare-and-governance-state",
+      "title": "Exercise 4: Check fairshare and governance state",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-reconcile-with-cluster-state",
+      "title": "Exercise 5: Reconcile with cluster state",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "id": "debugging-network-failure",
+  "topic": "debugging",
+  "pageId": "debugging/network-failure",
+  "pagePath": "debugging/network-failure.md",
+  "title": "Network Failure",
+  "estimatedDuration": "14m",
+  "script": "A microservice starts timing out on about 5 percent of requests to a downstream dependency. The other 95 percent are fine. The team suspects the dependency is degraded and opens a ticket with the downstream team. The downstream team says their metrics are healthy. The network team says everything looks normal. Two hours later, someone notices that conntrack count on the calling service's host is pinned at nf_conntrack_max. The host is silently dropping new connection attempts once the table is full, and the 5 percent failure rate corresponds exactly to the fraction of requests that require new connections rather than reusing existing ones from the pool. The timeout looked like a downstream problem. It was actually a local host resource exhaustion issue, and every minute spent investigating the wrong layer was wasted.\n\nNetwork incidents become tractable when you classify the failing layer early. The mental model is a ladder: link and physical layer, network path and routing, session state and transport, name resolution, firewall and policy, then application protocol. The common mistake is to stay at one layer too long, calling everything a timeout, when the evidence points to a specific boundary failure. Strong responders decide which layer is failing before they reach for broad fixes.\n\nA few operating numbers matter because they explain symptoms that otherwise look random or intermittent. Linux TCP connect attempts can stretch toward roughly 127 seconds total under default SYN retransmit behavior. That means it eventually timed out is not a useful diagnosis — it just means the SYN retransmits ran their course, and you still need to find why the SYN-ACK never came. nf_conntrack_max varies by distribution and memory size, but a conntrack count pinned near the configured ceiling is a common reason for intermittent new-connection failures that look completely mysterious from the application perspective. And MTU mismatches have a signature that is almost diagnostic once you know it: small requests work perfectly while large transfers or TLS handshakes stall. If the PMTU path discovery fails — typically because ICMP is blocked somewhere — large packets are silently dropped and retransmitted until the connection times out.\n\nThe first diagnostic move is to walk the layer ladder quickly. Use ping to test L3 reachability. Use traceroute or mtr -rwzbc 20 to identify the path and isolate where packet loss or latency spikes occur — mtr is particularly useful because it shows per-hop statistics over multiple probes, separating steady packet loss from transient route changes. Use nc -vz to test L4 connectivity — can a TCP connection be established to the target port? Use curl -v --max-time 5 to test the full L7 path. The interpretation is straightforward: if ping fails and traceroute fails early, the problem is lower-layer or path-level. If ping works but TCP connection fails, suspect L4, policy, or the listener. If TCP connects but the HTTP request fails, the problem is L7, application, or protocol-level.\n\nTCP state and retransmit evidence is the next layer of detail. Run ss -tin to see per-connection state including retransmit counts, send and receive queue depths, and round-trip time estimates. Run netstat -s to see aggregate statistics including total retransmits, resets, listen drops, and queue overflows. If retransmits are increasing and send queues are growing, suspect path loss, congestion, or receiver-side pressure. If you see repeated SYN retransmits in a packet capture with no SYN-ACK, the problem is between the sender and the listener — path failure, firewall drop, or the listener is not accepting connections.\n\nPacket capture provides definitive evidence when the aggregated statistics are ambiguous. Use tcpdump -i <iface> -nn host <peer_ip> and tcp -c 200 for a targeted capture. If RST packets appear, identify whether the sender is the remote service — indicating application-level rejection — or a middlebox — indicating policy enforcement or NAT state expiry.\n\nInterface counters reveal host-level problems. Check ip -s link show <iface> for RX and TX drops, errors, and overruns. If drops are climbing rapidly, the host NIC queue or ring buffer is unable to keep up — either the ring is too small for the traffic rate, or processing is too slow to drain the queue.\n\nDNS path failures are common and have specific diagnostics. Use dig +trace to walk the DNS resolution chain and identify where it breaks or slows. Use resolvectl status and resolvectl statistics to check the local resolver. High lookup latency, NXDOMAIN spikes, or resolver timeouts can cause application-level failures that look like downstream service problems because the application cannot resolve the hostname and either hangs or returns an error.\n\nConntrack exhaustion deserves explicit investigation because it creates the most confusing failure pattern — intermittent failures on new connections while existing connections continue to work fine. Check sysctl net.netfilter.nf_conntrack_max for the configured ceiling, conntrack -C for the current count, and dmesg for nf_conntrack: table full messages. When the table is full, the kernel drops new connection tracking entries, which means new TCP connections fail silently while established connections — which already have table entries — continue operating normally.\n\nFirewall and network policy drops have their own evidence trail. Check iptables -nvL for packet and byte counters on each rule. If drop counters are increasing on rules that match the affected traffic, the policy path is the cause. In Kubernetes environments, network policies can block traffic between pods in different namespaces or with different labels, and a newly applied policy can break connectivity that previously worked.\n\nFor HPC and GPU clusters, InfiniBand and RoCE fabric health requires its own diagnostic tools. Use ibstat to check port state and link status. Use perfquery -x to inspect error counters. Use ibdiagnet for comprehensive fabric diagnostics. If symbol errors or link-down counters are rising, fabric degradation is likely. For RoCE specifically, validate PFC and ECN settings and check for pause storm indicators.\n\nMTU and path mismatch investigation closes a common loop. Check ip link show for the configured MTU on each interface. Use ping -M do -s 1472 to test whether full-size packets can traverse the path without fragmentation — the -M do flag sets the don't-fragment bit. If PMTU probes fail at expected sizes, either the MTU is mismatched between segments or ICMP fragmentation-needed packets are being blocked somewhere, creating a PMTU black hole.\n\nThe staff-level lesson is that good network debugging is evidence alignment across layers, not a longer list of pings. Each layer has its own diagnostic tools and its own failure signatures. The conntrack incident from the opening looked like a downstream problem for two hours because nobody checked host-level connection state. Walking the layer ladder — from link to path to session to DNS to policy to application — in the first 5 minutes would have placed the failure at the transport layer and pointed directly at conntrack exhaustion. The layer identification step is not optional. It is the step that makes everything else productive.",
+  "sections": [
+    {
+      "title": "Classify The Failing Layer First",
+      "text": "The layer ladder — link, path, session, DNS, policy, application — separates six different problem classes that each require different tools and different owners. Do not stay at one layer too long.",
+      "startPercent": 0
+    },
+    {
+      "title": "Numbers That Explain Strange Symptoms",
+      "text": "127-second SYN timeout, conntrack table ceilings, and MTU black holes explain intermittent failures that look random. Each has a recognizable signature once you know what to check.",
+      "startPercent": 10
+    },
+    {
+      "title": "Walk The Ladder: ping, traceroute, nc, curl",
+      "text": "Ping tests L3. nc tests L4. curl tests L7. Each failure point identifies the layer. mtr separates steady loss from transient route changes with per-hop statistics.",
+      "startPercent": 22
+    },
+    {
+      "title": "TCP State And Retransmits Reveal Transport Pressure",
+      "text": "ss -tin shows per-connection retransmits and queue depths. netstat -s shows aggregate drops and resets. Repeated SYN retransmits with no SYN-ACK mean the path or listener is blocking.",
+      "startPercent": 34
+    },
+    {
+      "title": "Conntrack Exhaustion Creates The Most Confusing Pattern",
+      "text": "New connections fail while existing ones work. The count pinned at nf_conntrack_max with table full in dmesg is the smoking gun. It looks like a downstream problem but is local host exhaustion.",
+      "startPercent": 46
+    },
+    {
+      "title": "DNS And Policy Have Specific Evidence Trails",
+      "text": "dig +trace walks the resolution chain. iptables -nvL shows drop counters per rule. Kubernetes network policies can silently break connectivity between pods after a new policy applies.",
+      "startPercent": 58
+    },
+    {
+      "title": "MTU Mismatches Stall Large Transfers",
+      "text": "Small requests work, large transfers or TLS handshakes stall. ping -M do -s 1472 tests path MTU. Blocked ICMP fragmentation-needed packets create black holes that look like random timeouts.",
+      "startPercent": 72
+    },
+    {
+      "title": "Layer Identification Makes Everything Else Productive",
+      "text": "Walking the layer ladder in the first 5 minutes places the failure at the correct boundary. Every minute spent investigating the wrong layer is wasted — and the right layer usually has specific, recognizable evidence.",
+      "startPercent": 86
+    }
+  ]
+}

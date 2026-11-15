@@ -1,0 +1,26 @@
+{
+  "id": "security-foundations",
+  "topic": "security",
+  "pageId": "security/foundations",
+  "pagePath": "security/foundations.md",
+  "title": "Security Foundations",
+  "estimatedDuration": "8m",
+  "script": "Security engineering is the discipline of making attacks expensive relative to the value they yield. That means the job is not to remove all risk. It is to understand which risks matter, reduce the cheap ones aggressively, and automate secure defaults so safety does not depend on perfect human vigilance.\n\nThe practical frame for infrastructure work is that most security failures are system design failures. An over-privileged role, an internal service with no authentication, or a secret placed in the wrong medium is not a moral failure by the engineer who touched it last. It is a design and automation failure in the platform. Threat modeling is useful because it forces that design discussion early. STRIDE and trust-boundary diagrams help you ask who can spoof identity, tamper with data, deny service, disclose information, or escalate privilege.\n\nGood security work stays concrete. Which asset matters? Which identity can reach it? Which boundary changes trust level? Which control makes abuse harder without making the system unusable? That is the level where security becomes engineering instead of ceremony.",
+  "sections": [
+    {
+      "title": "Security As Economic Pressure",
+      "text": "The goal is not perfect safety but raising attacker cost while keeping the system usable and maintainable.",
+      "startPercent": 0
+    },
+    {
+      "title": "Design Failure More Than Vigilance Failure",
+      "text": "Over-broad roles, plaintext secrets, and implicit trust paths usually point to weak defaults and weak automation rather than individual carelessness.",
+      "startPercent": 36
+    },
+    {
+      "title": "Threat Model The Boundary",
+      "text": "Reason about assets, identities, data flows, and trust transitions so controls are tied to real abuse paths.",
+      "startPercent": 72
+    }
+  ]
+}

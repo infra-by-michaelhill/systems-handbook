@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-concurrency-primitives",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/concurrency-primitives",
+  "pagePath": "systems-programming/concurrency-primitives.md",
+  "title": "Concurrency Primitives",
+  "estimatedDuration": "8m",
+  "script": "Concurrency correctness is about ordering and visibility, not only atomic read and write. Atomicity answers whether an operation is indivisible. Memory ordering answers when other threads can observe effects. Reclamation answers when old memory is truly safe to reuse. If you ignore any one of those layers, lock-free code becomes fragile fast.\n\nThis is why code that passes on x86 can still fail on ARM. A stronger hardware memory model hides ordering mistakes that weaker architectures expose immediately. Acquire and release semantics are often sufficient for handoff patterns, while relaxed operations give up visibility guarantees that must be understood explicitly. Lock-free does not mean simple, and it certainly does not guarantee faster behavior under contention.\n\nThe practical lesson is to build happens-before relationships deliberately and to treat memory reclamation as part of correctness, not an afterthought. Many so-called concurrency bugs are actually ordering bugs or reuse bugs wearing different clothes.",
+  "sections": [
+    {
+      "title": "Atomicity Ordering Reclamation",
+      "text": "Correct concurrent code needs all three layers because indivisible operations alone do not guarantee visible or safe behavior across threads.",
+      "startPercent": 0
+    },
+    {
+      "title": "Portability Exposes Weak Assumptions",
+      "text": "Architectures with weaker default ordering reveal bugs that stronger x86 behavior can accidentally hide for years.",
+      "startPercent": 37
+    },
+    {
+      "title": "Build Happens Before On Purpose",
+      "text": "Acquire-release pairs, locks, channels, and safe reclamation schemes are what make concurrency behavior real instead of accidental.",
+      "startPercent": 73
+    }
+  ]
+}

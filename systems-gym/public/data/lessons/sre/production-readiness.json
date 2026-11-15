@@ -1,0 +1,26 @@
+{
+  "id": "sre-production-readiness",
+  "topic": "sre",
+  "pageId": "sre/production-readiness",
+  "pagePath": "sre/production-readiness.md",
+  "title": "Production Readiness",
+  "estimatedDuration": "8m",
+  "script": "A Production Readiness Review is a structured audit of whether a service is reliable enough for the team to take operational responsibility for it. It is not a feature gate, not a generic architecture review, and not a box-checking exercise. Its only question is whether the service can be run safely enough in production.\n\nThe value of a PRR is that it forces explicit answers to questions that otherwise get answered implicitly during incidents. What happens when a dependency is slow? Has rollback been tested? Do alerts fire when the service is actually broken? Can restore really work, or do backups only exist on paper? A checklist is useful, but checklist presence is not the same as operational calibration.\n\nThe practical lesson is that a good PRR usually finds blockers. If it does not, either the service is unusually mature or the review was too shallow. Readiness means evidence that capacity, monitoring, rollback, on-call, and recovery behavior have been exercised enough to trust.",
+  "sections": [
+    {
+      "title": "Operational Ownership Test",
+      "text": "A PRR asks whether the team can responsibly carry the service in production, not merely whether the implementation looks finished.",
+      "startPercent": 0
+    },
+    {
+      "title": "Explicit Answers Beat Implicit Assumptions",
+      "text": "Readiness reviews matter because they surface rollback, capacity, alerting, and restore questions before real traffic does.",
+      "startPercent": 37
+    },
+    {
+      "title": "Checklist Presence Is Not Calibration",
+      "text": "A control that exists but has never been tested against realistic load or failure still leaves the service operationally unproven.",
+      "startPercent": 73
+    }
+  ]
+}

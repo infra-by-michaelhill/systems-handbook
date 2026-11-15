@@ -1,0 +1,134 @@
+{
+  "id": "observability/foundations",
+  "topic": "observability",
+  "pageId": "observability/foundations",
+  "pagePath": "observability/foundations.md",
+  "title": "Series growth guardrail",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [
+    "Service latency regresses. Which question can metrics answer quickly, which requires traces, and which needs logs?",
+    "Why does adding `user_id` as a metric label create memory and query instability in Prometheus-style systems?",
+    "At what scale does 100% logging become an availability risk for the logging pipeline itself?",
+    "What failure mode is detected by monitoring but not by observability, and vice versa?",
+    "Why does head-based 1% sampling miss the exact failures you care about in low-frequency tail latency incidents?",
+    "What does OpenTelemetry standardize, and what architecture problems remain unsolved after adopting it?",
+    "Where in the pipeline (instrumentation, collector, storage, query, alert) do silent data-loss failures usually occur first?",
+    "How do you decide whether to spend budget on metrics cardinality, log retention, or trace fidelity?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Service latency regresses. Which question can metrics answer quickly, which requires traces, and which needs logs?\n2. Why does adding `user_id` as a metric label create memory and query instability in Prometheus-style systems?\n3. At what scale does 100% logging become an availability risk for the logging pipeline itself?\n4. What failure mode is detected by monitoring but not by observability, and vice versa?\n5. Why does head-based 1% sampling miss the exact failures you care about in low-frequency tail latency incidents?\n6. What does OpenTelemetry standardize, and what architecture problems remain unsolved after adopting it?\n7. Where in the pipeline (instrumentation, collector, storage, query, alert) do silent data-loss failures usually occur first?\n8. How do you decide whether to spend budget on metrics cardinality, log retention, or trace fidelity?\n\n## Mental Model\nObservability is the ability to ask new questions of a running system without redeploying it.\n\nMonitoring is narrower:\n\n- Monitoring answers predefined questions (known failure modes).\n- Observability supports unknown-unknown diagnosis by preserving enough structured evidence.\n\n\"Three pillars\" is useful for communication but wrong as architecture.\n\n- Events are the primitive.\n- Metrics, logs, traces, and profiles are different projections/aggregations of event streams.\n\nDesign implication: instrument once with coherent context (service, instance, request/trace identity), derive multiple signals downstream where possible.\n\n## Control Flow / Architecture\n### End-to-end pipeline\n1. Instrumentation in app/runtime emits telemetry.\n2. Local/sidecar/daemon collector receives and batches signals.\n3. Pipeline performs enrichment, sampling, and routing.\n4. Storage backends persist queryable data (TSDB/log store/trace store/profile store).\n5. Query layer and dashboards serve analysis.\n6. Alerting layer evaluates SLO/symptom rules and routes incidents.\n\n### Failure boundaries\n- Instrumentation boundary:\n  - Missing fields/context, dropped spans/logs.\n- Collection boundary:\n  - Backpressure, queue overflow, exporter errors.\n- Storage boundary:\n  - Retention truncation, index pressure, write rejection.\n- Query boundary:\n  - Expensive queries time out or return partial data.\n- Alert boundary:\n  - Rule logic, routing, inhibition/silence errors.\n\n## Internal Mechanics\n### Signal taxonomy and operational utility\n- Metrics:\n  - Efficient trend/aggregation across large fleets.\n  - Weak for single-request forensic detail.\n- Logs:\n  - Rich event context and payload detail.\n  - Expensive at volume; weak for low-latency aggregate math.\n- Traces:\n  - Causal request path and latency decomposition.\n  - Sampling and propagation gaps can hide incidents.\n- Profiles:\n  - Continuous/on-demand CPU/heap/block insight.\n  - Not a replacement for request-level telemetry.\n\n### Metrics types\n- Counter: monotonic increments (errors, requests).\n- Gauge: instantaneous value (queue depth, in-flight).\n- Histogram: bucketed distributions, aggregatable.\n- Summary: client-side quantiles, not safely aggregatable across replicas.\n\n### Cardinality mechanics\nCardinality = number of unique label combinations per metric.\n\nExplodes with unbounded labels:\n\n- `user_id`, `request_id`, raw URLs, dynamic error text.\n\nEffects:\n\n- TSDB memory growth (series metadata + indexing).\n- Slow query fanout and compaction overhead.\n- Higher ingest CPU and storage churn.\n\nControl strategies:\n\n- Label allowlists and bounded enums.\n- Route high-cardinality identity to logs/traces instead of metrics.\n- Cardinality budgets per service/team.\n\n### Sampling mechanics\nWhy sample:\n\n- Full-fidelity traces/logs are often cost-prohibitive.\n\nSampling modes:\n\n- Head-based: decide at trace start (cheap, blind to outcome).\n- Tail-based: decide after seeing whole trace (captures errors/slow paths, requires buffering infra).\n- Adaptive: dynamic rates by traffic/latency/error characteristics.\n\nSampling cost of ignorance:\n\n- 1% head sampling misses many rare high-severity events.\n- Tail sampling improves incident capture but increases collector complexity and memory pressure.\n\n### Instrumentation models\n- Automatic instrumentation:\n  - Fast adoption, limited semantic precision.\n- Manual instrumentation:\n  - Higher engineering effort, better domain fidelity.\n\nOpenTelemetry provides:\n\n- Common APIs/SDKs/protocols/semantic conventions.\n- Vendor-neutral collection/export path.\n\nOpenTelemetry does not provide:\n\n- SLO design.\n- Cost governance.\n- Correct sampling policy by default.\n\n### Cost model (first-order)\n- Metrics: low cost per event but sensitive to cardinality.\n- Logs: volume-driven cost (ingest + index + retention).\n- Traces: per-request overhead and backend fanout.\n\nCommon anti-pattern:\n\n- Over-invest in raw log volume and under-invest in high-quality metrics/SLO signals.\n\n## Operational Relevance\n- Observability architecture is an availability dependency, not optional tooling.\n- Poor telemetry design creates blind incidents and expensive false certainty.\n- Cost controls must be embedded in instrumentation policy, not retrofitted at storage layer.\n\nBaseline policy controls:\n\n- Metric label governance and review.\n- Structured logging contract (required fields).\n- Trace propagation conformance tests.\n- Pipeline SLOs (ingest success, end-to-end freshness).\n\n## Debugging / Failure Scenarios\n### Scenario: latency increase with conflicting signals\n- Metrics show p99 increase but error rate flat.\n- Traces show downstream span expansion on subset.\n- Logs show timeout retries for one tenant group.\n\nInterpretation:\n\n- Aggregate symptom from metrics, causal localization from traces, root-cause context from logs.\n\n### Scenario: Prometheus memory blow-up after deploy\nLikely cause:\n\n- Newly introduced high-cardinality label.\n\nActions:\n\n1. Diff metric label sets pre/post deploy.\n2. Identify top series growth metrics.\n3. Remove/normalize unbounded labels.\n\n### Scenario: trace blind spot during incident\nLikely cause:\n\n- Head sampling filtered rare bad requests.\n\nActions:\n\n- Add tail sampling policy for error and high-latency traces.\n- Temporarily raise sample rate for affected route.\n\n### Scenario: full logging causes outages\nLikely causes:\n\n- Agent backpressure, disk fill, network saturation, storage throttle.\n\nActions:\n\n- Apply source sampling for low-value INFO events.\n- Preserve 100% ERROR/security events.\n- Implement drop policies with explicit counters.\n\n## Observability\nObserve your observability system.\n\n- Pipeline ingestion success rate by signal type.\n- Collector queue depth, drop count, retry latency.\n- Storage write reject/error rate and query latency.\n- End-to-end freshness: event timestamp to query availability.\n- Cardinality growth rate and top offending label keys.\n- Sampling decision distribution by service/route/outcome.\n- Alert rule evaluation lag and notification delivery success.\n\nExample guardrail queries:\n\n```promql\n# Series growth guardrail\nsum(prometheus_tsdb_head_series)\n\n# Collector drop rate\nrate(otelcol_exporter_send_failed_spans[5m])\n```\n\n## References\n- Majors, \"Distributed Systems Observability\".\n- Majors, Fong-Jones, Miranda, \"Observability Engineering\".\n- OpenTelemetry specification: https://opentelemetry.io/docs/specs/\n- Google SRE books (monitoring/alerting/SLO chapters).\n- Brendan Gregg, \"The USE Method\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Series growth guardrail on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Series growth guardrail is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Series growth guardrail is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "end-to-end-pipeline",
+      "title": "End-to-end pipeline",
+      "level": 3
+    },
+    {
+      "id": "failure-boundaries",
+      "title": "Failure boundaries",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "signal-taxonomy-and-operational-utility",
+      "title": "Signal taxonomy and operational utility",
+      "level": 3
+    },
+    {
+      "id": "metrics-types",
+      "title": "Metrics types",
+      "level": 3
+    },
+    {
+      "id": "cardinality-mechanics",
+      "title": "Cardinality mechanics",
+      "level": 3
+    },
+    {
+      "id": "sampling-mechanics",
+      "title": "Sampling mechanics",
+      "level": 3
+    },
+    {
+      "id": "instrumentation-models",
+      "title": "Instrumentation models",
+      "level": 3
+    },
+    {
+      "id": "cost-model-first-order",
+      "title": "Cost model (first-order)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-latency-increase-with-conflicting-signals",
+      "title": "Scenario: latency increase with conflicting signals",
+      "level": 3
+    },
+    {
+      "id": "scenario-prometheus-memory-blow-up-after-deploy",
+      "title": "Scenario: Prometheus memory blow-up after deploy",
+      "level": 3
+    },
+    {
+      "id": "scenario-trace-blind-spot-during-incident",
+      "title": "Scenario: trace blind spot during incident",
+      "level": 3
+    },
+    {
+      "id": "scenario-full-logging-causes-outages",
+      "title": "Scenario: full logging causes outages",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

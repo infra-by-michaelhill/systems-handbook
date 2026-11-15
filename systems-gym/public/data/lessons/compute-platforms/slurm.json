@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-slurm",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm",
+  "pagePath": "compute-platforms/slurm.md",
+  "title": "Slurm",
+  "estimatedDuration": "9m",
+  "script": "This lesson is the overview for Slurm as a cluster operating system rather than only a job queue. The practical way to think about Slurm is as a control plane that turns policy, topology, and cluster state into placement and lifecycle decisions.\n\nMany user questions that sound like simple scheduler complaints are really multi-layer problems. A job can be pending because of priority, fairshare, reservations, fragmentation, topology, or launch-path failure. The key is that Slurm's reason codes and control-plane components point you toward the next useful split instead of leaving everything in one bucket called scheduling.\n\nYou should also separate scheduler continuity from job continuity. `slurmctld` and `slurmdbd` failures affect different parts of the system, and running jobs can survive some control-plane failures that would prevent new work from starting. That distinction matters in incident response.\n\nThe point of learning Slurm deeply is not memorizing commands. It is understanding how policy, accounting, launch behavior, and node state interact so that user-facing symptoms map back to the right operational surface quickly.",
+  "sections": [
+    {
+      "title": "Slurm As A Control Plane",
+      "text": "Slurm coordinates policy, state, and placement, so job behavior is the product of more than raw free resources.",
+      "startPercent": 0
+    },
+    {
+      "title": "Pending Does Not Mean One Thing",
+      "text": "Priority, reservations, fragmentation, and topology can all produce waiting jobs, and the reason code tells you which path to inspect first.",
+      "startPercent": 35
+    },
+    {
+      "title": "Control-Plane Continuity Matters",
+      "text": "Some Slurm failures block new scheduling while existing jobs keep running, which is why operators must separate scheduler continuity from job execution continuity.",
+      "startPercent": 71
+    }
+  ]
+}

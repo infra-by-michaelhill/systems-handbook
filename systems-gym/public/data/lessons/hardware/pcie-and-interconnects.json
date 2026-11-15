@@ -1,0 +1,26 @@
+{
+  "id": "hardware-pcie-and-interconnects",
+  "topic": "hardware",
+  "pageId": "hardware/pcie-and-interconnects",
+  "pagePath": "hardware/pcie-and-interconnects.md",
+  "title": "Pcie and Interconnects",
+  "estimatedDuration": "8m",
+  "script": "Interconnects are path-limited fabrics. PCIe, NVLink, NVSwitch, CXL, and host-to-NIC paths only make sense when you understand the topology they traverse and the sharing points along that topology.\n\nA device can advertise impressive bandwidth and still underperform because the actual path includes a downtrained link, an oversubscribed switch uplink, a remote root complex, or extra socket hops. That is why operational debugging always starts with the path: device address, NUMA mapping, negotiated generation and width, switch structure, and whether traffic crosses sockets.\n\nPCIe is the general host I O fabric, but GPU clusters also depend on GPU-native interconnects such as NVLink and NVSwitch to avoid host-path bottlenecks. GPUDirect RDMA adds another requirement: the NIC and GPU need favorable placement and compatible support, otherwise the system falls back to slower staged paths even though the hardware looks modern.\n\nThe practical lesson is that interconnect issues are usually topology issues. If collective bandwidth is low, if NIC-to-GPU transfers look expensive, or if AER errors appear, inspect path quality and locality before assuming the software stack is the only limiter.",
+  "sections": [
+    {
+      "title": "Think In Paths And Hops",
+      "text": "Interconnect performance is controlled by the full route a transfer takes, including root complexes, switches, link training, and socket crossings.",
+      "startPercent": 0
+    },
+    {
+      "title": "Shared Uplinks Create Hidden Limits",
+      "text": "Fast endpoints can still perform poorly when they converge onto oversubscribed uplinks or remote-root-complex paths.",
+      "startPercent": 36
+    },
+    {
+      "title": "Topology Explains Many Cluster Mysteries",
+      "text": "Low collective bandwidth, bad GPU-NIC behavior, and PCIe error bursts often reduce to placement and path quality more than to application logic.",
+      "startPercent": 72
+    }
+  ]
+}

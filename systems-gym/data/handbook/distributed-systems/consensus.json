@@ -1,0 +1,118 @@
+{
+  "id": "distributed-systems/consensus",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/consensus",
+  "pagePath": "distributed-systems/consensus.md",
+  "title": "Consensus",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "An etcd cluster has 5 members; 2 are partitioned away. What happens to writes, linearizable reads, and watch progress on the remaining 3?",
+    "A new Raft leader is elected and then overwrites entries from the old leader. Why is this safe?",
+    "Why does Raft's commit rule require majority replication in the *current term* to mark entries committed?",
+    "How do randomized election timeouts reduce split votes, and what happens when timeout ranges overlap badly?",
+    "A follower is down for hours. How does Raft catch it up, and when is snapshot install used instead of log replay?",
+    "Why can an old leader in a minority partition return stale reads, and how do ReadIndex/lease reads prevent linearizability violations?",
+    "Why is naive multi-node membership reconfiguration unsafe, and how does joint consensus prevent dual-majority split brain?",
+    "etcd is healthy but write latency jumps. Which Raft-path metrics isolate leader CPU saturation vs follower RTT vs fsync bottlenecks?",
+    "When should you prefer Union of Raft+state machine semantics over external distributed locks for coordination?",
+    "Paxos and Raft have similar fault tolerance. Why did Raft dominate operator-facing infrastructure systems?"
+  ],
+  "rawMarkdown": "# Consensus\n\n## Key Questions\n1. An etcd cluster has 5 members; 2 are partitioned away. What happens to writes, linearizable reads, and watch progress on the remaining 3?\n2. A new Raft leader is elected and then overwrites entries from the old leader. Why is this safe?\n3. Why does Raft's commit rule require majority replication in the *current term* to mark entries committed?\n4. How do randomized election timeouts reduce split votes, and what happens when timeout ranges overlap badly?\n5. A follower is down for hours. How does Raft catch it up, and when is snapshot install used instead of log replay?\n6. Why can an old leader in a minority partition return stale reads, and how do ReadIndex/lease reads prevent linearizability violations?\n7. Why is naive multi-node membership reconfiguration unsafe, and how does joint consensus prevent dual-majority split brain?\n8. etcd is healthy but write latency jumps. Which Raft-path metrics isolate leader CPU saturation vs follower RTT vs fsync bottlenecks?\n9. When should you prefer Union of Raft+state machine semantics over external distributed locks for coordination?\n10. Paxos and Raft have similar fault tolerance. Why did Raft dominate operator-facing infrastructure systems?\n\n## Mental Model\nConsensus is replicated log agreement under uncertainty: a cluster must produce one authoritative command order despite crashes, partitions, and delayed messages. Safety means never diverging on committed history; liveness means making progress when timing eventually stabilizes. Raft achieves this with a single active leader per term, majority quorum intersection, and strict log/term rules that make rollback of uncommitted history safe and expected.\n\n## Control Flow / Architecture\nConsensus-backed control plane architecture (etcd/Consul/TiKV-like):\n1. Client sends command to current leader endpoint.\n2. Leader assigns next log index in current term and appends locally.\n3. Leader replicates via AppendEntries to followers.\n4. Once majority acknowledges (with term constraints), entry is committed.\n5. All members apply committed entries to deterministic state machine in index order.\n6. Read path chooses consistency mode:\n   - Linearizable read: leader validates leadership/quorum (ReadIndex or equivalent).\n   - Lease/local read: lower latency, depends on bounded clock assumptions.\n7. Membership and snapshot subsystems maintain quorum safety and bounded log growth.\n\nThis architecture yields replicated state machines, distributed lock services, election primitives, and atomic broadcast semantics.\n\n## Internal Mechanics\n### Consensus Problem\nGiven multiple processes:\n- **Validity**: chosen value must be proposed by some process.\n- **Safety (agreement)**: no two processes decide different values.\n- **Liveness**: processes eventually decide (under practical timing assumptions).\n\nWhy hard:\n- FLP: in pure asynchrony with one crash fault, deterministic consensus cannot guarantee termination.\n- Practical systems assume partial synchrony: timeouts may be wrong temporarily, but eventually become informative enough for progress.\n\nWhat consensus enables:\n- Replicated state machines.\n- Leader election with safety.\n- Distributed lock/service-coordination primitives.\n- Total-order broadcast.\n\n### Raft Mechanics\nRoles:\n- Follower: passive, responds to leader/candidate RPCs.\n- Candidate: requests votes after election timeout.\n- Leader: handles client writes and replication.\n\nTerms:\n- Monotonic logical epochs.\n- At most one leader per term (if protocol obeyed with majority voting).\n\nLeader election:\n1. Follower timeout expires without heartbeat.\n2. Follower increments term, becomes candidate, votes for itself.\n3. Sends `RequestVote(lastLogIndex, lastLogTerm)`.\n4. Majority vote elects leader.\n5. Split vote: candidates timeout again and retry (randomized timeout reduces repeated collisions).\n\nOperational calibration:\n- etcd-class control planes commonly use heartbeat intervals around `50-100 ms` and election timeouts around `150-300 ms`.\n- Those numbers are environment-scoped heuristics, not copy-paste defaults: election timeout needs to sit comfortably above your p99 heartbeat RTT, fsync variance, and pause profile or false elections become routine.\n\nLog replication:\n1. Leader appends client command to local log.\n2. Sends `AppendEntries(prevLogIndex, prevLogTerm, entries, leaderCommit)` to followers.\n3. Followers reject if log does not match at `prevLog*`.\n4. Leader backtracks and retries until follower log matches, then streams missing entries.\n5. Entry becomes committed when replicated on majority and commit rule satisfied.\n6. Committed entries applied to state machine in log order.\n\nLog matching property:\n- If two logs contain entry `(index, term)` equal, all preceding entries are identical.\n\nLeader completeness:\n- Committed entries must appear in future leaders.\n- Voting rule (\"up-to-date log\" constraint) ensures candidates lacking committed suffix cannot win majority.\n\nCritical commit rule:\n- Do **not** mark older-term entry committed solely because it's on majority in a new term.\n- Raft commits safely by requiring a current-term entry majority then inferring prefix commitment.\n- Prevents cross-term subtle safety bug where leaders could incorrectly expose unstable history.\n\n### Raft Failure Handling\nFollower crash:\n- Leader continues with remaining quorum.\n- Recovered follower catches up via AppendEntries replay or snapshot install.\n\nLeader crash:\n- Followers timeout and elect new leader.\n- Uncommitted old-leader entries can be overwritten by new leader's log reconciliation.\n- Safe because those entries were never committed.\n\nNetwork partition:\n- Majority side can elect/retain leader and continue.\n- Minority side cannot form quorum; writes stall.\n- Old minority leader eventually steps down after observing higher term or failing leadership checks.\n\nSplit-brain read risk:\n- Minority leader may still have local state.\n- Linearizable reads require leadership validation round-trip (ReadIndex/quorum check) or valid lease assumptions.\n\n### Raft Membership Changes\nWhy dangerous:\n- Changing config naively can create disjoint majorities that each believe they are authoritative.\n\nJoint consensus (original Raft):\n- Transition config from `C_old` to joint `C_old,new`.\n- Entry commitment requires overlapping majority conditions preserving quorum intersection.\n- Final transition to `C_new` after joint state committed.\n\nSingle-server step changes:\n- Add/remove one member at a time.\n- Safe in many operator workflows because adjacent configs share majority overlap.\n- Still requires disciplined sequencing and health checks.\n\n### Raft Performance Characteristics\nLatency:\n- Write commit floor: one replication RTT to majority plus local/remote fsync costs.\n- Linearizable read often adds leader validation step (ReadIndex round trip) unless lease optimization used.\n\nThroughput bottlenecks:\n- Single-leader serialization.\n- Disk fsync on leader/followers.\n- Network RTT to slowest quorum member.\n\nMitigations:\n- Batching/pipelined AppendEntries.\n- Faster storage path.\n- Topology-aware placement to reduce quorum RTT.\n\nLeader leases:\n- Allow local reads without per-read quorum check during valid lease interval.\n- Depend on bounded clock drift assumptions; misconfigured clocks can violate guarantees.\n\nLog compaction and snapshots:\n- Prevent unbounded log growth.\n- Snapshot captures applied state at index/term.\n- Lagging follower may receive snapshot if missing range predates retained logs.\n\n### etcd Operational Mechanics\nArchitecture:\n- etcd cluster is one Raft group over MVCC key-value state machine.\n\nWatch API:\n- Watches stream committed revision-ordered events.\n- Client can watch from specific revision.\n\nMVCC:\n- Each write creates revision.\n- Historical revisions retained until compaction.\n- Compaction removes old history; watchers too far behind receive compaction error and must resync.\n\nLeases:\n- TTL-bound lease IDs attach to keys.\n- Lease expiration deletes attached keys (service discovery and lock lifetimes).\n\nElection/lock pattern:\n- Client writes lock key with lease (often transactionally with \"if absent\" semantics).\n- Winner holds key while renewing lease; others watch deletion events and retry.\n\nCluster health:\n- `etcdctl endpoint health`.\n- `etcdctl endpoint status` for term/index/leader insight.\n- Quorum math: 3-node tolerates 1 failure, 5-node tolerates 2.\n- Healthy in-region etcd writes often land in the low-single-digit millisecond to roughly `~10 ms` range; sustained writes above `~50 ms` or rising WAL fsync latency usually indicate disk or quorum-path trouble.\n- A 5-member cluster buys one extra tolerated failure over 3 members, but it also increases the chance that one slow peer or AZ path lands inside your write-critical majority. Use 5 only when you actually need that extra failure tolerance.\n\n### Paxos Context\nBasic Paxos:\n- Phase 1: Prepare/Promise.\n- Phase 2: Accept/Accepted.\n- Single-decree agreement for one value.\n\nMulti-Paxos:\n- Stable leader amortizes Phase 1, then proposes many values.\n- Practical systems add membership changes, log compaction, and operational machinery beyond minimal algorithm text.\n\nWhy Raft adoption grew:\n- Designed for understandability and complete operational specification.\n- Explicit handling for elections, log replication, membership reconfiguration, snapshots.\n- Fit operator workflows in etcd/Consul/CockroachDB ecosystems.\n\nPaxos-family in production:\n- Chubby: Paxos-based lock service.\n- Spanner: Paxos per-shard replication groups.\n- ZooKeeper: ZAB (not Paxos but leader-based atomic broadcast with similar goals).\n\n### ZooKeeper / ZAB Brief\nZAB:\n- Leader-based total-order broadcast.\n- Ensures ordered state updates for coordination metadata.\n\nZooKeeper model:\n- Hierarchical znodes.\n- Ephemeral znodes tied to session lifecycle.\n- One-shot watches for change notification.\n\nUse cases:\n- Configuration distribution.\n- Leader election and membership markers.\n- Service coordination; cloud-native control planes now often use etcd for Kubernetes alignment.\n\n## Operational Relevance\n1. Election timeout tuning controls failover speed vs false leader churn.\n2. Read mode must be explicit (`linearizable` vs `serializable`/local) in client libraries.\n3. Quorum placement across zones determines both fault tolerance and steady-state write latency.\n4. Snapshot cadence and compaction policy affect recovery time for lagging nodes.\n5. etcd lease TTL and keepalive cadence shape lock safety and failover responsiveness.\n6. Membership changes are high-risk operations; one-step-at-a-time is safest for most production runbooks.\n7. Monitoring term/index progression is as important as endpoint health checks.\n8. Avoid even-sized production clusters for quorum services; 4 members do not tolerate more failures than 3, but they do add more coordination surface and more confusing operator expectations.\n\n## Debugging / Failure Scenarios\n1. 5-node etcd, 2 nodes partitioned:\n   - Remaining 3 keep quorum; writes continue.\n   - Linearizable reads continue on majority leader.\n   - Minority cannot commit writes; local stale reads may still appear if client chooses non-linearizable path.\n   - On heal, minority uncommitted entries are rolled back and reconciled to committed majority log.\n\n2. Leader flapping every few seconds:\n   - Likely timeout too low for RTT/GC profile, or packet loss spikes.\n   - If you are operating near the common `50-100 ms` heartbeat / `150-300 ms` election window, repeated elections mean the environment is violating those assumptions rather than \"normal Raft churn.\"\n   - Symptom: term churn, elevated write latency, watch stalls.\n\n3. Slow follower causes commit delay:\n   - If follower is part of needed quorum path due to topology, leader commit latency rises.\n   - Check per-follower append lag and fsync timings.\n\n4. Watcher falls behind compaction:\n   - Watch request from old revision fails with compaction error.\n   - Client must resync via fresh range read and restart watch from current revision.\n\n5. Membership change during instability:\n   - Reconfiguration while cluster unhealthy can risk quorum loss.\n   - Pause changes until stable leader and follower catch-up confirmed.\n\n6. Stale linearizable-read expectation:\n   - Client accidentally uses local/serializable mode.\n   - Add explicit read consistency flags and audit call paths.\n\n7. Snapshot install storms:\n   - Frequent large snapshots to slow nodes indicate compaction too aggressive or chronic follower lag.\n\n8. Even-sized cluster surprise:\n   - Team expands from 3 members to 4 expecting more resilience.\n   - In practice the cluster still only tolerates 1 failure while write coordination and operator confusion both increase.\n   - Fix by using 3 or 5 members, not 4, unless there is an unusually specific reason.\n\n## Observability\nConsensus-critical telemetry:\n1. Leadership:\n   - Leader changes per minute.\n   - Current term.\n2. Log progress:\n   - Commit index vs applied index gap.\n   - Per-follower match index lag.\n3. Replication latency:\n   - AppendEntries RTT distribution by peer.\n   - fsync latency on leader and followers.\n4. Read path quality:\n   - ReadIndex latency.\n   - Linearizable vs local-read ratio.\n5. etcd health:\n   - Endpoint health/status output.\n   - Backend DB size, compaction metrics, defragmentation pressure.\n   - `etcd_disk_wal_fsync_duration_seconds` and proposal latency.\n6. Leases/watches:\n   - Lease keepalive failures.\n   - Watch cancel/compaction error rates.\n\nOperational practice:\n- Alert on leader churn and sustained apply lag before outright outages.\n- During incidents, correlate network RTT, disk latency, and term changes to localize root cause.\n\n## References\n- Ongaro, D.; Ousterhout, J. \"In Search of an Understandable Consensus Algorithm (Raft).\" USENIX ATC 2014. https://raft.github.io/raft.pdf\n- Ongaro, D. \"Consensus: Bridging Theory and Practice\" (Raft dissertation / extended report context). https://github.com/ongardie/dissertation\n- etcd documentation: https://etcd.io/docs/\n- Hunt, P., et al. \"ZooKeeper: Wait-free Coordination for Internet-scale Systems.\" USENIX ATC 2010. https://www.usenix.org/legacy/event/atc10/tech/full_papers/Hunt.pdf\n- Lamport, L. \"Paxos Made Simple.\" SIGACT News 2001. https://lamport.azurewebsites.net/pubs/paxos-simple.pdf\n- Chandra, T., et al. \"Paxos Made Live: An Engineering Perspective.\" PODC 2007. https://research.google/pubs/pub33002/\n- Burrows, M. \"The Chubby lock service for loosely-coupled distributed systems.\" OSDI 2006. https://research.google/pubs/pub27897/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Consensus on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Consensus is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Consensus is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "consensus-problem",
+      "title": "Consensus Problem",
+      "level": 3
+    },
+    {
+      "id": "raft-mechanics",
+      "title": "Raft Mechanics",
+      "level": 3
+    },
+    {
+      "id": "raft-failure-handling",
+      "title": "Raft Failure Handling",
+      "level": 3
+    },
+    {
+      "id": "raft-membership-changes",
+      "title": "Raft Membership Changes",
+      "level": 3
+    },
+    {
+      "id": "raft-performance-characteristics",
+      "title": "Raft Performance Characteristics",
+      "level": 3
+    },
+    {
+      "id": "etcd-operational-mechanics",
+      "title": "etcd Operational Mechanics",
+      "level": 3
+    },
+    {
+      "id": "paxos-context",
+      "title": "Paxos Context",
+      "level": 3
+    },
+    {
+      "id": "zookeeper-zab-brief",
+      "title": "ZooKeeper / ZAB Brief",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "id": "security/identity-and-access",
+  "topic": "security",
+  "pageId": "security/identity-and-access",
+  "pagePath": "security/identity-and-access.md",
+  "title": "Identity and Access Management",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "security/foundations.md"
+  ],
+  "keyQuestions": [
+    "A service account has `AdministratorAccess` in AWS because \"the team couldn't figure out exactly what permissions it needed.\" What is the risk and how do you remediate it without breaking the service?",
+    "SPIFFE/SPIRE vs Kubernetes service accounts for mTLS. When do you need SPIFFE and when are Kubernetes service accounts sufficient?",
+    "A Kubernetes pod needs to read from S3. What is the secure pattern, and what is wrong with mounting an AWS access key as an environment variable?",
+    "An engineer leaves the company. What is the complete checklist for revoking their access?"
+  ],
+  "rawMarkdown": "# Identity and Access Management\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A service account has `AdministratorAccess` in AWS because \"the team couldn't figure out exactly what permissions it needed.\" What is the risk and how do you remediate it without breaking the service?\n2. SPIFFE/SPIRE vs Kubernetes service accounts for mTLS. When do you need SPIFFE and when are Kubernetes service accounts sufficient?\n3. A Kubernetes pod needs to read from S3. What is the secure pattern, and what is wrong with mounting an AWS access key as an environment variable?\n4. An engineer leaves the company. What is the complete checklist for revoking their access?\n\n## Mental Model\n\nIdentity and access management is about binding **who** to **what they can do**, with the minimum surface area possible. The three concepts are distinct:\n\n- **Identity**: a stable, verifiable name — `system:serviceaccount:inference:weight-reader`, an IAM ARN, a SPIFFE URI.\n- **Authentication**: proving you are who you claim to be — presenting a certificate, signing a JWT with a known key.\n- **Authorization**: what an authenticated identity is allowed to do — read from this S3 bucket, call this Kubernetes API.\n\nThe failure modes are symmetric: over-permissioning (too much access — blast radius when credentials are compromised) and under-permissioning (too little access — engineers work around controls by using shared credentials). Both are security failures.\n\n## Control Flow / Architecture\n\n### The IAM evaluation model\n\n```\nRequest arrives (who am I? what do I want to do? on what resource?)\n    │\n    ▼\nAuthentication: validate the credential (JWT signature, cert chain, IAM sig)\n    │\n    ▼\nAuthorization: evaluate policies\n    ├── Identity-based policy (attached to the principal)\n    ├── Resource-based policy (attached to the resource)\n    └── Permission boundaries / SCPs (org-level guardrails)\n    │\n    ▼\nExplicit deny > Explicit allow > Implicit deny\n```\n\nIn AWS, the evaluation order is fixed: if any policy has an explicit Deny, the request is denied regardless of any Allow. If no policy has an explicit Allow, the request is denied. This means the default is denial — which is the right default.\n\n### RBAC decision model\n\n```\nUse RBAC when:                          Use ABAC when:\n- Roles map to job functions            - Fine-grained access based on resource tags\n- Bounded number of roles (~100)        - Multi-tenancy: access determined by\n- Permissions are stable                  resource ownership attributes\n- Auditing by role is sufficient        - RBAC would require 1000s of roles\n```\n\nRBAC is the right default for most infrastructure. ABAC adds complexity and is harder to audit.\n\n## Internal Mechanics\n\n### 1. Kubernetes RBAC\n\nKubernetes RBAC: Roles and ClusterRoles define permissions; RoleBindings and ClusterRoleBindings bind roles to subjects (users, groups, service accounts).\n\n```yaml\n# Scope: namespace-scoped role (inference namespace only)\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: weight-reader\n  namespace: inference\nrules:\n- apiGroups: [\"\"]\n  resources: [\"configmaps\"]\n  verbs: [\"get\", \"list\"]\n  resourceNames: [\"model-config\"]  # restrict to specific resource names\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: inference-weight-reader\n  namespace: inference\nsubjects:\n- kind: ServiceAccount\n  name: inference-worker\n  namespace: inference\nroleRef:\n  kind: Role\n  name: weight-reader\n  apiGroup: rbac.authorization.k8s.io\n```\n\n**Principle of least privilege in RBAC**:\n- Namespace-scoped Role over ClusterRole when the access is limited to one namespace.\n- `resourceNames` to restrict to specific resource instances.\n- Individual verbs (`get`, `list`) not wildcard (`*`).\n- One ServiceAccount per Deployment, not shared accounts.\n\n**Auditing RBAC**:\n```bash\n# What can this service account do?\nkubectl auth can-i --list --as=system:serviceaccount:inference:inference-worker -n inference\n\n# Who can do something sensitive?\nkubectl get rolebindings,clusterrolebindings -A -o json | \\\n  jq '.items[] | select(.roleRef.name == \"cluster-admin\") | .subjects'\n```\n\n### 2. AWS IAM: remediation for AdministratorAccess\n\nA service account with `AdministratorAccess` has implicit permission to do anything in the AWS account. Remediation without breaking the service:\n\n**Step 1: discover what the service actually uses.**\n```bash\n# AWS Access Analyzer or CloudTrail last-accessed data\naws iam generate-service-last-accessed-details --arn arn:aws:iam::123:role/service-role\naws iam get-service-last-accessed-details --job-id <job-id>\n```\nThis tells you which AWS services have been accessed in the last 90 days.\n\n**Step 2: generate a policy from actual usage.**\n```bash\n# CloudTrail → Athena or S3 Select to find all API calls\naws cloudtrail lookup-events \\\n  --lookup-attributes AttributeKey=Username,AttributeValue=service-role \\\n  --start-time 2026-01-01 \\\n  --output json | jq '.Events[].CloudTrailEvent | fromjson | .eventName' | sort -u\n```\n\n**Step 3: draft and test a least-privilege policy.**\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\n        \"s3:GetObject\",\n        \"s3:ListBucket\"\n      ],\n      \"Resource\": [\n        \"arn:aws:s3:::model-weights-prod\",\n        \"arn:aws:s3:::model-weights-prod/*\"\n      ]\n    }\n  ]\n}\n```\n\n**Step 4: attach the new policy as a Permission Boundary first** (the boundary limits max permissions without removing the AdministratorAccess policy). Monitor in staging for access denied errors. Once validated, replace AdministratorAccess with the least-privilege policy.\n\n**The risk while unremediated**: if the service is compromised (via a dependency vulnerability, SSRF, or container escape), an attacker with the service's credentials can create IAM users, exfiltrate any data in the account, disable CloudTrail, and establish persistence. `AdministratorAccess` means total account compromise.\n\n### 3. Secure S3 access from Kubernetes pods\n\n**Wrong pattern — environment variable secrets**:\n```yaml\nenv:\n- name: AWS_ACCESS_KEY_ID\n  value: AKIAIOSFODNN7EXAMPLE  # hardcoded\n- name: AWS_SECRET_ACCESS_KEY\n  valueFrom:\n    secretKeyRef:\n      name: aws-creds\n      key: secret\n```\n\nProblems: long-lived credentials stored in etcd (Kubernetes Secret); visible to anyone with `kubectl get secret`; no automatic rotation; if the pod is compromised, credentials remain valid until manually rotated; no pod-level audit trail.\n\n**Correct pattern — IRSA (IAM Roles for Service Accounts)**:\n```yaml\n# Service account annotation links to IAM role\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: s3-reader\n  namespace: inference\n  annotations:\n    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/inference-s3-reader\n---\n# IAM role trust policy allows this specific service account\n{\n  \"Principal\": {\n    \"Federated\": \"arn:aws:iam::123:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E\"\n  },\n  \"Condition\": {\n    \"StringEquals\": {\n      \"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E:sub\":\n        \"system:serviceaccount:inference:s3-reader\"\n    }\n  }\n}\n```\n\nThe pod's service account JWT is exchanged for a short-lived AWS credential (valid 1 hour). No long-lived key exists. The IAM role is scoped to read-only access on the specific bucket.\n\n### 4. SPIFFE/SPIRE workload identity\n\nSPIFFE (Secure Production Identity Framework For Everyone) provides workload identity that works across environments (Kubernetes, VMs, on-premises, cloud).\n\n**Core concept**: every workload gets a SVID (SPIFFE Verifiable Identity Document) — an X.509 certificate with a URI SAN: `spiffe://trust-domain/ns/inference/sa/weight-reader`. The workload uses this certificate for mTLS. The certificate has a short TTL (1 hour typical) and is automatically rotated by SPIRE.\n\n**When to use SPIFFE over Kubernetes service accounts**:\n- Cross-cluster mTLS (two Kubernetes clusters need to authenticate to each other).\n- Hybrid environments (VMs and Kubernetes pods need a unified identity model).\n- Multi-cloud mTLS (AWS + GCP + on-premises).\n- When Istio or Linkerd service mesh is not used but mTLS is required.\n\n**When Kubernetes service accounts are sufficient**:\n- mTLS within a single cluster handled by a service mesh (Istio handles cert issuance from its internal CA).\n- AWS/GCP API access using IRSA or Workload Identity (no SPIFFE needed for cloud API auth).\n\n**SPIRE architecture**:\n```\nSPIRE Server (cluster-level)\n  ├── Validates node attestation (kubelet API, cloud instance identity)\n  ├── Maintains registration entries (maps k8s SA → SPIFFE URI)\n  └── Issues SVIDs via Workload API\n\nSPIRE Agent (daemonset on each node)\n  ├── Attests the node to the SPIRE Server\n  ├── Exposes Workload API (Unix socket /run/spire/sockets/agent.sock)\n  └── Delivers SVIDs to workloads on the node\n\nWorkload\n  └── Calls Workload API → receives SVID (X.509 + private key)\n      └── Uses SVID for mTLS to other services\n```\n\n### 5. Credential lifecycle and rotation\n\nCredential types by TTL:\n| Type | Target TTL | Rotation mechanism |\n|---|---|---|\n| Human session token | 8–12 hours | SSO re-authentication |\n| OIDC access token | ~1 hour | Automatic refresh via IdP/session middleware |\n| OIDC refresh token | 7–30 days typical | IdP policy + forced re-auth on expiry or revocation |\n| Service API key | 90 days max | Automated rotation (Vault, AWS Secrets Manager) |\n| Cloud IAM credential (IRSA) | 1 hour | Automatic (STS AssumeRole) |\n| Kubernetes ServiceAccount JWT | 1 hour (projected volume) | Automatic (kubelet) |\n| mTLS certificate (Istio) | 24 hours | Automatic (Istiod) |\n| SPIFFE SVID | 1 hour | Automatic (SPIRE agent) |\n\n**Long-lived credentials are a red flag**. An API key that never expires will eventually be leaked (committed to git, included in a log, exfiltrated). The correct response is automatic rotation, not telling engineers to be careful.\nShort-lived credentials only help if refresh is actually reliable: inconsistent token caching, stale sidecars, or clock skew between nodes and the issuer can make a healthy IAM design fail closed in production.\n\n### 6. Break-glass access\n\nBreak-glass is just-in-time elevated access for emergency situations (production incident requiring manual database access, security incident requiring audit of another team's systems).\n\n**Requirements**:\n1. **JIT provisioning**: elevated role is not attached to the engineer's identity by default; it is provisioned on-demand.\n2. **Time bound**: the elevated access expires automatically (e.g., 4 hours).\n3. **Mandatory audit**: every action taken with the elevated access is logged, and the engineer acknowledges this before the access is granted.\n4. **Automated follow-up**: access grant creates a ticket that requires postmortem or justification within 48 hours.\n\n```bash\n# Example: AWS SSO permission set \"BreakGlass-DatabaseAdmin\"\n# Provisioned via: aws sso-admin create-account-assignment --permission-set BreakGlass-DatabaseAdmin\n# Time-bound via TTL on the assignment\n# Audit via CloudTrail + SIEM alert on any action by BreakGlass role\n```\n\n### 7. Engineer offboarding checklist\n\nComplete offboarding checklist for an engineer leaving:\n\n**Day of departure** (immediate, blocking):\n- [ ] Revoke SSO/IdP account (this revokes all federated sessions).\n- [ ] Revoke VPN certificates.\n- [ ] Revoke GitHub/GitLab access.\n- [ ] Revoke PagerDuty and on-call responsibilities.\n- [ ] Revoke shared password manager access.\n\n**Within 24 hours** (same business day):\n- [ ] Rotate all secrets the engineer had access to (Vault, AWS access keys if any were personally scoped).\n- [ ] Transfer ownership of any services, pipelines, or cron jobs running under their account.\n- [ ] Remove from all shared accounts (Grafana, Slack, internal tools).\n\n**Within 1 week** (audit):\n- [ ] Search git history for their email — verify no secrets committed.\n- [ ] Audit CloudTrail and access logs for any actions taken in the 48 hours before departure.\n- [ ] Verify no active sessions, tokens, or long-lived credentials remain.\n\n**The risk of incomplete offboarding**: a former engineer with a valid session token or API key can read sensitive data, exfiltrate model weights, or create backdoor accounts. The time window between departure and revocation is the exposure window.\n\n## Operational Relevance\n\n- **IAM debt accumulates fast.** A 6-month-old service has accumulated permissions it doesn't use. Schedule quarterly IAM reviews.\n- **Shared service accounts are a liability.** When a shared account's key is rotated, it breaks multiple services simultaneously. Dedicated accounts per service prevent this.\n- **The overpermissioned service account is a privilege escalation path.** An attacker who compromises an inference service with `AdministratorAccess` has compromised the whole AWS account. Least-privilege contains the blast radius to the compromised service's actual function.\n\n## Debugging / Failure Scenarios\n\n### Scenario: Access denied after IRSA setup\n\n1. Verify the ServiceAccount annotation: `kubectl get sa <name> -o yaml | grep role-arn`.\n2. Verify the IAM role trust policy contains the correct OIDC issuer URL and service account subject.\n3. Verify the pod is using the annotated ServiceAccount: `kubectl get pod <name> -o yaml | grep serviceAccountName`.\n4. Check that the projected token volume is mounted: `/var/run/secrets/eks.amazonaws.com/serviceaccount/token`.\n5. Test the token exchange: `aws sts assume-role-with-web-identity --role-arn <arn> --web-identity-token file:///var/run/secrets/eks.amazonaws.com/serviceaccount/token --role-session-name test`.\n6. If the JWT looks valid but STS still rejects it, decode the token `exp`/`nbf` claims and compare pod/node UTC time. Short-lived OIDC and projected-service-account tokens are sensitive to clock skew on the order of minutes, not hours.\n\n## Observability\n\n- **IAM permission usage**: weekly report of IAM permissions granted vs used (AWS Access Analyzer, GCP Policy Analyzer). Granted - Used = privilege debt.\n- **Failed authentication rate per service account**: a spike indicates credential scanning or a misconfiguration.\n- **Credential age**: alert on any IAM key or certificate that has not been rotated in > 90 days.\n- **Break-glass activations**: alert on every break-glass access grant; require justification within 24 hours.\n\n## References\n- SPIFFE/SPIRE documentation (spiffe.io/docs/latest/spire-about).\n- AWS IAM best practices (docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html).\n- Kubernetes RBAC documentation (kubernetes.io/docs/reference/access-authn-authz/rbac).\n- Gilman, Barth. \"Zero Trust Networks\". O'Reilly.\n- NIST SP 800-207: Zero Trust Architecture.\n\n## Labs\n- [rbac-scope-lab.md](labs/rbac-scope-lab.md)\n- [token-scope-drill.md](labs/token-scope-drill.md)\n- [vault-kubernetes-auth-lab.md](labs/vault-kubernetes-auth-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "the-iam-evaluation-model",
+      "title": "The IAM evaluation model",
+      "level": 3
+    },
+    {
+      "id": "rbac-decision-model",
+      "title": "RBAC decision model",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-kubernetes-rbac",
+      "title": "1. Kubernetes RBAC",
+      "level": 3
+    },
+    {
+      "id": "2-aws-iam-remediation-for-administratoraccess",
+      "title": "2. AWS IAM: remediation for AdministratorAccess",
+      "level": 3
+    },
+    {
+      "id": "3-secure-s3-access-from-kubernetes-pods",
+      "title": "3. Secure S3 access from Kubernetes pods",
+      "level": 3
+    },
+    {
+      "id": "4-spiffespire-workload-identity",
+      "title": "4. SPIFFE/SPIRE workload identity",
+      "level": 3
+    },
+    {
+      "id": "5-credential-lifecycle-and-rotation",
+      "title": "5. Credential lifecycle and rotation",
+      "level": 3
+    },
+    {
+      "id": "6-break-glass-access",
+      "title": "6. Break-glass access",
+      "level": 3
+    },
+    {
+      "id": "7-engineer-offboarding-checklist",
+      "title": "7. Engineer offboarding checklist",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-access-denied-after-irsa-setup",
+      "title": "Scenario: Access denied after IRSA setup",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

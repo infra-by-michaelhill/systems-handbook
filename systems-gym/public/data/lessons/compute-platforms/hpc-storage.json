@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-hpc-storage",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/hpc-storage",
+  "pagePath": "compute-platforms/hpc-storage.md",
+  "title": "HPC Storage",
+  "estimatedDuration": "8m",
+  "script": "This lesson covers storage as a compute-platform bottleneck rather than as a generic infrastructure dependency. In HPC and AI systems, the important questions are about metadata pressure, throughput shape, locality, and which storage class fits the workload's failure and access pattern.\n\nShared storage systems solve different problems. NFS may be simple and adequate for some control-plane and light data paths. Parallel filesystems are built for high-throughput multi-node access. ONTAP-style systems bring operational strengths and tradeoffs of their own. Local NVMe changes the picture again by turning data access into a node-local queueing and locality problem.\n\nOperators should think in working sets and access patterns. Metadata-heavy checkpoint storms, many-small-file scans, and fanout reads break very differently from large sequential transfers. Storage incidents are often not about total capacity at all. They are about the wrong system serving the wrong access shape.\n\nThe practical lesson is to debug from path shape first: metadata, small files, bandwidth, locality, and queue depth. Storage only looks like one thing from far away.",
+  "sections": [
+    {
+      "title": "Storage Shape Matters More Than The Label",
+      "text": "The right storage choice depends on metadata pressure, locality, concurrency, and failure behavior, not just on total capacity or advertised speed.",
+      "startPercent": 0
+    },
+    {
+      "title": "Different Access Patterns Fail Differently",
+      "text": "Checkpoint storms, many-small-file reads, and large sequential flows stress different bottlenecks and therefore need different storage designs.",
+      "startPercent": 37
+    },
+    {
+      "title": "Debug The Path, Not The Brand",
+      "text": "Operators should inspect metadata, queueing, locality, and bandwidth behavior before making storage incidents sound like generic platform trouble.",
+      "startPercent": 73
+    }
+  ]
+}

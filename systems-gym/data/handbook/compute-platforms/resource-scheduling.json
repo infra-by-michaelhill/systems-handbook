@@ -1,0 +1,177 @@
+{
+  "id": "compute-platforms/resource-scheduling",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/resource-scheduling",
+  "pagePath": "compute-platforms/resource-scheduling.md",
+  "title": "resource-scheduling",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "Utilization dropped from 88% to 65% with stable demand. How do you distinguish policy regression from workload-shape drift?",
+    "Why can strict FIFO produce both long queues and low utilization at the same time?",
+    "Which priority factors should dominate in a research cluster vs a production inference cluster?",
+    "How do you detect fairshare misconfiguration that penalizes one organization more than intended?",
+    "What walltime error patterns make backfill ineffective, and how do you correct user behavior?",
+    "When should preemption be checkpoint-restart vs kill-requeue?",
+    "How do you quantify GPU fragmentation beyond a simple free GPU count?",
+    "Which topology constraints should be mandatory for multi-node GPU jobs?",
+    "How should debug/interactive partitions be sized so they do not cannibalize batch throughput?",
+    "What evidence shows that a federated queue policy is needed instead of a single-cluster policy tweak?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Utilization dropped from 88% to 65% with stable demand. How do you distinguish policy regression from workload-shape drift?\n2. Why can strict FIFO produce both long queues and low utilization at the same time?\n3. Which priority factors should dominate in a research cluster vs a production inference cluster?\n4. How do you detect fairshare misconfiguration that penalizes one organization more than intended?\n5. What walltime error patterns make backfill ineffective, and how do you correct user behavior?\n6. When should preemption be checkpoint-restart vs kill-requeue?\n7. How do you quantify GPU fragmentation beyond a simple free GPU count?\n8. Which topology constraints should be mandatory for multi-node GPU jobs?\n9. How should debug/interactive partitions be sized so they do not cannibalize batch throughput?\n10. What evidence shows that a federated queue policy is needed instead of a single-cluster policy tweak?\n\n## Mental Model\nScheduling is a multi-objective optimization under uncertainty.\n\nPrimary objectives conflict:\n\n- Efficiency: keep expensive resources busy.\n- Fairness: enforce long-term entitlement.\n- Responsiveness: reduce queue wait, especially for high-priority or interactive work.\n\nNo policy simultaneously optimizes all three for all workloads. Good schedulers make explicit tradeoffs and expose them in metrics.\n\nThink in two clocks:\n\n1. Instantaneous clock: what can run now?\n2. Historical clock: who has consumed how much over time?\n\n## Control Flow / Architecture\n### Scheduling pipeline\n1. Admission: validate job request against partition/QOS/account limits.\n2. Scoring: compute priority from policy factors.\n3. Candidate selection: sort runnable jobs.\n4. Feasibility check: test fit against current node/resource/topology state.\n5. Placement and reservation: allocate now or reserve future window.\n6. Re-evaluation: periodic backfill and priority recomputation.\n\n### Core algorithm families\n- FCFS/FIFO:\n  - Submit-order execution.\n  - Predictable but poor under heterogeneous job sizes.\n- Priority scheduling:\n  - Sort by policy score.\n  - Enables fairness, urgency, and class differentiation.\n- Fairshare overlays:\n  - Modulate priority based on historical consumption.\n- Backfill:\n  - Opportunistically run short jobs in gaps without delaying top jobs.\n- Preemptive scheduling:\n  - Reclaims resources for urgent workloads.\n\n### Placement dimensions\n- Scalar fit is insufficient. Scheduler must satisfy shape constraints:\n  - GPUs per node.\n  - Memory per node.\n  - Fabric/topology requirements.\n  - Affinity/anti-affinity and feature constraints.\n\n## Internal Mechanics\n### Scheduling objectives and tradeoffs\n- Utilization:\n  - High utilization improves cost efficiency.\n  - Extreme utilization often increases p95 queue wait and maintenance risk.\n- Fairness:\n  - Prevents resource monopolies.\n  - Can reduce short-term throughput if strict.\n- Turnaround and response time:\n  - Short jobs benefit from shorter waits.\n  - Large jobs can starve if short-job bias is excessive.\n\n### FCFS / FIFO\n- Mechanism: first submitted, first considered for placement.\n- Failure mode: convoy effect. A large blocked job prevents smaller jobs from using idle fragments.\n- Useful mostly for simple/single-tenant settings.\n\n### Priority scheduling\nPriority typically mixes terms such as:\n\n- Age (wait time accumulation).\n- Fairshare score.\n- QOS/partition tier.\n- Job size (cluster-specific choice).\n- Administrative boosts.\n\nPriority inversion occurs when urgent work waits behind lower-priority allocations. Preemption and reservation are the main mitigations.\n\n### Fairshare mechanics\n- Compare historical usage against allocated share.\n- Apply decay to avoid permanent penalties.\n- Hierarchical fairshare maps account trees to user priorities.\n\nOperational implication: new or low-usage users get temporary advantage; heavy users recover score over decay horizon, not instantly.\n\n### Backfill mechanics\n- Reserve earliest feasible start for highest-priority blocked job.\n- Run lower-priority jobs only if predicted completion is before reserved start.\n- Accuracy depends on walltime quality.\n\nIf users over-request `--time`, scheduler assumes long occupancy and skips backfill opportunities.\n\n### Gang scheduling\nRequired when workloads need all ranks together (MPI/NCCL).\n\n- Good: avoids partial launch dead time.\n- Bad: increases queueing variance and sensitivity to fragmentation.\n\n### Preemption\n- Checkpoint-restart:\n  - Preserves progress if workload supports fast checkpoints.\n  - Requires storage and app-level readiness.\n- Kill-requeue:\n  - Simple operationally.\n  - Wastes in-flight compute.\n- Suspend/resume:\n  - Preserves memory state but often impractical for GPU-intensive jobs.\n\n### Fragmentation and topology-aware placement\nFragmentation exists when free capacity is not in a usable shape.\n\nExample:\n\n- 16 nodes each with 1 free GPU yields 16 free GPUs aggregate.\n- A job needing 8 GPUs on one node still cannot run.\n\nMitigations:\n\n- Bin-pack small jobs to fill nodes before spreading.\n- Reserve whole-node pools for large jobs.\n- Drain/compact nodes before maintenance windows.\n- Enforce rack/fabric-aware placement for collective-heavy jobs.\n\n### Partitioning strategy\nA practical design usually includes:\n\n- Debug partition: short max time, low quota, fast start.\n- Batch partition: high throughput and fairshare controls.\n- Interactive partition: bounded resources with strict limits.\n- Priority/emergency partition: controlled preemption rights.\n\n## Operational Relevance\n- Scheduler configuration is one of the highest-leverage controls for effective GPU-hours delivered.\n- Small policy changes can shift cluster behavior dramatically:\n  - Backfill interval and depth impact idle gap recovery.\n  - Fairshare decay changes weekly team dynamics.\n  - Partition boundaries define who waits and who runs.\n\nPractical governance loop:\n\n1. Define explicit SLOs (utilization, p95 wait, fairness index).\n2. Apply one policy change at a time.\n3. Measure effect over at least one workload cycle.\n4. Roll forward or revert with evidence.\n\n## Debugging / Failure Scenarios\n### Scenario: utilization down, queue up\n1. Check pending reason distribution over time.\n2. Validate whether jobs are blocked by policy vs fit.\n3. Inspect fragmentation histograms (free GPUs per node).\n4. Audit recent config changes (fairshare, QOS, partition limits).\n\n### Scenario: large jobs starved\nLikely causes:\n\n- Small-job-biased placement.\n- No reserved capacity for large allocations.\n- Overly conservative backfill due inflated walltimes.\n\nActions:\n\n- Create large-job reservation windows.\n- Adjust bin-packing to preserve contiguous capacity.\n- Enforce realistic walltime and historical correction.\n\n### Scenario: urgent jobs not starting\nLikely causes:\n\n- Insufficient preemption rights.\n- Priority weights too weak for urgent class.\n- Resources tied in non-preemptable partitions.\n\nActions:\n\n- Validate preemption policy path end-to-end.\n- Increase emergency tier weight or reservation guarantees.\n- Bound non-preemptable utilization.\n\n### Scenario: fairness complaints across teams\nActions:\n\n1. Compare delivered vs entitled GPU-hours by account.\n2. Inspect fairshare tree and decay parameters.\n3. Identify hidden caps (QOS/user limits) causing asymmetric throttling.\n4. Publish transparent policy and measured outcomes.\n\n## Observability\n### Core scheduler outcomes\n- GPU/CPU utilization by partition.\n- Queue depth and wait-time percentiles by job class.\n- Turnaround time by request size.\n- Throughput in delivered GPU-hours/day.\n\n### Policy diagnostics\n- Pending reason time series.\n- Priority term decomposition trends.\n- Fairshare debt by account/user.\n- Backfill hit rate and preserved reservation accuracy.\n\n### Fragmentation metrics\n- Free GPU distribution by node (shape, not just total).\n- Unscheduled demand by requested shape.\n- Topology-fit failure counts.\n\n### Preemption impact\n- Preemptions per partition/QOS.\n- Lost compute from kill-requeue.\n- Recovery time for checkpoint-restart jobs.\n\n## References\n- Slurm Priority Multifactor documentation: https://slurm.schedmd.com/priority_multifactor.html\n- Slurm Fairshare and Fair Tree documentation: https://slurm.schedmd.com/fair_tree.html\n- Slurm Backfill Scheduler documentation: https://slurm.schedmd.com/sched_config.html\n- Slurm Preemption documentation: https://slurm.schedmd.com/preempt.html\n- Verma et al. \"Large-scale cluster management at Google with Borg\" (EuroSys 2015).\n- Schwarzkopf et al. \"Omega\" (EuroSys 2013).\n- Apache Hadoop YARN FairScheduler documentation.\n- Scheduling survey literature on grid/cluster scheduling algorithms.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Resource Scheduling on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Resource Scheduling is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Resource Scheduling is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "scheduling-pipeline",
+      "title": "Scheduling pipeline",
+      "level": 3
+    },
+    {
+      "id": "core-algorithm-families",
+      "title": "Core algorithm families",
+      "level": 3
+    },
+    {
+      "id": "placement-dimensions",
+      "title": "Placement dimensions",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "scheduling-objectives-and-tradeoffs",
+      "title": "Scheduling objectives and tradeoffs",
+      "level": 3
+    },
+    {
+      "id": "fcfs-fifo",
+      "title": "FCFS / FIFO",
+      "level": 3
+    },
+    {
+      "id": "priority-scheduling",
+      "title": "Priority scheduling",
+      "level": 3
+    },
+    {
+      "id": "fairshare-mechanics",
+      "title": "Fairshare mechanics",
+      "level": 3
+    },
+    {
+      "id": "backfill-mechanics",
+      "title": "Backfill mechanics",
+      "level": 3
+    },
+    {
+      "id": "gang-scheduling",
+      "title": "Gang scheduling",
+      "level": 3
+    },
+    {
+      "id": "preemption",
+      "title": "Preemption",
+      "level": 3
+    },
+    {
+      "id": "fragmentation-and-topology-aware-placement",
+      "title": "Fragmentation and topology-aware placement",
+      "level": 3
+    },
+    {
+      "id": "partitioning-strategy",
+      "title": "Partitioning strategy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-utilization-down-queue-up",
+      "title": "Scenario: utilization down, queue up",
+      "level": 3
+    },
+    {
+      "id": "scenario-large-jobs-starved",
+      "title": "Scenario: large jobs starved",
+      "level": 3
+    },
+    {
+      "id": "scenario-urgent-jobs-not-starting",
+      "title": "Scenario: urgent jobs not starting",
+      "level": 3
+    },
+    {
+      "id": "scenario-fairness-complaints-across-teams",
+      "title": "Scenario: fairness complaints across teams",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "core-scheduler-outcomes",
+      "title": "Core scheduler outcomes",
+      "level": 3
+    },
+    {
+      "id": "policy-diagnostics",
+      "title": "Policy diagnostics",
+      "level": 3
+    },
+    {
+      "id": "fragmentation-metrics",
+      "title": "Fragmentation metrics",
+      "level": 3
+    },
+    {
+      "id": "preemption-impact",
+      "title": "Preemption impact",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

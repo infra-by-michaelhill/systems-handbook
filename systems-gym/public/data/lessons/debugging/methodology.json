@@ -1,0 +1,26 @@
+{
+  "id": "debugging-methodology",
+  "topic": "debugging",
+  "pageId": "debugging/methodology",
+  "pagePath": "debugging/methodology.md",
+  "title": "Debugging Methodology",
+  "estimatedDuration": "7m",
+  "script": "Good incident debugging is disciplined reduction of uncertainty. The goal is not to look busy. It is to narrow the hypothesis space fast enough that mitigation and escalation stay grounded in evidence.\n\nStart by freezing the frame. Record the incident start time, the first alert, and the first user report. Capture snapshots before making changes. Then answer the cheapest high-value question first: what changed? Deploys, config flips, rollout events, traffic-shape changes, and dependency releases carry much higher prior probability than exotic kernel bugs.\n\nAfter that, scope the incident by time, instance, and traffic segment. Use RED to understand user impact and USE to understand bottleneck shape. Then explicitly rank the top hypotheses by prior probability times diagnostic cost. The important habit is to write down what evidence each hypothesis predicts. If the evidence does not match, reject it and move on. Do not keep a theory alive because it feels plausible.\n\nThis is also why good responders escalate with structure, not vibes. If you are stalled, hand off a timeline, impact statement, top hypotheses, commands already run, and what is ruled out. The long-term lesson is that debugging quality comes from hypothesis discipline and evidence preservation, not from memorizing more commands than everyone else.",
+  "sections": [
+    {
+      "title": "Freeze And Scope",
+      "text": "Capture the timeline and evidence before changes, then quickly determine whether the blast radius is broad or narrowly scoped.",
+      "startPercent": 0
+    },
+    {
+      "title": "Hypothesis Discipline",
+      "text": "Rank likely causes by probability and check cost, then test them with explicit expected evidence instead of intuition alone.",
+      "startPercent": 35
+    },
+    {
+      "title": "Escalate With Structure",
+      "text": "If the hypothesis space is not shrinking, escalate with a clear handoff of timeline, impact, checks run, and branches already ruled out.",
+      "startPercent": 71
+    }
+  ]
+}

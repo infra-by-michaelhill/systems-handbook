@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-object-storage",
+  "topic": "data-systems",
+  "pageId": "data-systems/object-storage",
+  "pagePath": "data-systems/object-storage.md",
+  "title": "Object Storage",
+  "estimatedDuration": "7m",
+  "script": "Object storage is not a slow file system in the cloud. It is a large immutable object service with its own request semantics, consistency model, and scaling patterns. If you use the wrong mental model, you will debug the wrong layer.\n\nThe useful boundary is object creation, not in-place mutation. A successful write creates a new object version or replaces an object as a unit. Multipart upload exists because large transfers must be retriable by part, not by entire artifact. That improves parallelism and recovery, but it also means incomplete uploads become real operational debris unless lifecycle cleanup exists.\n\nModern Amazon S3 provides strong consistency for successful writes, which means many old troubleshooting instincts are stale. If a just-written object is missing, suspect the wrong bucket, wrong key, incomplete multipart completion, the wrong version ID, or a cache or metadata race. Do not default to outdated eventual-consistency folklore for S3 itself.\n\nThe performance questions are mostly about request shape. Ranged reads matter for very large artifacts. Prefix design matters when thousands of writers or readers fan into the same logical area. Lifecycle policy, versioning, and retention settings matter because they decide whether object storage behaves like transient scratch space, durable checkpoint storage, or an audit-grade archive. The operational skill is matching object semantics to workload, not pretending objects are blocks or rows.",
+  "sections": [
+    {
+      "title": "Object Semantics",
+      "text": "Object stores operate on whole immutable objects and metadata, so write, read, and recovery patterns differ from filesystems and databases.",
+      "startPercent": 0
+    },
+    {
+      "title": "Multipart And Read Shape",
+      "text": "Multipart upload and ranged reads are operational tools for managing very large artifacts, throughput, and retry cost.",
+      "startPercent": 36
+    },
+    {
+      "title": "Modern Failure Model",
+      "text": "On current S3, missing objects after write usually point to application or keying mistakes, not generic eventual-consistency behavior.",
+      "startPercent": 72
+    }
+  ]
+}

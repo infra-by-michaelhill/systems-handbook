@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-checkpointing-at-scale",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/checkpointing-at-scale",
+  "pagePath": "ml-systems/checkpointing-at-scale.md",
+  "title": "Checkpointing at Scale",
+  "estimatedDuration": "7m",
+  "script": "Checkpointing is the trade between losing work later and paying overhead now. Large training runs fail often enough that the question is not whether to checkpoint, but how often and in what format so the saved work is worth the cost.\n\nThe important mental model is expected lost work versus checkpoint overhead. Saving too rarely wastes large amounts of training when a job dies. Saving too often turns storage and serialization into a steady tax on throughput. The interval should be chosen from failure rate and write cost, not from habit.\n\nWhat makes this operationally tricky is that a checkpoint is only valuable if resume is correct. Model weights alone are not enough. Optimizer state, scheduler state, RNG state, step counter, and data-loader position all influence whether the resumed run actually continues the same trajectory. A checkpoint that looks complete by size can still fail load or silently produce drift.\n\nAt scale, format matters too. Rank-zero aggregation becomes unrealistic for large models. Sharded checkpointing, async offload, atomic publication, and load-and-verify become mandatory engineering, not nice-to-have features. Treat checkpoints as production artifacts that must be exercised, not just written.",
+  "sections": [
+    {
+      "title": "Checkpointing Is An Economics Problem",
+      "text": "The right interval balances lost-work risk against checkpoint overhead rather than following a fixed tradition.",
+      "startPercent": 0
+    },
+    {
+      "title": "Resume Correctness Needs Full State",
+      "text": "Weights alone are insufficient because optimizer, RNG, scheduler, and data position all affect whether a resumed run is still valid.",
+      "startPercent": 36
+    },
+    {
+      "title": "Scale Changes The Mechanism",
+      "text": "Large models require sharded formats, async offload, and load-and-verify discipline because naive checkpointing stops being operationally viable.",
+      "startPercent": 72
+    }
+  ]
+}

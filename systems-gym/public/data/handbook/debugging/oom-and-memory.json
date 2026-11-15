@@ -1,0 +1,68 @@
+{
+  "id": "debugging/oom-and-memory",
+  "topic": "debugging",
+  "pageId": "debugging/oom-and-memory",
+  "pagePath": "debugging/oom-and-memory.md",
+  "title": "cgroup v2 context",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# cgroup v2 context\n\n## Scenario\nOOM kill events observed (`dmesg`, Kubernetes events, service restarts) or process memory (RSS) grows unexpectedly and threatens availability.\n\n## Fast Triage\n- First 5 minutes:\n  - Identify killed process and OOM type (global vs cgroup/container).\n  - Stop blind restarts; preserve evidence.\n- First 15 minutes:\n  - Establish memory accounting (RSS/PSS/USS, cgroup stats).\n  - Determine leak vs plateau vs cache growth.\n- First hour:\n  - Confirm root cause class (app leak, fragmentation, cache/slab, limit misconfig).\n  - Apply mitigation (limit change, rollout, cache cap, node drain).\n\n## Decision Tree\n1. cgroup/container memory limit too low for current workload.\n2. Application leak or allocation runaway.\n3. Intentional cache growth or mmap footprint mistaken for leak.\n4. Fragmentation inflating RSS above live data.\n5. Kernel memory/slab growth causing pressure.\n\n## High-Signal Commands\n1. Identify OOM event and victim.\n\n```bash\ndmesg -T | grep -i -E 'oom|killed process'\njournalctl -k --since '-2h' | grep -i oom\n```\n\nIf no kernel OOM entry, suspect orchestrator restart or app crash not OOM.\n\n2. Determine OOM type.\n\n```bash\n# cgroup v2 context\ncat /sys/fs/cgroup/<group>/memory.events\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.max\n```\n\nInterpretation:\n- `oom_kill` increment in cgroup -> cgroup limit OOM.\n- Global OOM lines in dmesg with many victims -> node-wide memory exhaustion.\n\n3. For Kubernetes workloads, confirm pod/container reason.\n\n```bash\nkubectl describe pod <pod> -n <ns>\nkubectl get events -n <ns> --sort-by=.lastTimestamp | tail -n 50\n```\n\nExit code hints:\n- 137 often indicates SIGKILL/OOM kill context.\n\nVictim-selection note:\n- `oom_score_adj` ranges from `-1000` (protect strongly) to `+1000` (kill first). If the \"wrong\" process keeps dying, check scoring before assuming the largest process is the root cause.\n\n4. Capture accurate process memory accounting.\n\n```bash\ncat /proc/<pid>/smaps_rollup\npmap -x <pid> | tail -n 1\n```\n\nUse PSS/USS where possible.\n- RSS counts all resident shared pages in full and often overstates unique ownership.\n- PSS apportions shared pages across processes and is usually the best \"fair share\" view.\n- USS is the private resident set that would actually disappear if the process exited.\n\n5. Determine leak vs plateau.\n\n```bash\n# sample over time\nwhile true; do date; cat /proc/<pid>/status | egrep 'VmRSS|VmSize'; sleep 30; done\n```\n\nIf monotonic unbounded growth -> leak candidate.\nIf step then stable plateau -> cache/load/profile change likely.\n\n6. Inspect heap/profile by runtime.\n\n```bash\n# Go\ngo tool pprof http://<host>:<port>/debug/pprof/heap\n\n# JVM\njmap -heap <pid>\njcmd <pid> GC.heap_info\n\n# glibc allocator snapshot\n# call malloc_info() from debug endpoint or gdb if available\n```\n\nIf specific allocation site dominates and grows monotonically, leak confirmed.\n\n7. Check mmap and anonymous mappings.\n\n```bash\ncat /proc/<pid>/maps | awk '{print $1, $6}' | head -n 50\ncat /proc/<pid>/smaps | grep -E 'AnonHugePages|FilePmdMapped|Private_Dirty' | head\n```\n\nLarge anonymous mappings may indicate allocator arenas, JIT heaps, or cache regions.\n\n8. Check cgroup memory composition.\n\n```bash\ncat /sys/fs/cgroup/<group>/memory.stat\n```\n\nLook at `anon`, `file`, `slab`, `kernel_stack`, `sock`.\nIf page cache (`file`) dominates, workload/cache policy may be issue, not leak.\n\n9. Check kernel slab growth.\n\n```bash\nslabtop -o\ncat /proc/slabinfo | head -n 30\n```\n\nIf slab objects grow abnormally (dcache/inode/skbuff), investigate kernel/user behavior causing pressure.\n\n10. Mitigation decision.\n- Limit too low: temporary raise + right-size requests/limits.\n- Leak: rollback or restart with traffic reduction and fix allocation path.\n- Cache pressure: cap cache and adjust eviction policy.\n- Slab/kernel issue: reduce offending workload pattern, kernel/driver remediation.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| App memory leak | Monotonic heap growth from specific allocation paths | Roll back/fix code, restart safely | Heap profiling in CI/load tests |\n| Cgroup limit too low | `memory.events` shows OOM at steady live set | Increase limit/request, tune workload | Capacity sizing by p95/p99 memory |\n| Fragmentation | High RSS, lower live heap, allocator stats show retained free chunks | Switch allocator/pool patterns, periodic recycle | Allocation pattern redesign and allocator tuning |\n| Page cache pressure | `memory.stat file` dominates, workload heavy buffered I/O | Tune cache/writeback, use O_DIRECT where appropriate | I/O pattern review and cache budgets |\n| Kernel slab growth | slabtop shows runaway slab classes | Fix trigger workload, kernel/driver update | Slab monitoring and regression alerts |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- Repeated OOM kills continue after one mitigation cycle.\n- Kernel slab or kernel bug suspected.\n- Data corruption or persistent node instability observed.\n\nEscalate to:\n- Service owner for leak fixes.\n- Platform/SRE for cgroup policy and node pressure.\n- Kernel/hardware specialists for slab/kernel anomaly.\n\nBring:\n- OOM logs with timestamps.\n- `smaps_rollup`, `memory.stat`, slab snapshots.\n- Heap profile evidence.\n- What branch is confirmed/rejected.\n\n## Debrief\n- Was OOM type correctly identified early?\n- Were requests/limits aligned with real usage?\n- Did instrumentation expose heap growth source quickly?\n- Were restarts masking evidence?\n- Which memory alerts should fire earlier (growth slope, headroom)?\n- What permanent guardrail prevents recurrence?\n\n## References\n- [linux/memory-management.md](../linux/memory-management.md)\n- [linux/namespaces-cgroups.md](../linux/namespaces-cgroups.md)\n- [hardware/memory-architecture.md](../hardware/memory-architecture.md)\n- [orchestration/kubernetes-reliability.md](../orchestration/kubernetes-reliability.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

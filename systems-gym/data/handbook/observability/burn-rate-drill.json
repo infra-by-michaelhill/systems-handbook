@@ -1,0 +1,62 @@
+{
+  "id": "observability/labs/burn-rate-drill",
+  "topic": "observability",
+  "pageId": "observability/labs/burn-rate-drill",
+  "pagePath": "observability/labs/burn-rate-drill.md",
+  "title": "Incident Drill: Burn Rate Triage",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "observability/slo-and-error-budgets.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Burn Rate Triage\n\n**Type**: Incident Drill\n**Section**: observability/slo-and-error-budgets.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAn alert fires for fast-burn error budget consumption on a customer API. Engineers argue that the absolute error rate is “still low.” You need to determine whether this is a real paging event and what the next question should be.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/observability/burn-rate\ncd ~/labs/observability/burn-rate\ncat > evidence.txt <<'EOF'\nservice monthly availability objective: 99.9%\n5m error rate: 2.4%\n1h error rate: 1.8%\ntraffic steady\ntwo regions affected, one region healthy\nlatency also elevated in affected regions\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Decide whether the alert is justified\nState whether this is fast-burn, slow-burn, or noise.\n\n### Exercise 2: Explain why absolute error rate is the wrong argument\nRelate 99.9% objective to the observed error rates.\n\n### Exercise 3: Pick the next operational question\nChoose one:\n- are dashboards visually red enough\n- which dependency or region boundary explains the asymmetry\n- should we lower the SLO\n- should we disable alerts\n\n## Validation\nYou should conclude the alert is real, the burn is severe relative to a 99.9% objective, and regional asymmetry is the next high-signal branch.\n\n## Discussion\nThis drill focuses on using SLOs as an operational decision tool rather than as a reporting artifact.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-decide-whether-the-alert-is-justified",
+      "title": "Exercise 1: Decide whether the alert is justified",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-why-absolute-error-rate-is-the-wrong-argument",
+      "title": "Exercise 2: Explain why absolute error rate is the wrong argument",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-pick-the-next-operational-question",
+      "title": "Exercise 3: Pick the next operational question",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

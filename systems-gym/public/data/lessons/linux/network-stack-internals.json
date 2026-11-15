@@ -1,0 +1,26 @@
+{
+  "id": "linux-network-stack-internals",
+  "topic": "linux",
+  "pageId": "linux/network-stack-internals",
+  "pagePath": "linux/network-stack-internals.md",
+  "title": "Network Stack Internals",
+  "estimatedDuration": "8m",
+  "script": "The Linux network stack is a series of queues, protocol transitions, and scheduling points. Packets move from NIC rings into kernel processing, through protocol layers, into socket buffers, and eventually into application reads and writes.\n\nThat means network problems on one host may be caused by several layers: driver or NIC queue issues, softirq pressure, TCP behavior, socket buffer limits, qdisc shaping, or application read and write patterns. Looking only at interface throughput hides most of that complexity.\n\nThe useful mental model is ingress and egress pipelines. On ingress, packets become interrupts or polls, then softirq work, then protocol handling, then socket readiness. On egress, application writes become buffered data, scheduling, qdisc decisions, segmentation, and NIC DMA. Tail latency and drops can arise at any stage.\n\nOperationally, this page matters because it turns vague network slowness into host-side queueing and protocol questions you can actually inspect with the right counters and traces.",
+  "sections": [
+    {
+      "title": "Packets Traverse Multiple Queues",
+      "text": "The Linux network stack is a staged pipeline, so performance and drop behavior depend on much more than raw interface counters.",
+      "startPercent": 0
+    },
+    {
+      "title": "Ingress And Egress Differ",
+      "text": "Receive and transmit paths each have their own queueing, buffering, and scheduling points that can dominate latency or loss.",
+      "startPercent": 36
+    },
+    {
+      "title": "Host Side Matters",
+      "text": "Many apparent network incidents are really kernel-stack, socket-buffer, or softirq issues on the host rather than path failures outside it.",
+      "startPercent": 72
+    }
+  ]
+}

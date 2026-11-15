@@ -1,0 +1,26 @@
+{
+  "id": "security-ml-security",
+  "topic": "security",
+  "pageId": "security/ml-security",
+  "pagePath": "security/ml-security.md",
+  "title": "AI System Security",
+  "estimatedDuration": "8m",
+  "script": "AI systems change the security model because the assets and attack surfaces are different. Model weights can be as valuable as source code but easier to move. Inference APIs accept natural language and unstructured prompts, which makes input validation fundamentally harder than in conventional software. The system can also leak value indirectly through output behavior, not only through direct storage compromise.\n\nThe threat model has three layers. Infrastructure security still matters because training and inference fleets are high-value workloads. Model security matters because weights must be protected from theft or tampering. API security matters because the serving interface can enable extraction, prompt injection, membership inference, and data regurgitation without ever breaching storage directly.\n\nThe practical discipline is to protect the model as both a runtime dependency and an intellectual asset. Restrict storage access tightly, log access to weights, rate-limit and observe inference queries, and define how deletion, copyright, and privacy obligations are handled when the model has already absorbed data. AI security is ordinary infrastructure security plus new failure modes at the model and API boundary.",
+  "sections": [
+    {
+      "title": "New Assets And New Attack Surfaces",
+      "text": "Weights, prompts, and model outputs create security concerns that do not map cleanly onto conventional application patterns.",
+      "startPercent": 0
+    },
+    {
+      "title": "Infrastructure Model API",
+      "text": "AI systems need layered security across the fleet, the stored model artifacts, and the public or internal serving interface.",
+      "startPercent": 37
+    },
+    {
+      "title": "Protect Value And Behavior",
+      "text": "Strong AI security treats the model as both sensitive intellectual property and a potentially exploitable behavioral surface.",
+      "startPercent": 73
+    }
+  ]
+}

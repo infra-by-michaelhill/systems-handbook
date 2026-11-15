@@ -1,0 +1,26 @@
+{
+  "id": "observability-slo-and-error-budgets",
+  "topic": "observability",
+  "pageId": "observability/slo-and-error-budgets",
+  "pagePath": "observability/slo-and-error-budgets.md",
+  "title": "Slo and Error Budgets",
+  "estimatedDuration": "6m",
+  "script": "SLOs are risk budgets, not vanity uptime numbers. They convert reliability into a quantitative operating policy for engineering and product decisions.\n\nThe useful chain is simple. An SLI measures user-visible behavior. An SLO defines the acceptable target over a time window. The difference between perfect behavior and that target becomes the error budget. Burn rate then tells you how quickly the system is spending that budget.\n\nThis matters because it turns reliability from argument into control loop. If burn is low, teams can move quickly. If burn is high, release risk should change immediately. Internal services need the same treatment even when users never see them directly, because their failures still consume product-level reliability.\n\nOperationally, good SLOs are measurable, user-relevant, and stable enough to drive action. Bad SLOs are either impossible to compute reliably or too disconnected from what users actually feel.",
+  "sections": [
+    {
+      "title": "Slos Turn Reliability Into Policy",
+      "text": "By defining an allowed failure budget, SLOs make tradeoffs between velocity and reliability explicit instead of emotional.",
+      "startPercent": 0
+    },
+    {
+      "title": "Burn Rate Drives Urgency",
+      "text": "What matters operationally is not just whether the target is violated yet, but how quickly the remaining budget is being consumed.",
+      "startPercent": 36
+    },
+    {
+      "title": "Use User Relevant Signals",
+      "text": "The strongest SLOs are built from stable, observable behaviors that actually reflect what users or dependent systems experience.",
+      "startPercent": 72
+    }
+  ]
+}

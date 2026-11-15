@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-slurm-partitions-qos-and-preemption",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-partitions-qos-and-preemption",
+  "pagePath": "compute-platforms/slurm-partitions-qos-and-preemption.md",
+  "title": "Slurm Partitions, QOS, and Preemption",
+  "estimatedDuration": "12m",
+  "script": "A cluster has nine partitions, four QOS levels, two reservation windows, and a preemption policy that theoretically allows urgent jobs to reclaim capacity. A user submits a normal training job and it gets killed and requeued three times in one day. Another user's urgent job sits pending despite the premium QOS because the right partition does not allow preemption from that QOS. Both users are frustrated. Both believe the cluster is broken. And both are actually experiencing the predictable consequences of accumulated policy complexity. That is what this lesson is about.\n\nPartitions, QOS, and preemption are where Slurm policy becomes visible to users as cluster behavior. The useful mental model is that partitions define broad resource lanes, QOS overlays targeted behavior on top of those lanes, and preemption is the emergency mechanism that lets policy override normal queue order when urgency justifies it. If those layers are mixed carelessly, the cluster becomes hard to explain even when it is technically operating as configured.\n\nPartitions are best for durable structural boundaries: hardware classes, access domains, and large-scale differences in allowed walltime or node type. A GPU partition, a CPU partition, an interactive partition with short walltime, and a batch partition with long walltime — that is a partition design that maps to real physical and policy differences. QOS is better for policy overlays that need to be more targeted and adjustable: priority boosts, caps and throttles, urgent access, debug lanes, burst windows, and preemption eligibility. The rule of thumb is this: if every exception becomes a new partition, the cluster becomes hard to reason about. If QOS is used as a substitute for clear resource-lane design, the same thing happens from the other direction.\n\nPreemption makes the tradeoff sharper, because it is where policy meets economics. In principle, preemption is a utilization and urgency tool — it lets high-priority work reclaim resources from lower-priority work. In practice, it is also an economic and political choice. The preemption mode determines the real cost. Kill-and-requeue is operationally simple but wastes all in-flight compute. For a short debug job, that is fine. For a 48-hour training job that was 47 hours in, that is a devastating loss. Checkpoint-and-restart sounds better, but it only works if the workload supports fast checkpoints and the storage path can handle the burst. Suspend-and-resume preserves memory state but is often impractical for GPU-intensive jobs because GPU memory and context do not survive suspension cleanly.\n\nSo the question is not whether preemption exists. The question is whether the preemption mode matches the economic value of the interrupted work. Kill-requeue is right for short, restartable work. Checkpoint-restart is right for long work with good checkpoint infrastructure. But if neither mode works for the dominant workload, preemption is not actually a tool you can use — it is a policy you have written but cannot invoke without destroying value.\n\nReservations complicate the picture further because they intentionally create idle-looking capacity. From the scheduler's perspective, reserved nodes are not free — they are being held for a promised future use. From the user's perspective, the cluster looks irrational: dozens of GPUs sitting idle while their job waits. Reservation policy must be legible enough that operators can explain when idle capacity is an intentional contract and when it is really a sign of over-rigid governance. If the reservation was created for a maintenance window that got postponed, and nobody released it, that idle capacity is pure waste wearing the costume of intentional policy.\n\nReservations also interact with backfill in ways that can surprise operators. The scheduler tries to fill reservation gaps with backfill-eligible jobs, but only if the predicted walltime allows it. If walltimes are over-estimated — the common case — backfill opportunities shrink. Partition fences create the same kind of fragmentation: nodes in one partition cannot help jobs in another, even if they are physically identical and currently idle.\n\nThe pattern that tells you policy debt has accumulated is recognizable. Normal jobs are repeatedly requeued by preemption. Users cannot tell which partition or QOS actually matters for their work. Backfill becomes unpredictable. The governance surface has become too fragmented for anyone to predict the side effects of urgency, reservations, and exceptions. At that point, the problem is not documentation. It is that the control surface has more exceptions than rules.\n\nThe operational habit is to ask where a rule should live and what failure mode it creates. If a requirement is durable and structural, it belongs in partition design. If it is targeted and adjustable, it belongs in QOS. If it frequently overrides normal fairness, the platform should admit that it is a preemption policy choice and measure the cost explicitly — preemptions per partition, lost compute from kill-requeue, and recovery time for checkpoint-restart jobs.\n\nGood policy placement keeps urgent work possible without letting the exception path dominate the cluster. A badly designed surface accumulates special cases until the queue feels random, and the fix at that point is simplification — fewer partitions, clearer QOS boundaries, and preemption policies that match what the dominant workloads can actually tolerate.",
+  "sections": [
+    {
+      "title": "Partitions For Structure, QOS For Overlay",
+      "text": "Partitions define durable resource lanes. QOS defines adjustable policy overlays. Mixing them creates governance that nobody can explain.",
+      "startPercent": 0
+    },
+    {
+      "title": "Preemption Mode Must Match Workload Economics",
+      "text": "Kill-requeue, checkpoint-restart, and suspend-resume have different costs. If no mode works for the dominant workload, preemption is a policy you cannot actually invoke.",
+      "startPercent": 16
+    },
+    {
+      "title": "Reservations Create Intentional Idle Capacity",
+      "text": "Reserved nodes look free to users but are held by policy. Expired or forgotten reservations create pure waste wearing the costume of intentional governance.",
+      "startPercent": 36
+    },
+    {
+      "title": "Backfill And Partition Fences Fragment Opportunity",
+      "text": "Over-estimated walltimes shrink backfill windows. Partition boundaries prevent idle nodes from helping jobs in other partitions. Both are policy-created fragmentation.",
+      "startPercent": 52
+    },
+    {
+      "title": "Recognizing Policy Debt",
+      "text": "Repeated requeues, unclear partition relevance, and unpredictable backfill are signs that the governance surface has more exceptions than rules.",
+      "startPercent": 68
+    },
+    {
+      "title": "Simplification Is The Fix",
+      "text": "Good policy placement keeps urgent work possible without letting exceptions dominate. Fewer partitions, clearer QOS, and economically honest preemption are the path back to legibility.",
+      "startPercent": 84
+    }
+  ]
+}

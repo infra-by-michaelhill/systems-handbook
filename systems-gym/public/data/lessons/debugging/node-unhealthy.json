@@ -1,0 +1,26 @@
+{
+  "id": "debugging-node-unhealthy",
+  "topic": "debugging",
+  "pageId": "debugging/node-unhealthy",
+  "pagePath": "debugging/node-unhealthy.md",
+  "title": "Node Unhealthy",
+  "estimatedDuration": "6m",
+  "script": "An unhealthy node is a placement and evidence problem before it is a repair problem. The first decision is whether the node should keep carrying workload. That means distinguishing a transient control-plane issue from persistent host or hardware failure.\n\nStart by separating reachability from service health. A node can be alive while kubelet or runtime is broken. It can be unreachable from the control plane while still healthy at the host. Or it can be suffering from disk pressure, memory pressure, GPU faults, or repeated kernel errors that make recovery in place a bad bet.\n\nNode incidents often become expensive because operators try to nurse obviously bad hardware back into service. Repeated XID events, uncorrectable ECC, machine-check errors, panic loops, or BMC thermal alarms are strong signals that replacement is safer than repeated restart rituals. On the other hand, a transient runtime crash or full image cache may be recoverable quickly if evidence is preserved.\n\nThe important habit is to make the drain or replace decision explicitly. Preserve logs, kernel evidence, and hardware telemetry before cleanup. If the node is only a platform symptom of a wider control-plane or storage issue, fix the shared cause. If the node itself is sick, quarantine it early and protect the fleet from repeated flapping.",
+  "sections": [
+    {
+      "title": "Protect Workload First",
+      "text": "The first question is whether the node should keep receiving work, which requires separating transient control-plane trouble from real host failure.",
+      "startPercent": 0
+    },
+    {
+      "title": "Separate Host From Hardware",
+      "text": "Kubelet issues, disk pressure, GPU faults, and kernel errors all create unhealthy-node symptoms but imply very different repair decisions.",
+      "startPercent": 37
+    },
+    {
+      "title": "Drain Or Replace Deliberately",
+      "text": "Use explicit evidence to decide between recover-in-place and quarantine, especially when hardware error patterns suggest repeated flapping risk.",
+      "startPercent": 73
+    }
+  ]
+}

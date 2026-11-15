@@ -1,0 +1,26 @@
+{
+  "id": "networking-network-reliability",
+  "topic": "networking",
+  "pageId": "networking/network-reliability",
+  "pagePath": "networking/network-reliability.md",
+  "title": "Network Reliability",
+  "estimatedDuration": "7m",
+  "script": "Network reliability work is about turning an unreliable packet path into something applications can tolerate. The key is not pretending loss, reordering, congestion, or path churn do not exist. It is designing and operating with them in mind.\n\nReliability failures usually emerge from control loops. Retries, timeouts, failover, and queueing policy can amplify a small packet problem into a large service incident. That is why good network reliability engineering sits close to transport behavior, path diversity, and congestion control rather than only to hardware redundancy.\n\nA useful mental model is failure containment. Which loss or path event should be absorbed locally, and which should trigger broader traffic movement? When do retries help, and when do they become a storm? When does partial degradation matter even if p50 looks fine? Those are reliability design questions, not just protocol questions.\n\nOperationally, reliable networking is built from explicit assumptions about failure and recovery, not from line-rate optimism.",
+  "sections": [
+    {
+      "title": "Assume The Path Will Misbehave",
+      "text": "Reliable networks are built by planning for loss, reordering, and churn rather than assuming that redundancy alone removes them.",
+      "startPercent": 0
+    },
+    {
+      "title": "Control Loops Create Or Contain Incidents",
+      "text": "Retries, failover, and timeout policy determine whether a network event stays local or turns into a service-wide problem.",
+      "startPercent": 36
+    },
+    {
+      "title": "Reliability Is A Design Choice",
+      "text": "The real work is deciding which failures to absorb quietly and which should trigger explicit routing, admission, or degradation changes.",
+      "startPercent": 72
+    }
+  ]
+}

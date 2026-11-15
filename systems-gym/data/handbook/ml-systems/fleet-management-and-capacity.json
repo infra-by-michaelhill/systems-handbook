@@ -1,0 +1,117 @@
+{
+  "id": "ml-systems/fleet-management-and-capacity",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/fleet-management-and-capacity",
+  "pagePath": "ml-systems/fleet-management-and-capacity.md",
+  "title": "Fleet Management and Capacity",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/foundations.md",
+    "sre/capacity-planning.md"
+  ],
+  "keyQuestions": [
+    "How do you think about GPU fleet capacity in useful work delivered, not only installed accelerators?",
+    "What separates reserved headroom from waste in training and inference fleets?",
+    "How should heterogeneous GPU generations be exposed to users and schedulers?",
+    "Why do repair loops, warm pools, and failed jobs belong in capacity math?",
+    "How do you plan for new model launches without destroying existing tenants’ latency or throughput?",
+    "Which metrics prove the bottleneck is control-plane churn, not raw GPU shortage?",
+    "How should maintenance windows and hardware burn-in be represented in available capacity?",
+    "What is the right operating target for a fleet that must absorb both bursts and large training runs?"
+  ],
+  "rawMarkdown": "# Fleet Management and Capacity\n\n## Key Questions\n1. How do you think about GPU fleet capacity in useful work delivered, not only installed accelerators?\n2. What separates reserved headroom from waste in training and inference fleets?\n3. How should heterogeneous GPU generations be exposed to users and schedulers?\n4. Why do repair loops, warm pools, and failed jobs belong in capacity math?\n5. How do you plan for new model launches without destroying existing tenants’ latency or throughput?\n6. Which metrics prove the bottleneck is control-plane churn, not raw GPU shortage?\n7. How should maintenance windows and hardware burn-in be represented in available capacity?\n8. What is the right operating target for a fleet that must absorb both bursts and large training runs?\n\n## Mental Model\nAI infrastructure capacity is delivered work under constraints: good jobs completed, healthy inference requests served, and recovery time kept bounded. Installed GPUs are only the upper bound. Real capacity is reduced by topology mismatch, repair inventory, failed runs, cold-start overhead, maintenance windows, and control-plane churn. Fleet management is therefore a scheduling and reliability problem, not just a procurement problem.\n\n## Control Flow / Architecture\nCapacity loop:\n\n1. demand forecast arrives by workload class\n2. fleet manager classifies available hardware and reservations\n3. scheduler or router places work by fit and policy\n4. health system removes bad nodes or pools\n5. usage and failure data feed back into forecasts and headroom policy\n\nUseful capacity partitions:\n- interactive inference\n- batch inference\n- training\n- reserved debugging or incident headroom\n- maintenance and burn-in pool\n\n## Internal Mechanics\n### Capacity classes\nModel useful categories explicitly:\n- GPU generation and memory size\n- fabric capability\n- locality and rack or zone placement\n- tenant or security class\n\nOne “GPU pool” is rarely real at scale.\n\n### Delivered capacity math\nUseful first-order measures:\n- installed GPU-hours\n- allocatable GPU-hours\n- delivered GPU-hours\n- lost GPU-hours to failures, retries, and maintenance\n\nFor inference, analogous measures:\n- provisioned tokens/s\n- admitted tokens/s\n- delivered tokens/s within SLO\n\n### Headroom\nHeadroom is justified when it protects:\n- incident recovery\n- hot spare replacement\n- large scheduled launches\n- maintenance without tail collapse\n\nHeadroom is waste when:\n- no class-specific need exists\n- pools remain idle because control-plane mapping is poor\n- reservations never convert into useful work\n\n### Heterogeneity\nFleet heterogeneity creates:\n- different memory envelopes\n- different collective performance\n- different serving fit by context length or batch shape\n\nExpose heterogeneity clearly or the scheduler will create invisible performance variance.\n\n### Repair and lifecycle effects\nFleet math must include:\n- drain and quarantine rates\n- firmware and image rollouts\n- node burn-in\n- recurrent bad actors\n- cluster-level maintenance windows\n\nIgnoring those produces chronically optimistic capacity plans.\n\n## Operational Relevance\n- Fleet management determines whether teams experience predictable service or constant contention.\n- Explicit delivered-capacity accounting exposes where expensive hardware is actually lost.\n- AI fleets need stronger capacity segmentation than general compute because workload fit depends heavily on memory, topology, and latency class.\n- Capacity incidents are often caused by policy or lifecycle churn, not only shortage.\n\n## Debugging / Failure Scenarios\n### Scenario: utilization looks low but launches are blocked\n- Usually shape or policy mismatch:\n  - wrong hardware class\n  - fragmentation\n  - insufficient warm capacity\n  - maintenance drains\n\n### Scenario: training jobs restart often and fleet feels full\n- Capacity is being burned by instability.\n- Inspect:\n  - restart rates\n  - node recurrence\n  - checkpoint and restore overhead\n\n### Scenario: new model launch causes broad latency regressions\n- Likely capacity reassignment or routing error, not pure model slowness.\n\n## Observability\n- allocatable versus delivered GPU-hours\n- admitted versus delivered inference throughput\n- pool saturation by class\n- node drain and quarantine rate\n- warm-pool availability\n- restart and retry burn rate\n- reservation utilization\n\nHigh-signal views:\n- delivered work versus installed fleet\n- headroom consumption during incidents\n- capacity lost to lifecycle and failure categories\n\n## References\n- [sre/capacity-planning.md](../sre/capacity-planning.md)\n- [compute-platforms/resource-scheduling.md](../compute-platforms/resource-scheduling.md)\n- [compute-platforms/cluster-lifecycle-and-provisioning.md](../compute-platforms/cluster-lifecycle-and-provisioning.md)\n- [ml-systems/inference-control-plane.md](inference-control-plane.md)\n- [cloud-infrastructure/cost-engineering.md](../cloud-infrastructure/cost-engineering.md)\n\n## Labs\n- Design prompt: define the delivered-capacity dashboard for your fleet, including exactly how you account for warm spares, bad nodes, retries, and maintenance windows.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "capacity-classes",
+      "title": "Capacity classes",
+      "level": 3
+    },
+    {
+      "id": "delivered-capacity-math",
+      "title": "Delivered capacity math",
+      "level": 3
+    },
+    {
+      "id": "headroom",
+      "title": "Headroom",
+      "level": 3
+    },
+    {
+      "id": "heterogeneity",
+      "title": "Heterogeneity",
+      "level": 3
+    },
+    {
+      "id": "repair-and-lifecycle-effects",
+      "title": "Repair and lifecycle effects",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-utilization-looks-low-but-launches-are-blocked",
+      "title": "Scenario: utilization looks low but launches are blocked",
+      "level": 3
+    },
+    {
+      "id": "scenario-training-jobs-restart-often-and-fleet-feels-full",
+      "title": "Scenario: training jobs restart often and fleet feels full",
+      "level": 3
+    },
+    {
+      "id": "scenario-new-model-launch-causes-broad-latency-regressions",
+      "title": "Scenario: new model launch causes broad latency regressions",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

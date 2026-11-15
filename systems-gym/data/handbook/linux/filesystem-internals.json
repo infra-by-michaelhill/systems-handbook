@@ -1,0 +1,158 @@
+{
+  "id": "linux/filesystem-internals",
+  "topic": "linux",
+  "pageId": "linux/filesystem-internals",
+  "pagePath": "linux/filesystem-internals.md",
+  "title": "Filesystem Internals",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "How does pathname lookup move from a string path to a `struct file`, and where do dcache hits change latency?",
+    "Why does deleting a file not free space when another process still holds an open FD?",
+    "What kernel-level differences between ext4 and XFS matter for large parallel write workloads?",
+    "How do ext4 journal modes (`writeback`, `ordered`, `journal`) change crash-consistency and performance behavior?",
+    "Why do CoW filesystems enable snapshots and atomic updates, and where do they pay with write amplification?",
+    "How can inode exhaustion break a system while `df -h` still shows available capacity?",
+    "When should you choose tmpfs versus disk-backed filesystems for runtime paths like `/run`, `/tmp`, and `/dev/shm`?",
+    "How do advisory lock semantics differ between `flock`, POSIX `fcntl` locks, and OFD locks?",
+    "What mount and mkfs options materially change durability and performance behavior in production?",
+    "Which `/proc`, `/sys`, and filesystem tools give the fastest proof for metadata/cache/path-lookup bottlenecks?"
+  ],
+  "rawMarkdown": "# Filesystem Internals\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. How does pathname lookup move from a string path to a `struct file`, and where do dcache hits change latency?\n2. Why does deleting a file not free space when another process still holds an open FD?\n3. What kernel-level differences between ext4 and XFS matter for large parallel write workloads?\n4. How do ext4 journal modes (`writeback`, `ordered`, `journal`) change crash-consistency and performance behavior?\n5. Why do CoW filesystems enable snapshots and atomic updates, and where do they pay with write amplification?\n6. How can inode exhaustion break a system while `df -h` still shows available capacity?\n7. When should you choose tmpfs versus disk-backed filesystems for runtime paths like `/run`, `/tmp`, and `/dev/shm`?\n8. How do advisory lock semantics differ between `flock`, POSIX `fcntl` locks, and OFD locks?\n9. What mount and mkfs options materially change durability and performance behavior in production?\n10. Which `/proc`, `/sys`, and filesystem tools give the fastest proof for metadata/cache/path-lookup bottlenecks?\n\n## Mental Model\nLinux filesystems are layered:\n\n1. VFS provides a common object and operation model.\n2. Concrete filesystems (ext4, XFS, btrfs, tmpfs, procfs, sysfs) implement that model.\n3. Page cache and block layer mediate data movement and durability.\n4. Names (dentries), metadata (inodes), and open instances (`struct file`) have separate lifecycles.\n\nMost production surprises come from mixing these lifecycles incorrectly, especially around cache, links, and open descriptors.\n\n## Control Flow / Architecture\nTypical open path:\n\n1. Userspace calls `open()`.\n2. Kernel performs pathname walk (`path_lookupat`/modern path-walk internals).\n3. Dentry cache hit/miss determines lookup cost.\n4. Permission checks are applied on resolved inode(s).\n5. Filesystem-specific inode operations resolve metadata and backing blocks/extents.\n6. Kernel allocates `struct file` (per-open state) and returns FD.\n\nRead/write then flows through VFS operations and usually page cache, with eventual block-layer submission for misses/writeback.\n\n## Internal Mechanics\n### 1) VFS layer objects (deep dive)\n`struct super_block`:\n\n- Filesystem instance-wide state.\n- Includes superblock ops (`s_op`) for mount/sync/inode lifecycle coordination.\n\n`struct inode`:\n\n- File metadata: mode/permissions, ownership, timestamps, size, block/extent mapping.\n- Inode has no filename; names live in dentries.\n\n`struct dentry`:\n\n- Name -> inode association in a directory context.\n- Dentry cache (`dcache`) accelerates path lookup.\n- Unused dentries are reclaimed via LRU-like cache pressure behavior.\n\n`struct file`:\n\n- Per-open instance state (offset, flags, ops pointer `f_op`, refcount).\n- Multiple FDs/processes can reference the same open file description semantics depending on `dup`/`fork` patterns.\n\nPath lookup notes:\n\n- Dcache hits bypass expensive on-disk metadata walks.\n- Misses trigger filesystem lookup and may involve I/O.\n- Permission checks happen throughout traversal and final object resolution.\n\n### 2) ext4 internals\nExtent-based layout:\n\n- Extents replace legacy block maps for large files.\n- Improves contiguous allocation and reduces metadata overhead/fragmentation.\n\nJournal (`jbd2`):\n\n- Write-ahead log for consistency.\n- Modes and their crash-consistency/performance tradeoffs:\n  - `data=writeback`: metadata is journaled; data writes are not ordered relative to journal commits. Fastest. After a crash, a file that was being written may contain stale (pre-truncation) data blocks even though its size metadata was updated. Acceptable when application-level durability handles consistency.\n  - `data=ordered` (default): metadata is journaled; data is written to disk before the associated metadata journal commit. Guarantees that after a crash, any metadata update reflects fully written data. Good balance of safety and performance. Does not protect against torn writes within a single `write()` call.\n  - `data=journal`: both data and metadata are written to the journal before final placement. Strongest consistency, highest overhead (data written twice). Useful when application cannot tolerate torn writes; generally too slow for high-throughput workloads.\n\nCrash recovery:\n\n- Journal replay restores metadata consistency after unclean shutdown.\n- Commit behavior influenced by mount options (for example `commit=` interval).\n- Operational visibility for journaling often comes from `jbd2` procfs entries (for example `/proc/fs/jbd2/<dev>/info`) plus ext4 sysfs nodes under `/sys/fs/ext4/<dev>/`.\n- Some environments/documentation reference `/proc/sys/fs/ext4/*` tunables; exact keys are kernel/version dependent.\n\nAllocation and directories:\n\n- Block groups improve locality.\n- Group descriptors track allocation metadata.\n- `dir_index` uses HTree indexing for large directory scalability.\n\nDelayed allocation (`mballoc`):\n\n- Defers physical block assignment to writeback time to improve extent contiguity.\n\nOnline defragmentation:\n\n- `e4defrag` can reduce fragmentation in long-lived workloads.\n\n### 3) XFS internals\nAllocation groups (AGs):\n\n- Partition filesystem space into parallel allocation domains.\n- Supports higher concurrency on multi-core systems.\n\nB+ tree-heavy metadata:\n\n- Free-space tracking.\n- Inode indexing.\n- Extent mappings.\n\nLogging:\n\n- Write-ahead metadata log (XLOG), optionally on separate log device.\n\nDelayed allocation:\n\n- Similar principle to ext4 but optimized for high parallel throughput.\n\nStrength profile:\n\n- Large filesystems/files.\n- High-throughput concurrent metadata/data operations.\n- Online growth and mature repair tooling (`xfs_repair`).\n\n### 4) Copy-on-write filesystems (brief btrfs view)\nbtrfs design highlights:\n\n- CoW B-tree metadata/data model.\n- Subvolumes and snapshots.\n- Checksumming and integrated RAID-like capabilities.\n\nWhy snapshots work:\n\n- CoW preserves previous blocks and updates pointers atomically.\n\nTradeoffs:\n\n- Write amplification under rewrite-heavy workloads.\n- Fragmentation risk for random-update patterns.\n\n### 5) tmpfs\ntmpfs is memory-backed filesystem space:\n\n- Uses RAM pages and can spill to swap.\n- Not persistent across reboot.\n- Common paths: `/dev/shm`, `/run`, often `/tmp` depending on distro policy.\n\nSizing:\n\n- Often defaults to about 50% of RAM, configurable at mount time.\n\n### 6) procfs (`/proc`)\nprocfs is kernel-generated virtual data, not a disk-backed \"real\" filesystem.\n\nHigh-signal entries:\n\n- `/proc/<pid>/maps`, `status`, `stat`, `fd/`, `cmdline`, `environ`, `syscall`, `smaps`, `oom_score`\n- `/proc/sys/*` for runtime kernel parameter tuning (`sysctl`)\n- System-wide views: `/proc/meminfo`, `/proc/vmstat`, `/proc/schedstat`, `/proc/net/*`\n\n### 7) sysfs (`/sys`)\nsysfs exports kernel object model state:\n\n- Devices, drivers, buses, power, topology.\n- cgroup v2 hierarchy at `/sys/fs/cgroup`.\n- Block tuning/state under `/sys/block/<dev>/...` (queue parameters, scheduler exposure).\n- THP controls under `/sys/kernel/mm/transparent_hugepage`.\n\n### 8) Inodes, hard links, symlinks, and deletion semantics\nInode identity:\n\n- Inode number is unique within a filesystem.\n\nHard link:\n\n- Additional dentry pointing to same inode.\n- Inode link count tracks number of directory references.\n\nSymlink:\n\n- Special inode (`IFLNK`) containing/pointing to target pathname.\n\nDeletion semantics:\n\n- `unlink` removes directory entry and decrements link count.\n- Storage is reclaimed only when link count reaches zero and no open file references remain.\n\n### 9) File locking\nAdvisory locks:\n\n- `flock(2)`: lock tied to open file description semantics.\n- POSIX record locks via `fcntl(2)`: historically per-process/inode-style behavior.\n\nOFD locks:\n\n- Open-file-description locks via `fcntl` commands (`F_OFD_*`) avoid some thread/process semantic pitfalls.\n\nMandatory locks:\n\n- Legacy/deprecated behavior; avoid in new systems.\n\nDistributed lock context:\n\n- NFS lock management commonly involves `lockd` and related RPC lock services.\n- Some clustered/distributed stacks also deploy userspace `flockd`-style lock coordinators; verify lock ownership path when diagnosing cross-node contention.\n\n### 10) Disk format and block devices\nPartitioning:\n\n- GPT is modern default; MBR is legacy-limited.\n\nFilesystem creation:\n\n- `mke2fs`/`mkfs.ext4` options influence block size, inode density ratio, journal size.\n\nMount options (high impact examples):\n\n- `noatime`, `relatime`\n- `data=ordered` (ext4 mode)\n- `barrier=0` (dangerous: can weaken ordering/durability guarantees)\n\nLoop devices:\n\n- `losetup` enables image-as-block-device workflows for testing/build pipelines.\n\n### 11) Observability foundations\nCore tools:\n\n- `df -h`, `df -i`\n- `du -sh`\n- `stat`\n- `debugfs` (ext4 deep inspection)\n- `xfs_info`, `xfs_db`\n- `/proc/slabinfo` for dentry/inode cache footprint\n\n## Operational Relevance\n- Metadata/cache behavior often dominates IO latency in control planes and small-file workloads.\n- Filesystem choice (ext4 vs XFS vs CoW FS) directly impacts write amplification, recovery behavior, and scaling limits.\n- Link and open-file semantics are frequent causes of \"disk full but deleted file\" incidents.\n- Locking semantics differences cause subtle cross-process bugs and cluster-file-service contention.\n\n## Debugging / Failure Scenarios\n### 1) Disk space not reclaimed after file deletion\n```bash\nlsof +L1\nls -li /proc/<pid>/fd\n```\nLikely cause:\n\n- File unlinked but still referenced by open FD.\n\n### 2) \"No space left\" with free GiB visible\n```bash\ndf -h\ndf -i\n```\nLikely cause:\n\n- Inode exhaustion rather than block exhaustion.\n\n### 3) Slow pathname-heavy workload\n```bash\nperf stat -e dcache.references,dcache.misses -a -- sleep 10\ncat /proc/slabinfo | rg 'dentry|inode'\n```\nLikely causes:\n\n- Dcache churn, poor directory structure locality, or namespace/path explosion.\n\n### 4) ext4 crash-recovery uncertainty\n```bash\ntune2fs -l /dev/<dev> | rg 'Filesystem features|Default mount options|Journal'\ndmesg -T | rg -i 'ext4|jbd2|recover'\n```\nLikely cause:\n\n- Journal replay and mount-mode interactions misunderstood.\n\n### 5) XFS metadata/space anomaly\n```bash\nxfs_info /mountpoint\nxfs_db -r /dev/<dev>\n```\nLikely causes:\n\n- Allocation-group/free-space topology or metadata consistency requiring targeted repair workflow.\n\n## Observability\nCore commands:\n\n```bash\ndf -h\ndf -i\ndu -sh /path/*\nstat /path/file\ncat /proc/slabinfo | rg 'dentry|inode'\n```\n\nFilesystem-specific:\n\n```bash\n# ext4\nsudo debugfs -R 'stat <inode>' /dev/<dev>\nsudo e4defrag -c /mountpoint\n\n# XFS\nxfs_info /mountpoint\nxfs_db -r /dev/<dev>\n```\n\nSystem interfaces:\n\n```bash\ncat /proc/mounts\ncat /proc/sys/fs/*\nls /sys/block/<dev>/queue\n```\n\n## References\n- Kernel docs: VFS: https://docs.kernel.org/filesystems/vfs.html\n- Kernel docs: ext4 index: https://docs.kernel.org/filesystems/ext4/index.html\n- Kernel docs: ext4 journal internals: https://docs.kernel.org/filesystems/ext4/journal.html\n- Kernel docs: XFS index: https://docs.kernel.org/filesystems/xfs/index.html\n- Kernel docs: tmpfs: https://docs.kernel.org/filesystems/tmpfs.html\n- Kernel docs: procfs: https://docs.kernel.org/filesystems/proc.html\n- Kernel docs: sysfs: https://docs.kernel.org/filesystems/sysfs.html\n- ext4 wiki (kernel.org): https://ext4.wiki.kernel.org/index.php/Ext4_Howto\n- LWN: Pathname lookup in Linux: https://lwn.net/Articles/649115/\n- LWN: Pathname lookup in Linux, part 2: https://lwn.net/Articles/710390/\n- man pages: `stat(2)`, `open(2)`, `link(2)`, `unlink(2)`, `mount(2)`: https://man7.org/linux/man-pages/man2/stat.2.html, https://man7.org/linux/man-pages/man2/open.2.html, https://man7.org/linux/man-pages/man2/link.2.html, https://man7.org/linux/man-pages/man2/unlink.2.html, https://man7.org/linux/man-pages/man2/mount.2.html\n- man pages/tools: `flock(2)`, `fcntl(2)`, `losetup(8)`, `mke2fs(8)`, `e4defrag(8)`, `xfs_info(8)`, `xfs_db(8)`, `xfs_repair(8)`: https://man7.org/linux/man-pages/man2/flock.2.html, https://man7.org/linux/man-pages/man2/fcntl.2.html, https://man7.org/linux/man-pages/man8/losetup.8.html, https://man7.org/linux/man-pages/man8/mke2fs.8.html, https://man7.org/linux/man-pages/man8/e4defrag.8.html, https://man7.org/linux/man-pages/man8/xfs_info.8.html, https://man7.org/linux/man-pages/man8/xfs_db.8.html, https://man7.org/linux/man-pages/man8/xfs_repair.8.html\n- Linux Storage, Filesystem, Memory-Management, and BPF Summit program: https://events.linuxfoundation.org/lsfmm/program/\n- Linux Foundation LSFMM highlights video: https://www.youtube.com/watch?v=BoBkzouFOUc\n- Linux Foundation io_uring summit talk (storage I/O focused): https://www.youtube.com/watch?v=AaaH6skUEI8\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Filesystem Internals on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Filesystem Internals is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Filesystem Internals is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-vfs-layer-objects-deep-dive",
+      "title": "1) VFS layer objects (deep dive)",
+      "level": 3
+    },
+    {
+      "id": "2-ext4-internals",
+      "title": "2) ext4 internals",
+      "level": 3
+    },
+    {
+      "id": "3-xfs-internals",
+      "title": "3) XFS internals",
+      "level": 3
+    },
+    {
+      "id": "4-copy-on-write-filesystems-brief-btrfs-view",
+      "title": "4) Copy-on-write filesystems (brief btrfs view)",
+      "level": 3
+    },
+    {
+      "id": "5-tmpfs",
+      "title": "5) tmpfs",
+      "level": 3
+    },
+    {
+      "id": "6-procfs-proc",
+      "title": "6) procfs (`/proc`)",
+      "level": 3
+    },
+    {
+      "id": "7-sysfs-sys",
+      "title": "7) sysfs (`/sys`)",
+      "level": 3
+    },
+    {
+      "id": "8-inodes-hard-links-symlinks-and-deletion-semantics",
+      "title": "8) Inodes, hard links, symlinks, and deletion semantics",
+      "level": 3
+    },
+    {
+      "id": "9-file-locking",
+      "title": "9) File locking",
+      "level": 3
+    },
+    {
+      "id": "10-disk-format-and-block-devices",
+      "title": "10) Disk format and block devices",
+      "level": 3
+    },
+    {
+      "id": "11-observability-foundations",
+      "title": "11) Observability foundations",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-disk-space-not-reclaimed-after-file-deletion",
+      "title": "1) Disk space not reclaimed after file deletion",
+      "level": 3
+    },
+    {
+      "id": "2-no-space-left-with-free-gib-visible",
+      "title": "2) \"No space left\" with free GiB visible",
+      "level": 3
+    },
+    {
+      "id": "3-slow-pathname-heavy-workload",
+      "title": "3) Slow pathname-heavy workload",
+      "level": 3
+    },
+    {
+      "id": "4-ext4-crash-recovery-uncertainty",
+      "title": "4) ext4 crash-recovery uncertainty",
+      "level": 3
+    },
+    {
+      "id": "5-xfs-metadataspace-anomaly",
+      "title": "5) XFS metadata/space anomaly",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

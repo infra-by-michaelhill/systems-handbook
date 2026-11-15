@@ -1,0 +1,26 @@
+{
+  "id": "systems-programming-foundations",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/foundations",
+  "pagePath": "systems-programming/foundations.md",
+  "title": "Systems Programming Foundations",
+  "estimatedDuration": "8m",
+  "script": "Systems code correctness is a contract between source semantics, compiler assumptions, ABI boundaries, and runtime loader behavior. Bugs often survive compilation because each layer still did something legal on its own while the overall contract was broken.\n\nThe three habits that matter most are simple. First, treat undefined behavior as a correctness bug, not as an interesting corner case. If the source triggers UB, the optimizer is free to remove or reorder logic in ways that look impossible from the source alone. Second, treat ABI as a real compatibility surface. Binaries can compile and link, then fail at runtime because of symbol, calling convention, or layout drift. Third, treat build and linking artifacts as first-class debug targets. Shared object upgrades, loader behavior, and symbol interposition can change runtime behavior without any source change at all.\n\nThe practical lesson is that systems debugging often starts before execution. The source, toolchain, object files, and loader together define the program you are actually running.",
+  "sections": [
+    {
+      "title": "Source Toolchain Runtime Contract",
+      "text": "Correctness in systems code depends on agreement between language semantics, optimization rules, ABI surfaces, and runtime loading behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Undefined Behavior And ABI Are Real Bugs",
+      "text": "UB and ABI drift are not theoretical concerns because they create valid compiler or linker behavior that still breaks the real program.",
+      "startPercent": 37
+    },
+    {
+      "title": "Debug The Build Artifacts Too",
+      "text": "Object files, symbols, link settings, and loader behavior are often part of the root cause, not just the source code.",
+      "startPercent": 73
+    }
+  ]
+}

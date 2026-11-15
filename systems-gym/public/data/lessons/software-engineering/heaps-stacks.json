@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-heaps-stacks",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/heaps-stacks",
+  "pagePath": "software-engineering/heaps-stacks.md",
+  "title": "Heaps, Stacks, and Queues",
+  "estimatedDuration": "7m",
+  "script": "Stacks, queues, heaps, and monotonic structures all maintain a constrained frontier. A stack keeps the most recent unresolved state. A queue keeps the oldest pending state. A heap keeps the best next state under a priority rule. Monotonic variants keep only candidates that can still matter.\n\nThese are not abstract interview toys. The same ideas show up in schedulers, retry handling, expiration logic, graph traversal, and bounded-memory stream analysis. In Python, `list` is a good stack, `deque` is the right queue primitive, and `heapq` gives a min-heap that often needs an explicit tiebreaker when priorities collide.\n\nThe real discipline is to state the invariant after each push and pop. If that invariant is clear, the code is usually straightforward. If not, edge cases around ordering and stale entries will dominate the debugging time.",
+  "sections": [
+    {
+      "title": "Constrained Frontier Structures",
+      "text": "These data structures differ mainly in which pending item is allowed to move next and why that ordering matters.",
+      "startPercent": 0
+    },
+    {
+      "title": "Python Primitives Matter",
+      "text": "A stack on list, a queue on deque, and a priority queue on heapq are small choices with large operational consequences.",
+      "startPercent": 37
+    },
+    {
+      "title": "Invariants Drive Correctness",
+      "text": "Ordering bugs usually disappear once the post-push and post-pop meaning of the structure is explicit.",
+      "startPercent": 73
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-continuous-batching-and-kv-cache",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/continuous-batching-and-kv-cache",
+  "pagePath": "ml-systems/continuous-batching-and-kv-cache.md",
+  "title": "Continuous Batching and KV Cache",
+  "estimatedDuration": "8m",
+  "script": "Continuous batching is usually introduced as a utilization feature, but operationally it is a memory and scheduling policy. The scheduler is not really packing requests. It is packing active sequences, prompt growth, decode iterations, and cached prefixes into finite KV space while trying not to destroy latency.\n\nThe right mental model is that serving capacity is often measured in cached tokens, not in requests. Two requests can cost radically different amounts of residency because context length and generation length change how long they occupy memory. That is why a fleet can look busy but underloaded in arithmetic terms while still refusing new work: compute is not the active bottleneck. KV residency is.\n\nContinuous batching helps because it removes the rigid batch boundary. New work can enter each iteration and completed work can leave immediately. That raises utilization, but it also forces the system to make harder policy decisions on every turn. How much prefill should be admitted now? How much residency should be protected? When should the scheduler favor predictable no-evict behavior over maximum occupancy? If those policies are vague, the fleet becomes busy and unstable at the same time.\n\nKV cache therefore has to be treated like a first-class resource with explicit accounting, not as hidden memory behind the model. Prefix caching, reuse, GQA, and MQA all change the economics, but none of them remove the need for a clear residency model. Prefix caching only helps when prefixes are actually shared. GQA and MQA change how much memory each token costs. Eviction policy determines whether the system optimizes for throughput near the edge or for stable latency under mixed workloads.\n\nThe common operational mistake is to read high GPU activity as proof that the serving design is efficient. In reality, high device activity with rising queue age often means the scheduler is spending real compute on a memory policy that is too aggressive or too fragmented. Once that happens, the question is no longer how many GPUs you have. It is how much usable KV capacity you are wasting with the current policy.\n\nThe staff-level lesson is that continuous batching is inseparable from cache policy. A good system chooses the utilization it can support predictably. A bad one extracts a little more throughput until one prompt mix change turns the fleet into a tail-latency incident.",
+  "sections": [
+    {
+      "title": "Serving Capacity Is Often Measured In Cached Tokens",
+      "text": "Context length and sequence residency make KV memory a more truthful capacity model than simple requests per GPU.",
+      "startPercent": 0
+    },
+    {
+      "title": "Continuous Batching Is A Scheduler Policy",
+      "text": "Iteration-level admission improves utilization only if the system knows when to admit, protect, evict, and refuse work under memory pressure.",
+      "startPercent": 30
+    },
+    {
+      "title": "Reuse Helps Only When The Workload Matches",
+      "text": "Prefix caching, GQA, and MQA improve KV economics only when request shape and scheduler behavior let those savings actually materialize.",
+      "startPercent": 62
+    },
+    {
+      "title": "Busy Gpus Can Still Mean Bad KV Policy",
+      "text": "Rising queue age under high GPU activity often means the fleet is running out of usable residency or fragmenting it with the wrong admission and eviction rules.",
+      "startPercent": 84
+    }
+  ]
+}

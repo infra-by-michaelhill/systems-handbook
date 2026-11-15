@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-essays-and-talks",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/essays-and-talks",
+  "pagePath": "foundational-texts/essays-and-talks.md",
+  "title": "Essays and Talks",
+  "estimatedDuration": "6m",
+  "script": "Essays and talks matter because they compress operating wisdom into memorable frames. Their value is not literary appreciation. Their value is that they make bad assumptions easier to spot before they turn into design debt or outages.\n\nThe classic example is the Fallacies of Distributed Computing. Those eight assumptions still explain large numbers of incidents because abstractions keep changing while the underlying mistakes stay familiar. The network is still not reliable, latency is still not zero, topology still changes, and transport cost still matters. A concise essay can therefore influence engineering behavior more than a longer manual if it gives the team sharper default instincts.\n\nUse this material as a lens, not as doctrine. An essay helps you ask better questions during design and incident review. It will not tell you exactly how to size a quorum or tune a cache. But it will stop you from making naive assumptions that would make those detailed choices unsafe.\n\nThe right way to study this section is to map each essay or talk to real events in your environment. If you can tie a fallacy, a CAP misreading, or a scaling myth to a concrete outage or near miss, the lesson becomes operational rather than decorative.",
+  "sections": [
+    {
+      "title": "Short Form High Leverage",
+      "text": "Essays and talks are valuable because they sharpen instincts and expose dangerous default assumptions quickly.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use Them As Lenses",
+      "text": "The point is not to replace detailed engineering references, but to improve the questions you ask before choosing a design or mitigation.",
+      "startPercent": 37
+    },
+    {
+      "title": "Map To Real Incidents",
+      "text": "These readings become useful when you connect them to concrete failures and design debates in your own environment.",
+      "startPercent": 73
+    }
+  ]
+}

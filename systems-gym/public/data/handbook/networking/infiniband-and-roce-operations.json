@@ -1,0 +1,135 @@
+{
+  "id": "networking/infiniband-and-roce-operations",
+  "topic": "networking",
+  "pageId": "networking/infiniband-and-roce-operations",
+  "pagePath": "networking/infiniband-and-roce-operations.md",
+  "title": "InfiniBand and RoCE Operations",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/rdma-and-hpc-fabric.md"
+  ],
+  "keyQuestions": [
+    "What operational difference matters most between InfiniBand and RoCE in production clusters?",
+    "Why do congestion, pause behavior, and loss semantics dominate RDMA outcomes?",
+    "Which counters are the fastest way to decide whether the fabric is healthy?",
+    "How do CNP, ECN, and PFC fit together in RoCE troubleshooting?",
+    "Why can one bad port or one bad path degrade many jobs at once?",
+    "What does queue-pair scale imply for connection setup and failure behavior?",
+    "When is the issue in the host, the HCA, or the fabric?",
+    "Which commands should operators reach for first during a fabric incident?"
+  ],
+  "rawMarkdown": "# InfiniBand and RoCE Operations\n\n## Key Questions\n1. What operational difference matters most between InfiniBand and RoCE in production clusters?\n2. Why do congestion, pause behavior, and loss semantics dominate RDMA outcomes?\n3. Which counters are the fastest way to decide whether the fabric is healthy?\n4. How do CNP, ECN, and PFC fit together in RoCE troubleshooting?\n5. Why can one bad port or one bad path degrade many jobs at once?\n6. What does queue-pair scale imply for connection setup and failure behavior?\n7. When is the issue in the host, the HCA, or the fabric?\n8. Which commands should operators reach for first during a fabric incident?\n\n## Mental Model\nInfiniBand and RoCE both provide RDMA semantics, but they differ in how much the fabric does for you by default.\n\n- InfiniBand gives you a fabric-native RDMA environment with its own control-plane assumptions.\n- RoCE gives you RDMA over Ethernet, which means congestion control, QoS, and \"lossless enough\" behavior become active operational responsibilities.\n\nThe common operational truth is simple: RDMA performance depends on the fabric behaving predictably under pressure. Once that breaks, the application symptoms often look like slow GPUs or stuck collectives instead of obvious network failure.\n\n## Control Flow / Architecture\n### Main moving parts\n- host channel adapter or NIC\n- queue pairs and completion queues\n- switch fabric\n- congestion signals and flow control\n- control-plane elements such as subnet management or Ethernet QoS policy\n\n### Failure-path view\n1. Application posts work to the transport.\n2. NIC or HCA moves data onto the wire.\n3. Fabric forwards under current congestion state.\n4. Receiver completes or stalls the operation.\n5. Application sees success, delay, or no forward progress.\n\n## Internal Mechanics\n### InfiniBand versus RoCE\nInfiniBand has its own fabric model and control plane. RoCE depends on the Ethernet fabric being configured correctly enough for RDMA traffic to behave well.\n\nThat means RoCE operators must care more about:\n\n- priority mapping\n- ECN\n- CNP\n- PFC\n- QoS isolation\n\nInfiniBand usually fails more \"explicitly\" through link state, subnet, or port health signals. RoCE often fails more ambiguously through congestion, pause behavior, or QoS drift that leaves all interfaces technically up while application throughput collapses.\n\n### Congestion and flow control\nRoCE congestion control is not one knob. It is the interaction of:\n\n- ECN marks\n- CNP feedback\n- sender reaction logic\n- PFC thresholds and behavior\n\nIf PFC becomes the dominant mechanism too often, the fabric is already operating in a dangerous regime.\n\nOperationally, the right question is not \"is PFC enabled?\" It is \"is the fabric staying in an ECN-controlled regime, or is it repeatedly falling over into pause-driven survival mode?\"\n\n### Counters that matter\nHigh-signal counters include:\n\n- InfiniBand symbol and link-recovery errors\n- port receive/transmit errors\n- RoCE CNP counters\n- pause-frame or PFC activity\n- per-port discards and congestion indicators\n\nThe point is not to memorize every counter. The point is to know which family of symptoms each counter represents.\n\nFast commands worth knowing:\n\n- `ibstat`\n- `ibv_devinfo`\n- `perfquery`\n- `ibdiagnet`\n- `saquery`\n- `ethtool -S <iface>`\n- `mlxlink`\n\n### Queue pairs and scale\nAt larger cluster sizes, QP count and connection behavior stop being theoretical. They affect:\n\n- startup time\n- failure amplification\n- memory and bookkeeping overhead\n- recovery after path or rank loss\n\n### Queue pairs and completion behavior\nQueue pairs and completion queues matter because they shape failure signatures:\n\n- receive-side starvation looks like missing progress\n- completion backlog looks like transport delay\n- path flaps can force reconnect churn or timeout storms\n\nFor operators, the lesson is simple: a healthy link light does not prove healthy RDMA progress.\n\n### Common fabric failure signatures\nPatterns worth recognizing quickly:\n\n- rising symbol or link-recovery errors:\n  - physical link or optics/cable suspicion\n- high CNP with modest throughput:\n  - congestion-control instability\n- high pause counters:\n  - PFC dominating instead of ECN regulating\n- one-node-only degradation:\n  - host HCA, firmware, PCIe locality, or ToR path issue\n- multi-job collapse at once:\n  - shared switch or fabric policy issue\n\n## Operational Relevance\n- Fabric incidents often surface first as training or collective regressions, not as obvious network tickets.\n- RoCE requires more active congestion and QoS discipline than teams often admit.\n- A small set of counters and baseline bandwidth tests usually tells you more than generic interface utilization.\n- RDMA operators need a repeatable workflow that moves from host checks to path checks to switch-level checks without guessing.\n\n## Debugging / Failure Scenarios\n### Scenario: bandwidth is far below expectation on RoCE\nCheck:\n\n- ECN/CNP activity\n- PFC or pause behavior\n- wrong priority or QoS mapping\n- path-local congestion or one bad port\n\nIf CNP rises but ECN policy looks correct, compare host pairs. The problem may be one switch path, not the entire cluster.\n\n### Scenario: one host becomes the slow rank repeatedly\nCheck the host NIC/HCA counters and its fabric path before blaming the GPU.\n\n### Scenario: throughput collapsed across multiple jobs at once\nSuspect a shared fabric or switch-level issue before assuming application regressions.\n\n### Scenario: RDMA setup fails only on some hosts\nCheck:\n\n- subnet or GID state\n- MTU and priority policy consistency\n- firmware skew across HCAs\n- port state and active width/speed\n- whether the affected hosts share one rack or leaf switch\n\n## Observability\n- per-port error counters\n- congestion and discard counters\n- CNP and pause activity\n- point-to-point bandwidth test baselines\n- all-reduce or fabric-wide benchmark baselines\n- active speed and width by port\n- firmware version by HCA cohort\n- path-local versus cluster-wide degradation view\n\n## References\n- RoCE overview (NVIDIA DOCA): https://docs.nvidia.com/doca/sdk/rdma-over-converged-ethernet/index.html\n- NVIDIA Onyx RoCE docs: https://docs.nvidia.com/networking/display/Onyxv3104206/RDMA%2BOver%2BConverged%2BEthernet%2B%28RoCE%29\n- UCX FAQ for device and transport inspection: https://openucx.readthedocs.io/en/master/faq.html\n\n## Labs\n- [rdma-bandwidth-lab.md](./labs/rdma-bandwidth-lab.md)\n- [mtu-blackhole-drill.md](./labs/mtu-blackhole-drill.md)\n- [tcp-retransmit-lab.md](./labs/tcp-retransmit-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "main-moving-parts",
+      "title": "Main moving parts",
+      "level": 3
+    },
+    {
+      "id": "failure-path-view",
+      "title": "Failure-path view",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "infiniband-versus-roce",
+      "title": "InfiniBand versus RoCE",
+      "level": 3
+    },
+    {
+      "id": "congestion-and-flow-control",
+      "title": "Congestion and flow control",
+      "level": 3
+    },
+    {
+      "id": "counters-that-matter",
+      "title": "Counters that matter",
+      "level": 3
+    },
+    {
+      "id": "queue-pairs-and-scale",
+      "title": "Queue pairs and scale",
+      "level": 3
+    },
+    {
+      "id": "queue-pairs-and-completion-behavior",
+      "title": "Queue pairs and completion behavior",
+      "level": 3
+    },
+    {
+      "id": "common-fabric-failure-signatures",
+      "title": "Common fabric failure signatures",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-bandwidth-is-far-below-expectation-on-roce",
+      "title": "Scenario: bandwidth is far below expectation on RoCE",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-host-becomes-the-slow-rank-repeatedly",
+      "title": "Scenario: one host becomes the slow rank repeatedly",
+      "level": 3
+    },
+    {
+      "id": "scenario-throughput-collapsed-across-multiple-jobs-at-once",
+      "title": "Scenario: throughput collapsed across multiple jobs at once",
+      "level": 3
+    },
+    {
+      "id": "scenario-rdma-setup-fails-only-on-some-hosts",
+      "title": "Scenario: RDMA setup fails only on some hosts",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

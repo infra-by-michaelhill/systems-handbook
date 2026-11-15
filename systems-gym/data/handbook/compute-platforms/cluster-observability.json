@@ -1,0 +1,157 @@
+{
+  "id": "compute-platforms/cluster-observability",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/cluster-observability",
+  "pagePath": "compute-platforms/cluster-observability.md",
+  "title": "Cluster Observability",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "compute-platforms/foundations.md"
+  ],
+  "keyQuestions": [
+    "GPU utilization dropped from 85% to 50% with no hardware change. Is this demand collapse, scheduler policy drift, or hidden node health degradation?",
+    "Which metrics distinguish \"GPUs allocated\" from \"GPUs doing useful training work\"?",
+    "How do you prove queue growth is capacity shortage rather than fragmentation or policy misconfiguration?",
+    "What leading indicators predict node failure before jobs fail (ECC trends, XID patterns, thermal drift)?",
+    "How do you detect stragglers that affect synchronous jobs but disappear in cluster averages?",
+    "Which SLOs should drive expansion decisions: utilization, queue wait, delivered GPU-hours, or failure-adjusted availability?",
+    "How should canary jobs be designed so they detect end-to-end issues that hardware diagnostics miss?",
+    "What alert thresholds avoid paging on normal batch variance while still catching reliability regressions quickly?",
+    "How do you quantify the operational cost of flapping nodes?",
+    "Which dashboards are mandatory for on-call vs capacity planning reviews?"
+  ],
+  "rawMarkdown": "# Cluster Observability\n\n## Key Questions\n1. GPU utilization dropped from 85% to 50% with no hardware change. Is this demand collapse, scheduler policy drift, or hidden node health degradation?\n2. Which metrics distinguish \"GPUs allocated\" from \"GPUs doing useful training work\"?\n3. How do you prove queue growth is capacity shortage rather than fragmentation or policy misconfiguration?\n4. What leading indicators predict node failure before jobs fail (ECC trends, XID patterns, thermal drift)?\n5. How do you detect stragglers that affect synchronous jobs but disappear in cluster averages?\n6. Which SLOs should drive expansion decisions: utilization, queue wait, delivered GPU-hours, or failure-adjusted availability?\n7. How should canary jobs be designed so they detect end-to-end issues that hardware diagnostics miss?\n8. What alert thresholds avoid paging on normal batch variance while still catching reliability regressions quickly?\n9. How do you quantify the operational cost of flapping nodes?\n10. Which dashboards are mandatory for on-call vs capacity planning reviews?\n\n## Mental Model\nCluster observability is a closed-loop control system:\n\n1. Measure demand, supply, and loss.\n2. Explain variance by layer (scheduler, node, GPU, storage, network).\n3. Act (policy changes, node drain/repair, capacity add).\n4. Re-measure to confirm impact.\n\nKey distinction:\n\n- Allocated capacity is not delivered value.\n- Delivered value is successful, efficient job progress per unit time.\n\nHigh utilization can coexist with poor output if jobs fail, stall, or run inefficiently.\n\n## Control Flow / Architecture\n### Data sources\n- Scheduler/control plane:\n  - Slurm state, queue, job outcomes, node states.\n- GPU telemetry:\n  - DCGM exporter metrics per GPU.\n- Host telemetry:\n  - node_exporter metrics for CPU, memory, disk, network.\n- Job/runtime telemetry:\n  - Iteration time, MFU, dataloader wait, collective time from framework instrumentation.\n\n### Observability pipeline\n1. Export metrics from Slurm/DCGM/node agents.\n2. Ingest into Prometheus-compatible TSDB.\n3. Build Grafana dashboards for fleet and tenant slices.\n4. Apply alerting policies with severity based on blast radius.\n5. Feed outcomes into incident and capacity planning workflows.\n\n### Control loops\n- Fast loop (minutes): incident detection and node drain.\n- Medium loop (hours/days): policy tuning and queue management.\n- Slow loop (weeks/quarters): capacity planning and fleet refresh decisions.\n\nCadence guidance:\n\n- per-GPU and node-health metrics are most useful in the `1-10 second` range\n- queue, scheduler, and job-outcome summaries can often be rolled up at longer intervals without losing operational value\n\n## Internal Mechanics\n### Cluster-level utilization metrics\nCore metrics:\n\n- GPU allocation/utilization ratio.\n- CPU allocation/utilization ratio.\n- Pending job count and wait-time percentiles.\n- Job success/failure rate by class.\n- Delivered GPU-hours per day.\n\nInterpretation guidance:\n\n- High queue wait + high utilization -> likely capacity pressure.\n- High queue wait + moderate utilization -> likely fragmentation/policy issue.\n- Low queue + low utilization -> likely demand shortage or admission bottleneck.\n\n### GPU health and performance telemetry\nDCGM metrics to prioritize:\n\n- SM utilization and memory utilization.\n- Temperature and power draw.\n- ECC single-bit and double-bit error counters.\n- NVLink throughput/error indicators.\n\nError pattern handling:\n\n- Rising correctable ECC trend: candidate for preemptive maintenance.\n- Severe XID classes (for example bus/offline failures): immediate drain and hardware triage.\n- Thermal drift at constant workload: cooling path degradation or airflow imbalance.\n\nExample alert policy, always scoped to hardware and workload reality:\n\n- any fatal XID or ECC DBE -> immediate drain alert\n- sustained GPU temperature `>80 C` under a stable workload -> investigate cooling or throttle risk\n- correctable ECC growth far above normal background for that fleet cohort -> maintenance candidate rather than immediate panic\n\n### Job efficiency metrics\n- MFU (Model FLOP Utilization): actual FLOPS / theoretical peak.\n- Step-time stability: median vs p95/p99 iteration duration.\n- Communication fraction: time spent in collectives per step.\n- Memory utilization ratio: indicates model fit and possible underuse.\n- Requested vs actual walltime ratio: exposes over-reservation behavior affecting scheduler quality.\n\n### Node health scoring\nA practical node score combines:\n\n- Hardware reliability events (XID, ECC DBE, NIC resets).\n- Performance anomalies (persistent straggler score).\n- Health check pass/fail streak.\n- Recent job failure attribution.\n\nUse score thresholds for automatic drain and manual review gating.\n\nCanary jobs should validate full stack:\n\n- GPU compute.\n- NCCL communication.\n- Storage read/write path.\n- Scheduler launch and cleanup behavior.\n\nUseful health targets:\n\n- healthy-node percentage above roughly `97%` is a common sanity target for mature fleets\n- repeated drops below that level matter more than brief isolated incidents because they usually signal a cohort or rollout problem\n\n### Capacity planning metrics\n- Demand: requested GPU-hours/week.\n- Supply: available GPU-hours/week (after maintenance windows).\n- Failure-adjusted supply: subtract GPU-hours lost to failures.\n- Queue wait SLO attainment (p50/p95).\n- Reservation utilization and waste.\n\nExpansion signal should combine demand growth and SLO breach persistence, not one-week spikes.\n\n### Reference observability stack\n- Slurm exporter for queue/node/job state.\n- DCGM exporter for accelerator telemetry.\n- node_exporter for host-level counters.\n- Grafana for fleet, partition, and tenant dashboards.\n\n## Operational Relevance\n- Good observability reduces both incident MTTR and wasted capital.\n- Without job-efficiency metrics, organizations often buy more GPUs to hide software/data-path bottlenecks.\n- Node health scoring prevents repeated large-job failures from marginal hardware.\n- Capacity planning grounded in delivered GPU-hours avoids overreaction to temporary queue spikes.\n\nRecommended operational cadences:\n\n- Daily: queue wait, utilization, failure trend review.\n- Weekly: fairness and partition efficiency review.\n- Monthly: failure-adjusted availability and capacity forecast review.\n\n## Debugging / Failure Scenarios\n### Scenario: utilization collapse Friday afternoon\n1. Check queue depth and submission rate change first (demand-side drop vs supply-side issue).\n2. Inspect pending reasons (`Priority`, `Resources`, `ReqNodeNotAvail`).\n3. Check node state transitions (`drain/down`) and health-check churn.\n4. Correlate with recent config deploys and maintenance windows.\n\n### Scenario: high success rate but poor model throughput\nPossible causes:\n\n- Communication overhead growth from topology mismatch.\n- Input pipeline throttling.\n- Thermal throttling reducing sustained clocks.\n\nConcrete fleet-level failure signature:\n\n- periodic `~5 minute` utilization or throughput dips across many jobs often point to synchronized checkpoint or storage pressure, not sudden compute inefficiency\n\nActions:\n\n- Compare MFU and collective-time fractions over time.\n- Validate per-node thermal/power behavior.\n- Correlate step-time jitter with I/O wait spikes.\n\n### Scenario: repeated job failures on small node subset\nActions:\n\n1. Build failure heatmap by node and error type.\n2. Drain top offenders immediately.\n3. Run deep diagnostics before re-admission.\n4. Track post-remediation failure recurrence.\n\n### Scenario: queue wait SLO violated but utilization moderate\nLikely causes:\n\n- Resource shape mismatch and fragmentation.\n- Reservation overhang.\n- Partition/QOS policy drift.\n\nActions:\n\n- Inspect free-shape histograms.\n- Audit reservation usage.\n- Rebalance partition policies and backfill parameters.\n\n## Observability\n### Must-have dashboards\n- Cluster overview:\n  - GPUs total/allocated/idle.\n  - Pending/running jobs and wait-time percentiles.\n  - Job success/failure trend.\n- Node health:\n  - Node state timeline (`idle`, `alloc`, `drain`, `down`).\n  - ECC/XID events by node.\n  - Thermal and power anomalies.\n- Job efficiency:\n  - MFU distribution by workload family.\n  - Step-time median/p95/p99.\n  - Checkpoint duration and failure trends.\n- Capacity planning:\n  - Requested vs delivered GPU-hours.\n  - Failure-adjusted availability.\n  - Reservation utilization.\n\n### Alert examples\n- Severe hardware alert:\n  - ECC DBE or fatal XID event -> immediate drain page.\n- Capacity alert:\n  - p95 queue wait above SLO for sustained window.\n- Reliability alert:\n  - Job success rate below threshold over rolling hour.\n- Efficiency alert:\n  - Prolonged high idle GPU count during business peak.\n- Fabric/accelerator alert:\n  - unexpected NVLink error growth or a sudden drop in healthy-node percentage after a rollout.\n\n### Useful derived metrics\n- Delivered efficiency = delivered GPU-hours / allocated GPU-hours.\n- Straggler index = p99 step time / median step time.\n- Health volatility = node state flips per day per node.\n\n## References\n- NVIDIA DCGM documentation: https://docs.nvidia.com/datacenter/dcgm/\n- Slurm documentation: https://slurm.schedmd.com/\n- Slurm Prometheus exporter projects (community GitHub implementations).\n- Prometheus node_exporter documentation: https://github.com/prometheus/node_exporter\n- Grafana documentation and community Slurm/GPU dashboards.\n- OpenHPC monitoring and operations documentation.\n- NVIDIA data center GPU monitoring best-practices materials.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Cluster Observability on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Cluster Observability is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Cluster Observability is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "data-sources",
+      "title": "Data sources",
+      "level": 3
+    },
+    {
+      "id": "observability-pipeline",
+      "title": "Observability pipeline",
+      "level": 3
+    },
+    {
+      "id": "control-loops",
+      "title": "Control loops",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "cluster-level-utilization-metrics",
+      "title": "Cluster-level utilization metrics",
+      "level": 3
+    },
+    {
+      "id": "gpu-health-and-performance-telemetry",
+      "title": "GPU health and performance telemetry",
+      "level": 3
+    },
+    {
+      "id": "job-efficiency-metrics",
+      "title": "Job efficiency metrics",
+      "level": 3
+    },
+    {
+      "id": "node-health-scoring",
+      "title": "Node health scoring",
+      "level": 3
+    },
+    {
+      "id": "capacity-planning-metrics",
+      "title": "Capacity planning metrics",
+      "level": 3
+    },
+    {
+      "id": "reference-observability-stack",
+      "title": "Reference observability stack",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-utilization-collapse-friday-afternoon",
+      "title": "Scenario: utilization collapse Friday afternoon",
+      "level": 3
+    },
+    {
+      "id": "scenario-high-success-rate-but-poor-model-throughput",
+      "title": "Scenario: high success rate but poor model throughput",
+      "level": 3
+    },
+    {
+      "id": "scenario-repeated-job-failures-on-small-node-subset",
+      "title": "Scenario: repeated job failures on small node subset",
+      "level": 3
+    },
+    {
+      "id": "scenario-queue-wait-slo-violated-but-utilization-moderate",
+      "title": "Scenario: queue wait SLO violated but utilization moderate",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "must-have-dashboards",
+      "title": "Must-have dashboards",
+      "level": 3
+    },
+    {
+      "id": "alert-examples",
+      "title": "Alert examples",
+      "level": 3
+    },
+    {
+      "id": "useful-derived-metrics",
+      "title": "Useful derived metrics",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

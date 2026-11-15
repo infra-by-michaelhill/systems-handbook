@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-workload-isolation",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/workload-isolation",
+  "pagePath": "compute-platforms/workload-isolation.md",
+  "title": "Workload Isolation",
+  "estimatedDuration": "14m",
+  "script": "Two GPU training jobs share a node. Both got their requested GPU count. Both are running. And both are periodically 30 percent slower than they should be. The GPUs are not the problem. The problem is everything they share: CPU cores, memory bandwidth, NIC queues, and the parallel filesystem underneath. That scenario is the reason isolation exists as a first-class platform concern, and it is the reason that GPU device assignment alone is not the same thing as strong multi-tenant isolation.\n\nIsolation in compute clusters has three goals that are easy to conflate but important to separate. Performance isolation prevents one job from stealing shared bottleneck capacity unpredictably. Security isolation prevents one tenant from reading or influencing another tenant's data or processes. Accounting isolation ensures that actual usage can be measured and enforced for quota and chargeback. No single mechanism solves all three. Isolation is layered, and the layers interact.\n\nLet me walk through the layers, because understanding which layer is failing is the diagnostic skill that matters most. The first layer is CPU and memory isolation through cgroup v2. The critical controls are cpuset.cpus and cpuset.mems for binding execution and memory locality, memory.max for hard memory caps, and cpu.max for CPU bandwidth control. For GPU jobs, the best practice is to pin CPU threads and memory to the NUMA domain nearest the assigned GPUs and NIC. Why? Because a dataloader running on a remote NUMA socket has to cross the interconnect for every memory access, which creates latency spikes that show up as periodic stalls in the training loop. Cross-socket memory traffic for dataloaders and communication threads is one of the most common sources of those mysterious periodic slowdowns that look like model problems but are actually placement problems.\n\nGPU isolation is where the decisions get sharp. Device assignment through CUDA_VISIBLE_DEVICES prevents accidental use of unallocated GPUs, but it is a software boundary, not a hardware one. For actual hardware-enforced isolation, you need MIG — Multi-Instance GPU. MIG splits supported GPUs into isolated compute and memory instances with hardware-enforced boundaries. Memory is fully isolated: one MIG instance literally cannot observe another's memory state. That makes MIG the right choice for multi-tenant inference where tenants are not mutually trusted. But MIG has real costs. Partition sizes are fixed at configuration time, and reconfiguring requires draining the GPU. Large monolithic training jobs that need the full GPU cannot be sliced.\n\nMPS — Multi-Process Service — takes the opposite approach. It allows multiple clients to share a GPU execution context path, which is good for small inference kernels and throughput consolidation. But MPS does not provide memory isolation. GPU memory is not cleared between MPS client contexts. A process can read memory written by a prior tenant in the same MPS session. That means MPS is unsafe for confidential multi-tenant workloads. Use it only when all tenants sharing a GPU are mutually trusted. There is also a blast-radius problem: an MPS server crash kills all client processes sharing that GPU.\n\nMemory sanitization between jobs is a detail that sounds minor but creates both security and correctness risks. For non-MIG workloads, GPU memory from a completed job persists until the device context is destroyed. CUDA context teardown does not guarantee scrub of device-visible memory. Prolog and epilog scripts must explicitly reset GPU state between allocations. Missing cleanup is both a security risk — the prior job's data is readable — and a correctness risk, because stale allocations can affect subsequent job behavior in subtle ways.\n\nNetwork isolation matters more than most teams expect. InfiniBand partition keys segment communication domains on the fabric. SR-IOV provides hardware-enforced NIC function separation. Network namespaces give per-workload stack isolation at the OS level. And separating traffic classes — storage traffic from training collective traffic, for example — reduces interference that shows up as collective latency jitter. Without traffic separation, a checkpoint storm writing to the parallel filesystem can saturate the same NIC queues that NCCL is using for gradient reduction, and the training job slows down even though its GPUs are fine.\n\nStorage isolation is the layer teams think about last and regret first. Per-job scratch directories with cleanup guarantees and size controls, per-user and per-project quotas on shared filesystems, and careful permission models are the basic controls. But the real issue is not capacity. It is metadata pressure. A shared parallel filesystem can handle enormous aggregate bandwidth and still collapse under a metadata storm from one tenant doing millions of small-file operations. That interference affects every other tenant on the filesystem, and it looks like a platform problem even though it is an isolation failure.\n\nContainer and environment isolation in HPC follows different patterns than cloud. Singularity and Apptainer use a user-identity execution model and are widely adopted. Enroot with Pyxis provides a lightweight container path integrated with scheduler workflows, common in GPU clusters. Spack handles environment and version isolation without full containerization. The choice depends on security posture, reproducibility needs, and performance overhead tolerance.\n\nHere is the tradeoff that makes isolation a design problem rather than a checkbox. Stronger isolation reduces accidental interference and improves blame clarity, but it can lower utilization because resources cannot be shared as flexibly. Weaker isolation improves packing until noisy neighbors, hidden contention, and hard-to-explain regressions make the cluster feel random and untrusted. The design question is not maximum isolation or maximum packing. It is which contention surfaces actually hurt your workloads, and how much utilization are you willing to trade for predictability.\n\nThe operational test is concrete. If accounting says workloads are separate but latency, bandwidth, or training throughput says otherwise, the isolation model is only nominal. The fix is to verify isolation with evidence: co-located job slowdown correlation, NUMA remote-memory access rates, NIC queue drops by tenant, and shared filesystem per-tenant IOPS. Those signals tell you whether the boundaries you configured are actually doing their job.",
+  "sections": [
+    {
+      "title": "Three Goals That Need Different Layers",
+      "text": "Performance, security, and accounting isolation are separate concerns solved by different mechanisms. GPU device assignment alone covers only a fraction of the surface.",
+      "startPercent": 0
+    },
+    {
+      "title": "CPU And Memory Pinning Prevents Silent Interference",
+      "text": "Cross-NUMA memory traffic from dataloaders and communication threads causes periodic stalls that look like model problems but are actually placement failures.",
+      "startPercent": 13
+    },
+    {
+      "title": "MIG Versus MPS: Hardware Versus Software GPU Sharing",
+      "text": "MIG provides hardware-enforced memory isolation for multi-tenant inference. MPS shares execution context without memory isolation and is unsafe for untrusted tenants.",
+      "startPercent": 26
+    },
+    {
+      "title": "Memory Sanitization Between Jobs",
+      "text": "GPU memory persists after job completion unless explicitly reset. Missing cleanup is both a security risk and a correctness risk that prolog and epilog scripts must handle.",
+      "startPercent": 42
+    },
+    {
+      "title": "Network And Storage Isolation Create Blast Radius",
+      "text": "Unseparated traffic classes let checkpoint storms interfere with collectives. Metadata pressure from one tenant can collapse a shared filesystem for everyone.",
+      "startPercent": 55
+    },
+    {
+      "title": "The Isolation-Utilization Tradeoff",
+      "text": "Stronger boundaries reduce interference but lower packing flexibility. The design question is which contention surfaces actually hurt your workloads.",
+      "startPercent": 74
+    },
+    {
+      "title": "Verify Isolation With Evidence",
+      "text": "Co-located slowdown correlation, NUMA access rates, NIC queue drops, and per-tenant IOPS prove whether configured boundaries are actually working.",
+      "startPercent": 88
+    }
+  ]
+}

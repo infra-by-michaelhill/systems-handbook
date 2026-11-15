@@ -1,0 +1,133 @@
+{
+  "id": "linux/monitoring",
+  "topic": "linux",
+  "pageId": "linux/monitoring",
+  "pagePath": "linux/monitoring.md",
+  "title": "Linux Monitoring",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "How do you determine if a host is CPU-bound, memory-bound, disk-bound, or network-bound using only steady-state telemetry?",
+    "What does `MemAvailable` mean operationally, and why is it usually more useful than `MemFree`?",
+    "Why can disk `%util` look low while latency is still bad on SSD/NVMe systems?",
+    "How do you combine USE (infrastructure) and RED (service) to avoid false root-cause conclusions?",
+    "Which metrics distinguish high utilization from true saturation?",
+    "How do you detect cgroup CPU throttling versus genuine CPU shortage?",
+    "Why are PSI metrics often better early-warning signals than utilization alone?",
+    "How do you detect FD/socket exhaustion before it causes outages?",
+    "What baseline and percentile strategy should you use before setting alerts?",
+    "Which node-level metrics should always be present for AI/HPC/quant cluster health dashboards?"
+  ],
+  "rawMarkdown": "# Linux Monitoring\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. How do you determine if a host is CPU-bound, memory-bound, disk-bound, or network-bound using only steady-state telemetry?\n2. What does `MemAvailable` mean operationally, and why is it usually more useful than `MemFree`?\n3. Why can disk `%util` look low while latency is still bad on SSD/NVMe systems?\n4. How do you combine USE (infrastructure) and RED (service) to avoid false root-cause conclusions?\n5. Which metrics distinguish high utilization from true saturation?\n6. How do you detect cgroup CPU throttling versus genuine CPU shortage?\n7. Why are PSI metrics often better early-warning signals than utilization alone?\n8. How do you detect FD/socket exhaustion before it causes outages?\n9. What baseline and percentile strategy should you use before setting alerts?\n10. Which node-level metrics should always be present for AI/HPC/quant cluster health dashboards?\n\n## Mental Model\nThis page is about steady-state visibility, not incident response.\n\n- Use USE for infrastructure resources.\n- Use RED for service endpoints.\n- Monitor both simultaneously, because service symptoms can be caused by host saturation and host metrics can be healthy while service-level latency is degraded.\n\nFor monitoring design, every metric should answer one of three questions:\n\n1. Is the resource busy? (utilization)\n2. Is work queued waiting? (saturation)\n3. Are requests failing/corrupting? (errors)\n\n## Control Flow / Architecture\nMonitoring pipeline for production systems:\n\n1. Inventory resources per host and per cgroup/workload.\n2. Instrument USE metrics per resource class (CPU, memory, disk, network, PCIe, FDs).\n3. Instrument RED metrics per service endpoint.\n4. Establish known-good baselines (time-of-day and workload-phase aware).\n5. Alert first on saturation/error, then on utilization drift.\n6. Track percentiles and distributions (p50/p99/p999), not only averages.\n\nInterpretation order:\n\n1. Service RED breach detected.\n2. Check host/cgroup USE for saturation or errors.\n3. If USE is clean, inspect application-level bottlenecks; if USE is bad, prioritize constrained resource.\n\n## Internal Mechanics\n### 1) USE Method (formal definition)\nUSE = Utilization, Saturation, Errors for every resource.\n\nDefinitions:\n\n- Utilization: percent busy or percent capacity used.\n- Saturation: queued work because resource is already busy.\n- Errors: failed operations or corrected/uncorrected fault events.\n\nResources to include by default:\n\n- CPUs\n- memory\n- disk I/O\n- network interfaces\n- bus/interconnect (for example PCIe)\n- file descriptors/sockets\n\nApplied examples:\n\n| Resource | Utilization | Saturation | Errors |\n|---|---|---|---|\n| CPU | `%usr + %sys + %irq + %softirq` | run queue length (`vmstat r`, `nr_running`) | machine-check/ECC, scheduler anomalies |\n| Memory | used ratio, anon/file pressure | swap in/out, reclaim stalls, PSI memory | OOM kills, allocation failures |\n| Disk | device busy time, throughput | `await`, queue depth, writeback pressure | I/O errors, timeouts, media failures |\n| Network | link throughput, packets/s | softnet backlog, socket queues | drops, CRC/frame errors, retransmits |\n| PCIe | lane bandwidth usage, link width/speed occupancy | queueing in device/driver path | AER errors, corrected/uncorrected PCIe faults |\n| FDs | open FDs vs limits | near-limit growth, socket state buildup | `EMFILE`/`ENFILE`, accept/open failures |\n\nPractical triage rule:\n\n- Workflow: list all resources, measure all three (U/S/E), triage highest-utilization resource first, then confirm with saturation and error evidence.\n- High utilization without saturation or errors may still be healthy.\n\nPCIe/bus observability examples (platform-dependent):\n\n```bash\nlspci -vv\ndmesg | rg -i 'pcie|aer|ecc'\n# GPU platforms (example)\nnvidia-smi --query-gpu=timestamp,name,pcie.link.gen.current,pcie.link.width.current,ecc.errors.uncorrected.total --format=csv\n```\n\n### 2) RED Method (service-level complement)\nRED = Rate, Errors, Duration.\n\n- Rate: requests/operations per second.\n- Errors: failed requests by class.\n- Duration: latency distribution (p50/p95/p99/p999).\n\nUse RED for APIs/jobs; use USE for host/cgroup resources. Treat them as complementary lenses.\n\n### 3) CPU monitoring\nCore metrics:\n\n- `%usr`, `%sys`, `%iowait`, `%steal` (VM), `%irq`, `%softirq`, `%idle`\n\nCore commands:\n\n```bash\nvmstat 1\nmpstat -P ALL 1\npidstat 1\ntop\n```\n\nRun queue and load:\n\n- `vmstat` `r` column: runnable tasks right now.\n- `/proc/loadavg`: 1/5/15 minute load averages.\n- per-CPU runnable trends from scheduler stats (`nr_running` via scheduler interfaces/tracing).\n\nImportant interpretation:\n\n- `%iowait` is CPU idle while tasks wait on I/O, not direct proof CPU is overloaded.\n- `%steal` means hypervisor took CPU time from guest; common in noisy shared virtualized environments.\n\nRaw source:\n\n- `/proc/stat` exposes cumulative CPU times in jiffies (`USER_HZ` typically 100).\n\n### 4) Memory monitoring\nKey `/proc/meminfo` fields:\n\n- `MemTotal`: total RAM\n- `MemFree`: truly unused pages\n- `MemAvailable`: estimated memory available without swapping\n- `Cached`: page cache\n- `Buffers`: block-device metadata buffers\n- `Dirty`: pages waiting for writeback\n- `Writeback`: pages currently being written\n- `SReclaimable`: reclaimable slab (for example dentries/inodes)\n- `AnonHugePages`: THP usage\n\nSwap usage:\n\n- `SwapUsed` is derived (`SwapTotal - SwapFree`). Active non-trivial swap in low-latency workloads is usually a warning sign.\n\nCommands:\n\n```bash\nfree -h\nvmstat 1\ncat /proc/meminfo\n```\n\nInterpretation notes:\n\n- Use `free -h` `available`, not `free`, for practical headroom.\n- `vmstat` `si/so` indicates swap in/out pressure.\n- `vmstat` `bi/bo` gives block input/output activity context.\n\nPSI (Pressure Stall Information):\n\n- `/proc/pressure/memory`\n- `/proc/pressure/cpu`\n- `/proc/pressure/io`\n\nSemantics:\n\n- `some`: at least one task stalled.\n- `full`: all non-idle tasks stalled.\n- `avg10/avg60/avg300`: moving average stall percentages.\n\n### 5) Disk monitoring\nPrimary command:\n\n```bash\niostat -xz 1\n```\n\nKey fields:\n\n- `r/s`, `w/s`, `rkB/s`, `wkB/s`\n- `await`, `r_await`, `w_await`\n- `%util`\n\nInterpretation:\n\n- `%util` is busy time, not queue depth.\n- On SSD/NVMe, saturation can occur before `%util` reaches 100%; latency (`await`) and queueing behavior are stronger signals.\n\nAdditional sources:\n\n- `/proc/diskstats`: raw counters for reads/writes/service and queue time.\n- `df -h`: capacity exhaustion.\n- `df -i`: inode exhaustion (can cause `ENOSPC` even with free bytes).\n- `Dirty` + `Writeback` from `/proc/meminfo`: sustained elevation suggests writeback pressure and possible stall risk.\n\n### 6) Network monitoring\nCore commands:\n\n```bash\nip -s link\ncat /proc/net/softnet_stat\nethtool -S eth0\nss -s\ncat /proc/net/dev\n```\n\nSignals:\n\n- `ip -s link`: interface bytes/packets/errors/drops.\n- `softnet_stat`: per-CPU softirq processing, drops, `time_squeeze` (budget exhaustion).\n- `ethtool -S`: driver/hardware counters (`tx_timeout`, `rx_missed_errors`, etc.).\n- `ss -s`: socket state summary (including TCP state pressure).\n- `iftop`, `nethogs`: bandwidth views (host-level and per-process perspectives).\n\n### 7) File descriptor and socket monitoring\nFD pressure appears as availability failures long before CPU saturates.\n\nKey sources:\n\n```bash\ncat /proc/sys/fs/file-nr\ncat /proc/<pid>/limits\nss -s\nlsof -u <user> | wc -l\n```\n\nWhat to watch:\n\n- system-wide open files vs max (`file-nr`).\n- per-process `Max open files` (`RLIMIT_NOFILE`).\n- socket state growth (`TIME_WAIT`, `CLOSE_WAIT`, `ESTAB` trends).\n\n### 8) Kernel memory and reclaim metrics via `/proc/vmstat`\nHigh-signal fields:\n\n- `pgfault`, `pgmajfault`: minor/major page faults\n- `pswpin`, `pswpout`: swap traffic\n- `pgsteal_kswapd`, `pgscan_kswapd`: background reclaim pressure\n- `nr_dirty`, `nr_writeback`: dirty/writeback page counts\n- `allocstall`: direct reclaim stalls (latency risk)\n- `oom_kill`: OOM kill events\n\nInterpret deltas over time, not absolute counters.\n\n### 9) cgroup-level monitoring\nHost averages hide tenant-level contention; always monitor by cgroup for clustered workloads.\n\nCPU:\n\n```bash\ncat /sys/fs/cgroup/<group>/cpu.stat\n```\n\nKey fields:\n\n- `usage_usec`\n- `throttled_usec`\n- `nr_throttled`\n\nMemory:\n\n```bash\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.events\n```\n\nLook for `oom` and `oom_kill` increments.\n\nI/O:\n\n```bash\ncat /sys/fs/cgroup/<group>/io.stat\n```\n\nKey fields include `rbytes`, `wbytes`, `rios`, `wios`.\n\nPer-cgroup PSI:\n\n```bash\ncat /sys/fs/cgroup/<group>/cpu.pressure\ncat /sys/fs/cgroup/<group>/memory.pressure\ncat /sys/fs/cgroup/<group>/io.pressure\n```\n\n### 10) Baselines and anomaly detection\nBaseline discipline:\n\n1. Record metrics during known-good windows (including batch peaks, checkpoint phases, model load/unload cycles).\n2. Separate baseline by role (inference nodes, training nodes, storage gateways, control planes).\n3. Alert on sustained deviation from baseline, not single-point spikes.\n\nUse percentiles:\n\n- Track p50/p95/p99/p999 for latency and queueing.\n\nUseful saturation-oriented alert thresholds (starting points):\n\n- run queue `r > 2 * nCPU` sustained\n- swap usage > 0 for latency-sensitive workloads\n- disk `await` > ~10 ms (HDD) or > ~1 ms (NVMe), sustained and workload-adjusted\n- rising PSI `some/full` even when utilization looks moderate\n\n### 11) Essential monitoring tools reference\n```bash\nvmstat 1           # CPU, memory, swap, I/O summary\niostat -xz 1       # disk I/O detail\nmpstat -P ALL 1    # per-CPU breakdown\npidstat 1          # per-process CPU/memory/I/O\nsar -n DEV 1       # network interface stats (sysstat)\nsar -B 1           # paging stats\ndstat              # combined dashboard\nnmon               # interactive resource monitor\natop               # system + process resource accounting\n```\n\n## Operational Relevance\n- AI and GPU clusters: per-cgroup CPU throttling, memory pressure, and PCIe/network contention directly affect throughput and tail latency.\n- HPC and quant workloads: tiny queueing increases can violate SLOs even at moderate average utilization.\n- Distributed systems: steady-state saturation in one dependency tier appears as latency in another tier; USE + RED correlation prevents misattribution.\n- Capacity planning: baseline + percentile tracking gives safer headroom targets than average utilization.\n\n## Debugging / Failure Scenarios\nThis page is steady-state focused; use [debugging.md](../linux/debugging.md) for incident forensics.\n\nMonitoring-driven scenarios:\n\n1. Rising RED latency with stable rate:\n   - Check cgroup CPU throttling and PSI before scaling.\n2. CPU utilization high but latency stable:\n   - If run queue and PSI are low, system may be healthy at high load.\n3. Memory \"free\" near zero:\n   - If `MemAvailable` is healthy and swap is quiet, no immediate memory incident.\n4. Disk `%util` moderate but p99 latency rising:\n   - Prioritize `await`/queueing and writeback pressure over `%util`.\n5. Network throughput stable but request errors rising:\n   - Inspect error/drops counters (`ip -s link`, `ethtool -S`, `softnet_stat`).\n\n## Observability\nRecommended dashboard composition:\n\n1. Host USE panels: CPU, memory, disk, network, FD, PCIe.\n2. Cgroup USE panels: `cpu.stat`, `memory.current/events`, `io.stat`, cgroup PSI.\n3. Service RED panels: rate, error, duration percentiles.\n4. Cross-layer overlays: RED latency against host/cgroup saturation metrics.\n5. Error panels: NIC/disk/kernel/OOM counters and trend derivatives.\n\nMinimal always-on export set:\n\n```bash\ncat /proc/stat\ncat /proc/loadavg\ncat /proc/meminfo\ncat /proc/vmstat\ncat /proc/diskstats\ncat /proc/net/dev\ncat /proc/net/softnet_stat\ncat /proc/sys/fs/file-nr\n```\n\nFor AI/HPC platforms, add hardware telemetry for PCIe/ECC/accelerator counters via vendor tooling and node exporters.\n\n## References\n- Brendan Gregg USE Method: https://www.brendangregg.com/usemethod.html\n- Brendan Gregg Linux Performance page and tools poster links: https://www.brendangregg.com/linuxperf.html and https://www.brendangregg.com/Perf/linux_observability_tools.png\n- Kernel `/proc` documentation (`meminfo`, `vmstat`, etc.): https://docs.kernel.org/filesystems/proc.html\n- Kernel PSI documentation: https://docs.kernel.org/accounting/psi.html\n- Facebook Engineering on production memory pressure and oomd (PSI context): https://engineering.fb.com/2018/07/19/production-engineering/oomd/\n- `vmstat(8)` man page: https://man7.org/linux/man-pages/man8/vmstat.8.html\n- `iostat(1)` man page: https://man7.org/linux/man-pages/man1/iostat.1.html\n- `mpstat(1)` man page: https://man7.org/linux/man-pages/man1/mpstat.1.html\n- `sar(1)` man page: https://man7.org/linux/man-pages/man1/sar.1.html\n- `pidstat(1)` man page: https://man7.org/linux/man-pages/man1/pidstat.1.html\n- Netflix Tech Blog performance posts: https://netflixtechblog.com/tagged/performance\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux Monitoring on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux Monitoring is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux Monitoring is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-use-method-formal-definition",
+      "title": "1) USE Method (formal definition)",
+      "level": 3
+    },
+    {
+      "id": "2-red-method-service-level-complement",
+      "title": "2) RED Method (service-level complement)",
+      "level": 3
+    },
+    {
+      "id": "3-cpu-monitoring",
+      "title": "3) CPU monitoring",
+      "level": 3
+    },
+    {
+      "id": "4-memory-monitoring",
+      "title": "4) Memory monitoring",
+      "level": 3
+    },
+    {
+      "id": "5-disk-monitoring",
+      "title": "5) Disk monitoring",
+      "level": 3
+    },
+    {
+      "id": "6-network-monitoring",
+      "title": "6) Network monitoring",
+      "level": 3
+    },
+    {
+      "id": "7-file-descriptor-and-socket-monitoring",
+      "title": "7) File descriptor and socket monitoring",
+      "level": 3
+    },
+    {
+      "id": "8-kernel-memory-and-reclaim-metrics-via-procvmstat",
+      "title": "8) Kernel memory and reclaim metrics via `/proc/vmstat`",
+      "level": 3
+    },
+    {
+      "id": "9-cgroup-level-monitoring",
+      "title": "9) cgroup-level monitoring",
+      "level": 3
+    },
+    {
+      "id": "10-baselines-and-anomaly-detection",
+      "title": "10) Baselines and anomaly detection",
+      "level": 3
+    },
+    {
+      "id": "11-essential-monitoring-tools-reference",
+      "title": "11) Essential monitoring tools reference",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

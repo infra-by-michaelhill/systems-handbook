@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-foundations",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/foundations",
+  "pagePath": "software-engineering/foundations.md",
+  "title": "Software Engineering Foundations",
+  "estimatedDuration": "7m",
+  "script": "Reliable Python engineering is mostly disciplined state management around a small set of primitives. Names bind to objects, so rebinding and mutation are different operations. Containers encode meaning and cost model. Side effects such as files, subprocesses, clocks, and environment reads should stay explicit rather than leaking through the whole codebase.\n\nThat matters because most painful bugs in systems tooling are not exotic. They are shared mutable defaults, the wrong container for the workload, hidden I O inside logic that looked pure, or utilities whose data flow is so tangled that nobody can predict failure behavior. A small durable tool usually has a simple shape: parse inputs, transform data, cross boundaries at named edges, and return useful errors.\n\nThe point of this foundation is to make the rest of the section mechanical. If mutation, iteration, exceptions, and basic runtime cost feel obvious, higher-level algorithm and tooling patterns become much easier to reason about.",
+  "sections": [
+    {
+      "title": "Names Objects And Boundaries",
+      "text": "Python correctness starts with understanding object identity, mutation, and where side effects enter the program.",
+      "startPercent": 0
+    },
+    {
+      "title": "Containers Encode Meaning And Cost",
+      "text": "Choosing the right sequence, mapping, or queue primitive affects both readability and runtime behavior in real tools.",
+      "startPercent": 38
+    },
+    {
+      "title": "Small Tool Shape",
+      "text": "Durable utilities parse explicit state, keep transforms clear, and push files, subprocesses, and other effects to named edges.",
+      "startPercent": 73
+    }
+  ]
+}

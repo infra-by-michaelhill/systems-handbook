@@ -1,0 +1,121 @@
+{
+  "id": "sre/capacity-planning",
+  "topic": "sre",
+  "pageId": "sre/capacity-planning",
+  "pagePath": "sre/capacity-planning.md",
+  "title": "Capacity Planning",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "sre/foundations.md"
+  ],
+  "keyQuestions": [
+    "Your cluster is at 85% GPU utilization. Is this good or bad, and what additional information do you need?",
+    "A new model launch will require 3× current inference traffic within 90 days. GPU lead time is 4 months. What options do you have?",
+    "Little's Law: a training scheduler processes 100 job submissions per day, each taking an average of 2 days to complete. How many jobs are in the system at steady state?",
+    "A storage system is at 70% capacity and growing 5% per month. It takes 8 weeks to provision additional storage. When do you need to order more storage?"
+  ],
+  "rawMarkdown": "# Capacity Planning\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. Your cluster is at 85% GPU utilization. Is this good or bad, and what additional information do you need?\n2. A new model launch will require 3× current inference traffic within 90 days. GPU lead time is 4 months. What options do you have?\n3. Little's Law: a training scheduler processes 100 job submissions per day, each taking an average of 2 days to complete. How many jobs are in the system at steady state?\n4. A storage system is at 70% capacity and growing 5% per month. It takes 8 weeks to provision additional storage. When do you need to order more storage?\n\n## Mental Model\n\nCapacity planning is a predictive discipline. Its goal is to never run out of capacity in a way that surprises the team. Reactive capacity expansion — ordering GPUs after the cluster is full — is a reliability failure, not just an operational inconvenience, because lead times often exceed the planning horizon.\n\nThe practical mechanics: measure current utilization, model demand growth, know the provisioning lead time, apply a headroom policy, and set an alert threshold that triggers procurement before the headroom is breached. This sounds simple; the failure mode is that all four inputs are known only imprecisely.\n\n## Control Flow / Architecture\n\n### Capacity planning cycle\n\n```\nMeasure utilization (continuous)\n    │\n    ▼\nModel demand growth (monthly)\n    ├─ Historical trend extrapolation\n    ├─ Product roadmap events (model launches, traffic spikes)\n    └─ Worst-case scenario (2× baseline)\n    │\n    ▼\nCalculate headroom depletion date\n    headroom_months = (capacity × (1 - target_utilization) - current_demand) / monthly_growth\n    │\n    ▼\nCompare to provisioning lead time\n    if headroom_months < lead_time_months + 1: ORDER NOW\n    │\n    ▼\nProcurement decision\n```\n\n## Internal Mechanics\n\n### 1. The 85% GPU utilization question\n\nWhether 85% GPU utilization is good or bad depends on what \"utilization\" measures and the context:\n\n**If it means compute utilization** (GPU is doing useful work 85% of the time):\n- This is excellent for a batch workload with predictable arrival rates.\n- For a real-time inference service, 85% is dangerously high: the queuing model (M/M/1) predicts that at ρ = 0.85, average queue length = ρ/(1-ρ) = 5.7. A single surge to 90% brings queue length to 9. Latency becomes unpredictable.\n- For training clusters: 85% cluster-level compute utilization is good. Individual GPU utilization within a training job should be > 90% for the job to be cost-effective.\n\n**Additional information needed**:\n- **What is the distribution?** A cluster at 85% average with 40% variance means some nodes are at 100% and some are idle — fragmentation, not just utilization.\n- **What is the trend?** 85% growing at 5%/month means you're at the provisioning threshold now. 85% flat for 6 months means you have time.\n- **Is this peak or average?** 85% average with 100% peak means SLO breaches are already occurring.\n- **What does it cost to be wrong?** For inference: 85% utilization means low latency headroom; a traffic spike will cause queuing. For training: 85% means jobs are usually schedulable; a large job submission might have to queue.\n\n**Rule of thumb headroom by workload**:\n| Workload | Safe utilization ceiling |\n|---|---|\n| Real-time inference (latency-sensitive) | 60–70% |\n| Interactive training scheduler | 70–80% |\n| Batch training / offline jobs | 80–90% |\n| Storage systems | 60–70% |\n| Network links | 40–60% |\n\nAnother useful planning split:\n- stateless services usually want `30-50%` headroom above expected peak\n- stateful systems usually want `50-100%` headroom because failover, rebuild, and migration events consume capacity exactly when you are already stressed\n\n### 2. Little's Law\n\n**Formula**: `L = λ × W`\n\n- `L`: average number of items in the system (queue + being served)\n- `λ`: average arrival rate\n- `W`: average time an item spends in the system\n\n**Training scheduler example**:\n- `λ` = 100 jobs/day\n- `W` = 2 days (average job duration)\n- `L = 100 × 2 = 200 jobs` in steady state\n\nThis means the cluster needs enough capacity to have 200 jobs in flight simultaneously, not just to process 100 per day. If the cluster can only run 100 jobs at a time and 200 are in the system, 100 are queued at any given time, adding 1 day of average wait time.\n\n**Practical use**: if the queue is growing (L is increasing over time), either `λ` is increasing, `W` is increasing, or both. To drain the queue, you must either reduce arrivals (reject/defer jobs) or increase capacity (reduce W by adding GPUs, or reduce job duration via efficiency).\n\n**Inference API example**:\n- Request arrival rate: `λ` = 1,000 req/s\n- Average latency: `W` = 200 ms = 0.2 s\n- Active requests in the system: `L = 1,000 × 0.2 = 200 concurrent requests`\n\nThis tells you the required concurrency headroom. If the server can only handle 150 concurrent requests, you are already saturated.\n\n### 3. M/M/1 queueing model and the 80% ceiling\n\nThe M/M/1 model: single server, Poisson arrivals, exponential service times.\n\nAt utilization ρ:\n```\nAverage queue length (items waiting):    Lq = ρ² / (1 - ρ)\nAverage total items in system:           L  = ρ / (1 - ρ)\nAverage wait time in queue:              Wq = ρ / (μ × (1 - ρ))\n```\n\n| Utilization (ρ) | Avg items in system (L) | Queue amplification |\n|---|---|---|\n| 0.50 (50%) | 1.0 | 2× service time |\n| 0.70 (70%) | 2.3 | 3.3× service time |\n| 0.80 (80%) | 4.0 | 5× service time |\n| 0.85 (85%) | 5.7 | 6.7× service time |\n| 0.90 (90%) | 9.0 | 10× service time |\n| 0.95 (95%) | 19.0 | 20× service time |\n\nThe non-linearity above 70–80% is why the practical ceiling is 70–80% for latency-sensitive systems. At 90%, a brief burst to 95% multiplies queue depth by 2× instantly.\n\n### 4. GPU cluster capacity math\n\n**Total available GPU-hours per month**:\n```\nGross capacity = num_GPUs × 24 hr/day × 30 days/month\n                = 1,000 GPUs × 720 hr = 720,000 GPU-hours\n\nDeductions:\n  Maintenance windows:  ~5% = 36,000 GPU-hours\n  Failure/unhealthy:    ~3% = 21,600 GPU-hours (industry range: 2–5%)\n  Scheduling fragment.: ~10% = 72,000 GPU-hours (small jobs leave gaps)\n\nNet available = 720,000 - 36,000 - 21,600 - 72,000 = 590,400 GPU-hours\n\nHeadroom policy (20%): usable = 590,400 × 0.80 = 472,320 GPU-hours/month\n```\n\n**Demand model**:\n```\nCurrent demand: 400,000 GPU-hours/month\nMonthly growth: 15% (compounding)\n\nMonth  Demand (GPU-hours)  Headroom remaining\n  0    400,000             72,320 (15%)\n  1    460,000             12,320 (2.6%) ← ordering deadline passed\n  2    529,000             -56,680 (over capacity)\n```\n\nWith 4-month GPU lead time, you need to order at or before month 0 to have capacity available at month 4 when demand of ~700,000 will exceed current capacity.\n\n### 5. The 3× inference traffic growth scenario\n\nIf a new model launch requires 3× current inference traffic in 90 days and GPU lead time is 4 months:\n\n**Options, in order of feasibility**:\n\n1. **Cloud burst (immediate, expensive)**: provision on-demand cloud GPUs for the delta between current capacity and 3× demand. Cost is typically 2–5× the equivalent on-premises cost, but the capacity is available within hours.\n\n2. **Reserved cloud instances (medium-term, moderate cost)**: if the growth is expected to be sustained, commit to 1-year reserved GPU instances in the cloud. Available within days. 30–40% cheaper than on-demand. Appropriate for sustained growth.\n\n3. **Model optimization (reduces demand, parallel to procurement)**: reduce GPU requirements per inference request through quantization (FP8/INT8 reduces memory and compute by 2–4×), speculative decoding (increases throughput), or distillation (smaller model). This reduces how many GPUs are needed rather than adding more GPUs.\n\n4. **Traffic shaping (reduces peak demand)**: implement request queuing and admission control. Shed non-SLA traffic first. This is a risk management measure, not a capacity solution.\n\n5. **Delay the launch (if feasible)**: if the launch can wait until GPU procurement completes (~4 months), plan for it. This is the correct answer only if the business timeline allows it.\n\n**Pragmatic combination**: cloud burst for the launch window (weeks 0–8 of growth); reserved instances or on-premises procurement for sustained demand (months 3+). Model optimization runs in parallel to reduce the final hardware requirement.\n\nLead-time calibration:\n- cloud scale-out is usually minutes to hours\n- reserved cloud capacity is usually days\n- on-prem GPU procurement is usually months, commonly `3-9 months` for constrained hardware classes\n\n### 6. Storage capacity planning and the provisioning deadline\n\n**Storage growth example**:\n- Current: 70% of capacity = 70 TB of 100 TB\n- Monthly growth: 5% of current usage = ~3.5 TB/month\n- Provisioning lead time: 8 weeks = 2 months\n- Target utilization ceiling: 80% = 80 TB\n\n**Calculation**:\n```\nAvailable headroom before ceiling: 80 TB - 70 TB = 10 TB\nMonthly growth: 3.5 TB/month\nMonths to ceiling: 10 / 3.5 = 2.86 months ≈ 8.6 weeks\n\nMust order by: today + (8.6 weeks) - (8 weeks lead time) = 0.6 weeks from now\n```\n\n**Answer: order storage this week.**\n\nThe general formula:\n```\norder_by = (ceiling - current_usage) / monthly_growth - lead_time_months\n```\n\nIf `order_by` is negative, you are already late.\n\n**Storage headroom is asymmetric**: running out of compute causes job queuing (recoverable). Running out of storage causes write failures that can corrupt in-flight data, crash applications, and require emergency data migrations. Apply more conservative headroom (30–40%) to storage than to compute.\n\n### 7. Validate the model at `~120%` projected peak\n\nA capacity model that only explains average load is not useful. Before trusting it, run load tests or replay tests at about `120%` of projected peak demand.\n\nThis serves two purposes:\n- it finds the actual failure mode before users do\n- it validates whether the bottleneck is the one your spreadsheet assumed\n\nIf the system fails well below modeled capacity, the likely problem is not arithmetic. It is usually one of:\n- correlated bottlenecks that were treated as independent\n- a hidden control-plane limit\n- fragmentation or skew\n- recovery behavior that collapses before the steady-state limit\n\n## Operational Relevance\n\n- **Capacity planning is not optional for AI infrastructure.** GPU procurement lead times are 3–6 months. Teams that plan reactively regularly find themselves constrained by hardware availability 6 months after their demand signal was obvious.\n- **Track demand separately from capacity.** A dashboard showing only utilization hides whether you are on a growth trajectory or stable. Track demand growth rate as a separate metric.\n- **Model launches are discontinuous demand events.** A model that goes from internal testing to external traffic can generate 10× or 100× the previous traffic in days. Capacity planning for model launches must happen before the launch is confirmed, not after.\n\n## Debugging / Failure Scenarios\n\n### Scenario: Cluster appears to have capacity but jobs are queuing\n\nA cluster at 75% utilization but with a growing job queue. Common causes:\n1. **Fragmentation**: no single node has enough available GPUs for the next job. A cluster with 100 nodes at 75% utilization may have no contiguous 8-GPU slots available if all running jobs use 7 GPUs.\n2. **Topology constraints**: distributed training jobs require nodes in the same InfiniBand pod. Available GPUs exist, but not in the same IB domain.\n3. **Memory fragmentation**: GPU memory is available but not in the right sizes for the next job.\n4. **Scheduler inefficiency**: the scheduler is not bin-packing efficiently.\n\n**Diagnosis**: `kubectl describe nodes` to see actual GPU availability per node; compare to job requirements. Check scheduler logs for rejection reasons.\n\n### Scenario: capacity plan looked safe, but the incident still ran out of headroom\nCommon causes:\n1. The plan was built on average demand instead of peak or p95 demand.\n2. A correlated failure removed spare capacity exactly when load increased.\n3. The model counted gross capacity, not usable capacity after maintenance, failure, and fragmentation.\n\nDiagnosis:\n- compare planned peak to actual peak over the last `30/90` days\n- compare failover assumptions to the real blast radius from the incident\n- recalculate with usable capacity instead of theoretical maximum\n\n## Observability\n\n- **GPU cluster utilization by zone**: per-rack or per-switch-domain utilization, not just aggregate. Aggregate masks fragmentation.\n- **30/90-day utilization trends**: capacity planning should track both recent pressure and the longer trend line; one without the other either misses surges or overreacts to short spikes.\n- **Job queue depth and wait time P90**: how many jobs are waiting and how long the 90th percentile waits. Increasing P90 queue time is the early warning of capacity pressure.\n- **Capacity headroom projection**: current utilization vs ceiling with trend line. Alert when projected headroom depletion is within `lead_time + 1 month`.\n- **Storage growth rate**: GB/day, by storage pool. Alert when projected fill-time is within `lead_time + 2 weeks`.\n- **Projected exhaustion date**: a single date makes planning actionable. If you cannot name the date, the plan is still qualitative.\n- **Cost per request / cost per GPU-hour delivered**: this catches the case where you technically have enough capacity but are meeting demand inefficiently enough that the plan is economically broken.\n\n## References\n- Beyer et al. \"Site Reliability Engineering\". Chapter 23 (managing load).\n- Kleinrock. \"Queueing Systems\". Volume 1. (foundational queueing theory)\n- Menasce, Almeida. \"Capacity Planning for Web Performance\". Prentice Hall.\n- Brendan Gregg. \"Systems Performance\". Utilization, saturation, and error frameworks.\n\n## Labs\n- [sli-slo-budget-lab.md](labs/sli-slo-budget-lab.md)\n- [error-budget-review-lab.md](labs/error-budget-review-lab.md)\n- [production-readiness-review-lab.md](labs/production-readiness-review-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "capacity-planning-cycle",
+      "title": "Capacity planning cycle",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-the-85-gpu-utilization-question",
+      "title": "1. The 85% GPU utilization question",
+      "level": 3
+    },
+    {
+      "id": "2-littles-law",
+      "title": "2. Little's Law",
+      "level": 3
+    },
+    {
+      "id": "3-mm1-queueing-model-and-the-80-ceiling",
+      "title": "3. M/M/1 queueing model and the 80% ceiling",
+      "level": 3
+    },
+    {
+      "id": "4-gpu-cluster-capacity-math",
+      "title": "4. GPU cluster capacity math",
+      "level": 3
+    },
+    {
+      "id": "5-the-3-inference-traffic-growth-scenario",
+      "title": "5. The 3× inference traffic growth scenario",
+      "level": 3
+    },
+    {
+      "id": "6-storage-capacity-planning-and-the-provisioning-deadline",
+      "title": "6. Storage capacity planning and the provisioning deadline",
+      "level": 3
+    },
+    {
+      "id": "7-validate-the-model-at-120-projected-peak",
+      "title": "7. Validate the model at `~120%` projected peak",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-cluster-appears-to-have-capacity-but-jobs-are-queuing",
+      "title": "Scenario: Cluster appears to have capacity but jobs are queuing",
+      "level": 3
+    },
+    {
+      "id": "scenario-capacity-plan-looked-safe-but-the-incident-still-ran-out-of-headroom",
+      "title": "Scenario: capacity plan looked safe, but the incident still ran out of headroom",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

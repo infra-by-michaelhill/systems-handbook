@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-inference-serving",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-serving",
+  "pagePath": "ml-systems/inference-serving.md",
+  "title": "Inference Serving",
+  "estimatedDuration": "7m",
+  "script": "Inference serving is the job of turning a loaded model into predictable user-facing latency and throughput. The operational challenge is that model execution is only one part of the path. Queueing, batching, memory state, model load time, and rollout policy all matter just as much.\n\nServing systems therefore need to balance several goals at once: keep the GPU or accelerator busy enough to be economical, keep per-request latency acceptable, and avoid unstable behavior as prompt size and request mix change. That usually means dynamic batching, memory-aware placement, and careful visibility into time to first token and per-token generation speed.\n\nThe key mistake is to think of serving as offline inference repeated many times. Online serving is stateful and adversarial. Work arrives unevenly, contexts differ, cache state matters, and overload must be handled explicitly.\n\nOperationally, inference serving is about shaping demand to fit a memory- and latency-constrained fleet. The model is part of the story, but scheduler and platform policy are what make it reliable.",
+  "sections": [
+    {
+      "title": "Online Serving Is Stateful",
+      "text": "Real-time inference has queueing, memory, and rollout behavior that do not exist in the same way in offline batch scoring.",
+      "startPercent": 0
+    },
+    {
+      "title": "Economics And Slo Live Together",
+      "text": "A good serving system keeps accelerators utilized without letting batching and memory policy destroy user-visible latency.",
+      "startPercent": 36
+    },
+    {
+      "title": "Platform Policy Makes It Reliable",
+      "text": "Dynamic batching, placement, and overload handling are what turn a loaded model into a dependable production service.",
+      "startPercent": 72
+    }
+  ]
+}

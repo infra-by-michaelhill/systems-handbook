@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-nccl-topology-and-failure-modes",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/nccl-topology-and-failure-modes",
+  "pagePath": "compute-platforms/nccl-topology-and-failure-modes.md",
+  "title": "NCCL Topology and Failure Modes",
+  "estimatedDuration": "14m",
+  "script": "NCCL incidents look mysterious only if you treat them as library behavior first. The useful mental model is simpler and more powerful: NCCL is a topology-aware planner that builds a communication graph over the devices and paths it can actually see. Collective speed is then bounded by the weakest path that graph must traverse. That is why the right first question is never what did the model do. It is what path did NCCL actually choose on this placement. If the chosen graph is asymmetric, crosses the wrong NIC, or fell back to sockets, the whole job pays for one bad edge in the graph.\n\nLet me ground this with the timing anchors that make topology discussions honest. On a healthy 8-GPU H100-class NVSwitch node, a 1 GB AllReduce completes in roughly 1.5 milliseconds. The same 1 GB operation across nodes on a healthy 400 Gbps class fabric takes roughly 15 to 25 milliseconds. That is a 10x to 15x gap, and it is the fundamental reason that one unexpected inter-node hop can dominate step time for the entire job. If NCCL logs show NET/Socket where you expected NET/IB, assume you are in the wrong performance regime until proven otherwise. And treat any bandwidth result more than 20 percent below a known-good all_reduce_perf baseline as a topology or transport incident first, not a framework mystery.\n\nThe NCCL setup path follows a specific sequence that maps to debugging order. Ranks form a communicator. NCCL discovers devices and topology by reading PCI device information and querying nvidia-smi topo. Algorithms and protocols are selected for the message size and graph shape. Channels are built over the chosen transport paths — P2P or NVLink for fast intra-node GPU paths, SHM for some local host-mediated paths, NET for socket or RDMA-backed inter-node paths. Collective operations then execute repeatedly on that plan. The key operational detail is that topology is detected at communicator creation time. If the detection makes a bad choice — wrong NIC, wrong path, asymmetric graph — every collective for the life of that communicator pays the cost.\n\nNow let me explain what NCCL actually needs from topology, because it is more than bandwidth. It needs device adjacency. GPU-to-GPU locality determines whether intra-node communication uses NVLink at full speed or falls back to PCIe. GPU-to-NIC locality determines whether inter-node traffic takes the direct RDMA path or stages through host memory. Multi-NIC mapping determines whether channels are balanced across available ports. Inter-node path symmetry determines whether one direction is bottlenecked while the other is fine. Misplaced NIC affinity or asymmetric topology can cut effective collective bandwidth dramatically even if all devices are technically alive.\n\nThe first diagnostic move is to make the chosen graph visible. Run NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH all_reduce_perf -b 1G -e 1G -f 2 -g 8 and compare with nvidia-smi topo -m. You want to know which interface, HCA, and path NCCL selected, and whether GPU-to-NIC locality matches the job you intended to launch. If intra-node bandwidth is healthy but inter-node bandwidth collapses, suspect HCA choice, interface binding, or RDMA loss before touching model code. If one rank never reaches the collective because dataloading or host preprocessing stalled, the symptom still appears inside NCCL — training froze — but the root cause is outside the library entirely.\n\nNCCL hangs and slowdowns are usually the same family of problem at different severity. In practice, NCCL hangs reduce to one of four classes. One rank never entered the collective — it is stuck in dataloading, host preprocessing, or a crashed process. One rank entered late because compute or data loading stalled — the collective appears hung because it is waiting for the straggler. Transport progress stopped on one path — an IB link failed mid-operation and the RDMA completion never arrived. Or communicator setup made a bad path choice and the collective is crawling rather than truly dead — bandwidth collapsed to 10 percent of expected because sockets are being used instead of RDMA.\n\nPerformance collapse patterns follow the same logic. Wrong NIC selected. Wrong interface selected. Socket fallback instead of RDMA. Topology graph that crosses slower links than expected. One slow or unhealthy rank forcing the collective tail. And a subtler case: protocol mismatch. Small-message latency and large-message bandwidth behave differently depending on NCCL's LL, LL128, and Simple protocol choices. If the message size distribution changes — maybe a batch size changed, or the model architecture shifted — the same job can move into a worse protocol regime without any hardware failure at all.\n\nThe environment variables that matter are NCCL_DEBUG, NCCL_DEBUG_SUBSYS, NCCL_TOPO_DUMP_FILE, NCCL_SOCKET_IFNAME, NCCL_IB_HCA, NCCL_IB_GID_INDEX, NCCL_NET_GDR_LEVEL, NCCL_ALGO, NCCL_PROTO, NCCL_ASYNC_ERROR_HANDLING, and NCCL_TIMEOUT. These are powerful and easy to misuse. The discipline is to use NCCL_DEBUG=INFO or TRACE only long enough to identify path choice. Dump topology when the hardware shape is in doubt. Pin interfaces or HCAs only when automatic selection is proven wrong. And avoid cargo-culting algorithm overrides into production defaults — an override that helped on one cluster shape can hurt on another.\n\nThe staff-level lesson is that NCCL health depends on topology hygiene, not just package version. Good baseline tests before large jobs save far more time than after-the-fact guesswork. A single straggling rank can degrade an entire job without triggering an obvious fault, which is why fleet health and collective health must be reasoned about together. And when operators stop saying NCCL is broken and start saying the chosen graph crossed a weak path, the incident response gets much faster.",
+  "sections": [
+    {
+      "title": "NCCL Is A Topology-Aware Planner",
+      "text": "Collective speed follows the weakest path in the graph NCCL actually built, not the diagram you expected. The first question is always what path was chosen.",
+      "startPercent": 0
+    },
+    {
+      "title": "Timing Anchors Keep Topology Honest",
+      "text": "1.5 ms for a 1 GB AllReduce intra-node versus 15-25 ms inter-node. Any result more than 20 percent below baseline is a topology incident until disproven.",
+      "startPercent": 12
+    },
+    {
+      "title": "Topology Needs More Than Bandwidth",
+      "text": "GPU-to-GPU locality, GPU-to-NIC locality, multi-NIC mapping, and inter-node path symmetry all determine whether the chosen graph is efficient or broken.",
+      "startPercent": 24
+    },
+    {
+      "title": "Make The Chosen Graph Visible",
+      "text": "NCCL_DEBUG=INFO with all_reduce_perf and nvidia-smi topo -m reveals which interface, HCA, and path NCCL selected. Compare against the intended topology.",
+      "startPercent": 38
+    },
+    {
+      "title": "Four Classes Of Hang",
+      "text": "Rank never entered, rank entered late, transport progress stopped, or path choice is crawling instead of dead. Debug communicator symmetry and rank liveness first.",
+      "startPercent": 52
+    },
+    {
+      "title": "Performance Collapse Without Hardware Failure",
+      "text": "Wrong NIC, socket fallback, protocol mismatch from changed message sizes, and straggler ranks all cause bandwidth collapse without any device going offline.",
+      "startPercent": 68
+    },
+    {
+      "title": "Topology Hygiene Over Package Version",
+      "text": "Good baselines before large jobs, verified path choice, and fleet health monitoring prevent NCCL from being blamed for topology and placement problems it merely surfaced.",
+      "startPercent": 84
+    }
+  ]
+}

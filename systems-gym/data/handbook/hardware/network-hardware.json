@@ -1,0 +1,142 @@
+{
+  "id": "hardware/network-hardware",
+  "topic": "hardware",
+  "pageId": "hardware/network-hardware",
+  "pagePath": "hardware/network-hardware.md",
+  "title": "Network Hardware",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "An InfiniBand link shows rising symbol errors and retransmits. What sequence of physical, link, and fabric checks should you run first?",
+    "Why can RoCE throughput collapse even when NIC line rate and host CPU look healthy?",
+    "A training job saturates ~200 Gbps/node but scaling stalls. Is the bottleneck NIC queues, NCCL algorithm, or fabric bisection bandwidth?",
+    "How do RX/TX queue mapping, RSS hash policy, and IRQ affinity determine packet-processing scalability?",
+    "When does increasing NIC ring size reduce drops, and when does it only add queueing latency?",
+    "Why do one-sided RDMA operations reduce remote CPU load, and what visibility/ordering guarantees still matter?",
+    "When is SR-IOV the right choice over software vSwitch for VM/container data paths, and what are the operational constraints?",
+    "How do PFC and ECN/DCQCN interact, and how do misconfigurations produce head-of-line blocking or deadlock?",
+    "What workloads justify SmartNIC/DPU offload, and how do you separate host-CPU bottlenecks from network bottlenecks?",
+    "How does topology choice (fat-tree, dragonfly, rail-optimized) bound all-to-all collective throughput at cluster scale?"
+  ],
+  "rawMarkdown": "# Network Hardware\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An InfiniBand link shows rising symbol errors and retransmits. What sequence of physical, link, and fabric checks should you run first?\n2. Why can RoCE throughput collapse even when NIC line rate and host CPU look healthy?\n3. A training job saturates ~200 Gbps/node but scaling stalls. Is the bottleneck NIC queues, NCCL algorithm, or fabric bisection bandwidth?\n4. How do RX/TX queue mapping, RSS hash policy, and IRQ affinity determine packet-processing scalability?\n5. When does increasing NIC ring size reduce drops, and when does it only add queueing latency?\n6. Why do one-sided RDMA operations reduce remote CPU load, and what visibility/ordering guarantees still matter?\n7. When is SR-IOV the right choice over software vSwitch for VM/container data paths, and what are the operational constraints?\n8. How do PFC and ECN/DCQCN interact, and how do misconfigurations produce head-of-line blocking or deadlock?\n9. What workloads justify SmartNIC/DPU offload, and how do you separate host-CPU bottlenecks from network bottlenecks?\n10. How does topology choice (fat-tree, dragonfly, rail-optimized) bound all-to-all collective throughput at cluster scale?\n\n## Mental Model\nNetwork hardware performance is the interaction of:\n\n1. Endpoint data path efficiency (NIC queues, DMA, offloads, IRQ/NAPI behavior).\n2. Transport semantics (TCP vs RDMA, loss recovery model, congestion control).\n3. Fabric topology (oversubscription, hop count, and bisection bandwidth).\n\nFor AI/HPC systems, throughput collapse usually appears first in queueing and topology, not raw port speed. A 400 Gbps port does not guarantee 400 Gbps useful application throughput if queue mapping, congestion control, or fabric design is wrong.\n\n## Control Flow / Architecture\nReceive path (Ethernet/IP/TCP):\n\n1. Driver posts RX descriptors in a ring.\n2. NIC DMAs packets into host memory buffers.\n3. NIC raises interrupt (or NAPI polling consumes budget).\n4. Kernel network stack processes packets and delivers to sockets/userspace.\n\nRDMA path (WRITE example):\n\n1. Application posts Work Request (WR) to Send Queue in a Queue Pair (QP).\n2. HCA/NIC fetches WR and performs DMA directly to remote registered memory.\n3. Completion is written to Completion Queue (CQ).\n4. Application polls CQ and advances pipeline.\n\nCollective path (distributed training):\n\n1. GPUs/NICs inject all-to-all traffic.\n2. Traffic pattern stresses bisection links and congestion controls.\n3. Effective throughput is bounded by the slowest queue/fabric segment in the communication graph.\n\n## Internal Mechanics\n### 1) NIC architecture\nReceive and transmit data paths are queue-driven DMA pipelines.\n\nRX path (mechanistic):\n\n- descriptor ring in host memory advertises buffers\n- NIC DMA engine writes packet payloads into those buffers\n- interrupt/NAPI scheduling hands packets to kernel softirq path\n- protocol stack (or XDP/DPDK fast path) consumes frames\n\nMulti-queue NICs:\n\n- modern NICs expose many RX/TX queue pairs.\n- typical tuning model is one queue pair per CPU core (or per processing thread group).\n- RSS (Receive Side Scaling) hashes flows to queues to avoid single-queue bottlenecks and reduce lock contention.\n\nCommon offloads:\n\n- checksum offload (TX/RX)\n- TSO (TCP Segmentation Offload)\n- LRO (Large Receive Offload)\n- GRO (Generic Receive Offload, in-kernel aggregation)\n\nThese reduce per-packet CPU overhead and improve throughput at high packet rates, but can mask packet-level timing detail during debugging.\n\nRing sizing:\n\n- larger rings absorb bursts and reduce drop probability.\n- larger rings also increase queueing delay and can create bufferbloat/tail-latency regressions.\n\nTuning:\n\n```bash\nethtool -g eth0\nethtool -G eth0 rx 4096 tx 4096\n```\n\n### 2) RDMA (Remote Direct Memory Access)\nRDMA enables direct memory movement between hosts with minimal CPU involvement on remote side.\n\nMechanism:\n\n- application posts WR to a QP.\n- NIC executes operation with DMA against registered memory regions.\n- completions are posted into CQ for userspace polling.\n\nVerbs API (vendor-neutral userspace interface):\n\n- `ibv_post_send`\n- `ibv_post_recv`\n- `ibv_poll_cq`\n- memory registration and QP state transitions through `libibverbs`.\n\nOperation classes:\n\n- RDMA WRITE: one-sided; remote CPU not on data path.\n- RDMA READ: one-sided; remote CPU not on data path.\n- SEND/RECV: two-sided; remote side posts receive buffers and is logically involved in message handling.\n\nTransport options:\n\n- InfiniBand (native)\n- RoCE v1 (L2 Ethernet)\n- RoCE v2 (UDP/IP over Ethernet)\n- iWARP (TCP-based RDMA transport)\n\n### 3) InfiniBand\nInfiniBand is a full networking architecture independent of Ethernet.\n\nCharacteristics:\n\n- native RDMA semantics in transport\n- very low latency (often ~1-2 us class MPI ping-pong in tuned fabrics)\n- high link rates (NDR 400 Gbps, XDR 800 Gbps class roadmaps)\n\nFabric control plane:\n\n- Subnet Manager (SM) is required to assign LIDs, program routing, and manage path records.\n- no healthy SM means no healthy production fabric.\n\nKey hardware term:\n\n- HCA (Host Channel Adapter): host-side InfiniBand interface (PCIe endpoint).\n\nCommon tooling:\n\n- `ibstat` (port/link state)\n- `ibv_devinfo` (capabilities)\n- `perfquery` (port counters)\n- `ibtracert` (path tracing)\n- `ibdiagnet` (fabric diagnostics)\n\nTypical use cases:\n\n- MPI-heavy HPC applications\n- NCCL-based AI training collectives\n- NVMe-oF over RDMA fabrics\n\n### 4) RoCE (RDMA over Converged Ethernet)\nRoCE v2 carries InfiniBand transport headers over UDP/IP, so it can route across L3 Ethernet fabrics.\n\nKey constraint:\n\n- RDMA data path is highly sensitive to drops and queue buildup.\n- practical RoCE deployments require near-lossless behavior via disciplined PFC/ECN/DCQCN tuning.\n\nPFC (Priority Flow Control):\n\n- per-priority pause frames prevent drop under congestion.\n- must be configured consistently across NICs and every switch hop in path.\n\nECN + DCQCN:\n\n- switches mark ECN when queues exceed thresholds.\n- NIC rate control (DCQCN) backs off injection rate to stabilize queue depth.\n\nFailure modes:\n\n- mis-scoped PFC priorities cause head-of-line blocking.\n- aggressive pause behavior can trigger PFC storms/deadlock.\n- incorrect ECN thresholds create oscillation or standing queues.\n\n### 5) SR-IOV (Single Root I/O Virtualization)\nSR-IOV partitions one physical NIC interface into directly assignable virtual functions.\n\nObjects:\n\n- PF (Physical Function): full-management parent function.\n- VF (Virtual Function): lightweight PCIe function with dedicated queues/interrupts for guest or container assignment.\n\nBenefits:\n\n- near-native packet path for VMs/containers\n- avoids much of hypervisor/vSwitch data-plane overhead\n\nUse cases:\n\n- high-throughput VM networking\n- RDMA/DPDK container workloads\n- Kubernetes SR-IOV device plugin deployments\n\nLimitations:\n\n- finite VF count per PF (often 16-64 class, vendor-dependent)\n- static assignment and migration complexity\n- operational coupling between host lifecycle and VF provisioning\n\n### 6) SmartNICs and DPUs\nSmartNIC:\n\n- NIC with onboard compute for programmable packet/data-plane processing.\n\nDPU:\n\n- SmartNIC-class device with substantial CPU cores, memory, and richer subsystem offloads.\n- examples: NVIDIA BlueField, AMD Pensando, Marvell OCTEON families.\n\nOffloaded functions:\n\n- packet filtering and ACLs\n- TLS/IPsec crypto\n- L4/L7 load-balancing primitives\n- OVS/SDN datapath acceleration\n- storage services (for example NVMe-oF target)\n- telemetry and security enforcement\n\nWhy this matters at 100 Gbps+:\n\n- host CPUs become expensive control/data-plane bottlenecks.\n- moving infra packet processing to DPU preserves host CPU for tenant/application work.\n\n### 7) HPC network topologies\nFat-tree:\n\n- leaf-spine hierarchy with equal uplink/downlink (non-blocking at 1:1).\n- high bisection bandwidth, strong for all-to-all patterns.\n- expensive in switch count, optics, and cabling at large scale.\n\nDragonfly:\n\n- high-radix groups with dense local connectivity plus global inter-group links.\n- reduces cable/switch footprint at very large scales.\n- can introduce contention hot spots under adversarial traffic.\n\nRail-optimized AI topology:\n\n- each GPU index across nodes maps to dedicated NIC/switch rails.\n- collective traffic stays mostly within rail, reducing oversubscribed spine pressure.\n- widely used in large AI training fabrics (for example DGX SuperPOD patterns).\n\nOversubscription:\n\n- 1:1 non-blocking maximizes east-west throughput.\n- 2:1 or 4:1 lowers cost but caps concurrent cross-rack collective bandwidth.\n\nCollective implication:\n\n- AllReduce/AllGather behave like structured all-to-all.\n- bisection bandwidth and congestion behavior set practical scaling ceiling.\n\n### 8) Built-in observability hooks\nHardware/network primitives to monitor continuously:\n\n- per-queue drops and overrun counters\n- pause/ECN counters for congestion diagnosis\n- retransmit/error counters by port and lane\n- link training/state transitions\n\nCore commands:\n\n```bash\nethtool -i eth0\nethtool -S eth0\nethtool -g eth0\nip -s link\nibstat\nibv_devinfo\nperfquery -x 0 1\nibdiagnet --pc\nmlnx_perf -i <IB device>\n```\n\n## Operational Relevance\n- Distributed training performance is constrained by end-to-end communication graph efficiency, not just per-node GPU FLOPS.\n- Misconfigured queue/RSS/IRQ affinity can burn host CPU and induce packet loss before links are saturated.\n- RoCE deployments require coordinated host+switch tuning; network defaults are rarely sufficient.\n- SmartNIC/DPU offload is often a capacity strategy: reclaim host cores while increasing deterministic network behavior.\n- Fabric topology choices determine long-term cluster scaling efficiency and cost model.\n\n## Debugging / Failure Scenarios\n### 1) InfiniBand symbol errors rising on one link\n1. Confirm physical layer state (`ibstat`, port width/speed transitions).\n2. Inspect counters on both ends (`perfquery`) for symbol/link-down/recovery patterns.\n3. Swap cable/transceiver/port to isolate optic vs port ASIC vs host HCA issue.\n4. Re-run `ibdiagnet` and `ibtracert` to ensure routing/path health.\n\n### 2) RoCE performance collapse with intermittent timeouts\n1. Validate PFC priority mapping end-to-end (host NIC + every switch hop).\n2. Check ECN marking thresholds and DCQCN response behavior.\n3. Inspect pause storm indicators and head-of-line blocking symptoms.\n4. Compare with controlled no-loss test traffic to isolate congestion-control misconfiguration.\n\n### 3) Training job flat-lines at 200 Gbps/node\n1. Verify NIC negotiated speed, PCIe width, and host NUMA affinity.\n2. Measure per-queue utilization and drops (`ethtool -S` queue counters).\n3. Profile NCCL algorithm/ring-tree choices and message size regime.\n4. Evaluate topology oversubscription/bisection limits for current job placement.\n\n### 4) VM/container networking consumes too much host CPU\n1. Compare vSwitch path vs SR-IOV VF passthrough baseline.\n2. Check offload enablement and per-queue interrupt distribution.\n3. If policy/security path is dominant, evaluate SmartNIC/DPU offload placement.\n\n### 5) Fabric health looks good but p99 latency regresses\n1. Inspect ring sizes and queueing depth for bufferbloat effects.\n2. Check interrupt moderation/coalescing settings.\n3. Correlate with pause/ECN counters and application message pattern changes.\n\n## Observability\nHigh-signal command set for Ethernet/RDMA fabrics:\n\n```bash\nethtool -i eth0                     # driver + firmware\nethtool -S eth0                     # per-queue drops/errors/offload counters\nethtool -g eth0                     # RX/TX ring sizes\nip -s link                          # interface-level packet/error/drop totals\nibstat                              # IB port state, speed, width\nibv_devinfo                         # RDMA device/QP/CQ capability envelope\nperfquery -x 0 1                    # IB port counters (extended)\nibtracert <src_lid> <dst_lid>       # path trace through IB fabric\nibdiagnet --pc                      # fabric-wide diagnostics and counters\nmlnx_perf -i <IB device>            # Mellanox/NVIDIA device performance counters\n```\n\nAdditional checks commonly used in production:\n\n```bash\ncat /proc/interrupts | grep -E 'mlx|eth'\ncat /proc/net/softnet_stat\nnvidia-smi topo -m                  # GPU/NIC locality for training nodes\n```\n\nInterpretation notes:\n\n- link utilization without queue/drop context is insufficient for diagnosis.\n- pause counters + queue depth + tail latency together identify congestion-control issues.\n- persistent corrected link errors often precede hard failures.\n\n## References\n- InfiniBand Architecture Specification (IBTA): https://www.infinibandta.org/ibta-specification/\n- Linux RDMA/OFED kernel documentation: https://docs.kernel.org/infiniband/index.html\n- NVIDIA NCCL documentation: https://docs.nvidia.com/deeplearning/nccl/\n- RoCE v2 specification (IBTA supplement; see IBTA specification portal): https://www.infinibandta.org/ibta-specification/\n- NVIDIA BlueField DPU documentation: https://docs.nvidia.com/networking/display/bluefielddpuoslatest\n- Mellanox/NVIDIA OFED documentation: https://network.nvidia.com/products/infiniband-drivers/linux/mlnx_ofed/ and https://docs.nvidia.com/networking/display/mlnxofedv24101140lts\n- Fat-tree topology paper: Al-Fares et al., \"A Scalable, Commodity Data Center Network Architecture\" (SIGCOMM 2008)\n- Dragonfly topology paper: Kim et al., \"Technology-Driven, Highly-Scalable Dragonfly Topology\" (ISCA 2008); archival copy: https://www.osti.gov/servlets/purl/1507794\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Network Hardware on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Network Hardware is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Network Hardware is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-nic-architecture",
+      "title": "1) NIC architecture",
+      "level": 3
+    },
+    {
+      "id": "2-rdma-remote-direct-memory-access",
+      "title": "2) RDMA (Remote Direct Memory Access)",
+      "level": 3
+    },
+    {
+      "id": "3-infiniband",
+      "title": "3) InfiniBand",
+      "level": 3
+    },
+    {
+      "id": "4-roce-rdma-over-converged-ethernet",
+      "title": "4) RoCE (RDMA over Converged Ethernet)",
+      "level": 3
+    },
+    {
+      "id": "5-sr-iov-single-root-io-virtualization",
+      "title": "5) SR-IOV (Single Root I/O Virtualization)",
+      "level": 3
+    },
+    {
+      "id": "6-smartnics-and-dpus",
+      "title": "6) SmartNICs and DPUs",
+      "level": 3
+    },
+    {
+      "id": "7-hpc-network-topologies",
+      "title": "7) HPC network topologies",
+      "level": 3
+    },
+    {
+      "id": "8-built-in-observability-hooks",
+      "title": "8) Built-in observability hooks",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-infiniband-symbol-errors-rising-on-one-link",
+      "title": "1) InfiniBand symbol errors rising on one link",
+      "level": 3
+    },
+    {
+      "id": "2-roce-performance-collapse-with-intermittent-timeouts",
+      "title": "2) RoCE performance collapse with intermittent timeouts",
+      "level": 3
+    },
+    {
+      "id": "3-training-job-flat-lines-at-200-gbpsnode",
+      "title": "3) Training job flat-lines at 200 Gbps/node",
+      "level": 3
+    },
+    {
+      "id": "4-vmcontainer-networking-consumes-too-much-host-cpu",
+      "title": "4) VM/container networking consumes too much host CPU",
+      "level": 3
+    },
+    {
+      "id": "5-fabric-health-looks-good-but-p99-latency-regresses",
+      "title": "5) Fabric health looks good but p99 latency regresses",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

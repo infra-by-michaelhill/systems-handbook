@@ -1,0 +1,265 @@
+{
+  "id": "foundational-texts/papers-storage",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-storage",
+  "pagePath": "foundational-texts/papers-storage.md",
+  "title": "Papers: Storage",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Papers: Storage\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Reference\n\n## Ghemawat et al. (2003) — The Google File System\n### What It Is\nA seminal distributed filesystem paper (SOSP, 2003) describing how Google built reliable large-scale storage on commodity machines expected to fail frequently. It is on this list because it normalized \"design for constant failure\" as a storage baseline, not an edge case.\n\n### The Core Claim\nCommodity hardware with high failure rates can still support a reliable, scalable distributed filesystem if the architecture assumes failure as normal and optimizes around workload shape and recovery behavior.\n\n### Key Ideas to Extract\n1. **Large chunk size (64 MB)**: reduces metadata overhead and amortizes master coordination.\n2. **Single master metadata plane**: master manages namespace and chunk mapping; data path does not transit master.\n3. **Primary/secondary write pipeline**: ordered mutation serialization through designated primary replica.\n4. **Record append semantics**: application-visible append model with relaxed consistency under retries/failures.\n5. **Relaxed consistency boundary behavior**: duplicates/padding can appear near mutation boundaries and must be tolerated by clients.\n6. **Snapshot via copy-on-write metadata techniques**: low-cost namespace/chunk versioning.\n7. **Leases and heartbeats**: practical control for replica authority and failure handling.\n8. **Operational implication**: correctness often moves partly into client libraries/application parsing rules when consistency is intentionally relaxed.\n\n### Conditions and Limits\n- Workload assumptions matter: append-heavy, large-file analytics flows shaped the design.\n- Single-master architecture simplified correctness but introduced scaling and operational pressure points at larger future scale.\n- Semantics are weaker than POSIX expectations in important edge cases.\n- Not a general-purpose low-latency metadata filesystem design.\n\n### Common Misreadings\n- **Misreading**: \"GFS proves a single master can scale indefinitely.\"  \n  **Correction**: single master was pragmatic for the era and workload; later systems (e.g., Colossus) evolved metadata scaling strategy.\n- **Misreading**: \"Append-only semantics are universally simpler.\"  \n  **Correction**: append semantics simplify some distributed writes but push idempotency/duplication handling into clients.\n\n### Where This Applies\n- [hpc-storage.md](../compute-platforms/hpc-storage.md)\n\n### Reading Guidance\nRead architecture, write path, and consistency semantics carefully. Skim benchmark sections after you understand why append semantics and lease-based mutation ordering were chosen.\n\n### Citation\nGhemawat, S., Gobioff, H., Leung, S.-T. \"The Google File System.\" *SOSP*, 2003.  \nLink: https://static.googleusercontent.com/media/research.google.com/en//archive/gfs-sosp2003.pdf\n\n## Chang et al. (2006) — Bigtable: A Distributed Storage System for Structured Data\n### What It Is\nGoogle's Bigtable paper (OSDI, 2006), introducing a sparse, distributed, sorted map used as a foundational storage substrate for many internal systems. It is here because it directly shaped the LSM/SSTable lineage behind modern storage engines.\n\n### The Core Claim\nA sorted key-value abstraction with hierarchical keys (row, column family, qualifier, timestamp) can serve broad production workloads at scale when paired with SSTables, tablets, and continuous compaction.\n\n### Key Ideas to Extract\n1. **Data model**: sparse, multidimensional map keyed by row/column/timestamp.\n2. **SSTable foundation**: immutable sorted files with index blocks and efficient range scan behavior.\n3. **Tablet server architecture**: partitioned tablets as unit of placement/splitting.\n4. **Compaction pipeline**: minor, merging, and major compaction control read/write amplification tradeoffs.\n5. **Bloom filters**: avoid unnecessary disk reads for absent keys.\n6. **Locality groups/column families**: storage layout and compression policy tuned by access pattern.\n7. **Operational implication**: compaction strategy and tablet balancing are first-order operational levers, not background details.\n\n### Conditions and Limits\n- Early Bigtable did not provide relational semantics (joins, broad multi-row transactions, secondary-index richness).\n- Data model favors specific access paths; schema design must encode query intent up front.\n- Range efficiency and write behavior come with compaction/maintenance costs.\n\n### Common Misreadings\n- **Misreading**: \"Bigtable is a relational database.\"  \n  **Correction**: it is a structured distributed KV store with different guarantees and query model.\n- **Misreading**: \"LSM behavior is just an implementation detail.\"  \n  **Correction**: compaction and SSTable mechanics define real latency, write amplification, and tail behavior.\n\n### Where This Applies\n- Bigtable's SSTable/LSM model is foundational for RocksDB, Cassandra, and HBase families.\n- [hpc-storage.md](../compute-platforms/hpc-storage.md)\n\n### Reading Guidance\nRead data model, SSTable/tablet architecture, and compaction sections first. Skim product examples after internalizing why immutable files plus compaction were chosen.\n\n### Citation\nChang, F., et al. \"Bigtable: A Distributed Storage System for Structured Data.\" *OSDI*, 2006.  \nLink: https://research.google/pubs/pub27898/\n\n## Rosenblum & Ousterhout (1992) — The Design and Implementation of a Log-Structured File System\n### What It Is\nThe classic LFS paper (TOCS, 1992) arguing for sequential-log writes to exploit disk bandwidth by avoiding seeks. It is here because modern SSD and log-structured engines still replay the same cleaning/amplification tradeoffs.\n\n### The Core Claim\nWriting filesystem updates sequentially to a log can approach full write bandwidth, but only if segment cleaning cost is controlled well enough not to erase the gain.\n\n### Key Ideas to Extract\n1. **Write-anywhere log structure**: updates are appended, not in-place.\n2. **Inode map (imap)**: maps inode numbers to latest on-disk locations.\n3. **Segment cleaning GC**: compacts live blocks and reclaims old segments.\n4. **Cost-benefit cleaning policy**: prioritize segments where reclaim value exceeds rewrite cost.\n5. **Checkpoint/recovery model**: rolling log supports crash recovery via latest consistent metadata anchors.\n6. **Read-vs-write tradeoff**: sequential-write win can become read and cleaning amplification under some workloads.\n7. **Operational implication**: \"background cleaning\" is part of foreground latency behavior.\n\n### Conditions and Limits\n- Benefits were strongest for seek-heavy spinning-disk regimes.\n- Cleaning overhead can dominate under adverse locality/update patterns.\n- Not categorically superior to FFS-like layouts for read-heavy sequential workloads.\n\n### Common Misreadings\n- **Misreading**: \"LFS is always better than traditional filesystems.\"  \n  **Correction**: LFS can lose when cleaning amplification outweighs seek savings.\n- **Misreading**: \"GC is background and therefore cheap.\"  \n  **Correction**: cleaning consumes bandwidth and affects tail latency directly.\n\n### Where This Applies\n- [storage-hardware.md](../hardware/storage-hardware.md) (GC and write amplification analogies in flash devices)\n- [filesystem-internals.md](../linux/filesystem-internals.md)\n\n### Reading Guidance\nRead log layout, imap, and cleaner policy sections closely. Skim historical performance context once you understand why cleaner economics determine whether LFS wins.\n\n### Citation\nRosenblum, M., Ousterhout, J. K. \"The Design and Implementation of a Log-Structured File System.\" *ACM TOCS* 10(1), 1992.  \nLink: https://people.eecs.berkeley.edu/~brewer/cs262/LFS.pdf\n\n## Lu et al. (2016) — WiscKey: Separating Keys from Values in SSD-conscious Storage\n### What It Is\nA FAST 2016 paper introducing key-value separation for LSM engines to reduce write amplification in SSD-oriented workloads. It is here because it changed how practitioners think about LSM compaction cost.\n\n### The Core Claim\nLSM write amplification can be reduced substantially by keeping only keys (and value pointers) in the LSM while storing values in an append log, leveraging SSD random-read behavior.\n\n### Key Ideas to Extract\n1. **Key-value separation**: LSM contains keys/metadata; values live in vLog.\n2. **Value log (vLog)**: append-optimized storage for values outside sorted-merge path.\n3. **Reduced compaction write amplification**: large values avoid repeated rewrite across levels.\n4. **vLog garbage collection**: reclaiming obsolete values becomes the new maintenance burden.\n5. **Range scan tradeoff**: scans can degrade due to extra value-pointer dereference/random reads.\n6. **Media sensitivity**: design works far better on SSD-like devices than HDDs.\n7. **Operational implication**: the amplification budget moves; it does not disappear.\n\n### Conditions and Limits\n- Stronger for point lookup + write-heavy workloads than large range scans.\n- Requires careful vLog GC tuning to avoid deferred latency spikes.\n- Not an automatic upgrade over mature LSM implementations with workload-specific optimizations.\n\n### Common Misreadings\n- **Misreading**: \"WiscKey always beats RocksDB.\"  \n  **Correction**: range-heavy workloads and GC dynamics can favor traditional LSM layouts; RocksDB only adopted parts of the idea selectively (for example BlobDB-style separation).\n- **Misreading**: \"Separation removes amplification.\"  \n  **Correction**: it shifts amplification from compaction path to value-log management path.\n\n### Where This Applies\n- Embedded storage engine design decisions (especially SSD-first KV workloads).\n- [storage-hardware.md](../hardware/storage-hardware.md)\n\n### Reading Guidance\nRead problem statement, architecture, and evaluation sections focused on write amplification and range-scan behavior. Skim microbenchmark details after extracting the core tradeoff model.\n\n### Citation\nLu, L., Pillai, T. S., Gopalakrishnan, H., Arpaci-Dusseau, A. C., Arpaci-Dusseau, R. H. \"WiscKey: Separating Keys from Values in SSD-conscious Storage.\" *FAST*, 2016.  \nLink: https://www.usenix.org/system/files/conference/fast16/fast16-papers-lu.pdf\n\n## Weil et al. (2006) — Ceph: A Scalable, High-Performance Distributed File System\n### What It Is\nThe original Ceph paper (OSDI, 2006) presenting decentralized object placement and autonomous storage daemons for scalable, self-healing distributed storage.\n\n### The Core Claim\nDeterministic placement via CRUSH plus intelligent OSDs can eliminate centralized metadata bottlenecks for object location while maintaining rebalancing and failure recovery at scale.\n\n### Key Ideas to Extract\n1. **CRUSH placement algorithm**: computes object placement from cluster map deterministically, without central lookup on each access.\n2. **Placement groups (PGs)**: intermediate mapping unit balancing placement granularity and rebalance cost.\n3. **OSD autonomy**: daemons participate in replication, recovery, and rebalance workflows.\n4. **OSD heartbeating**: peer liveness detection drives failure handling and recovery start conditions.\n5. **Monitor quorum via Paxos**: cluster map consistency and control-plane authority.\n6. **RADOS base layer**: object substrate beneath file/block/object service interfaces.\n7. **Failure-domain-aware placement**: CRUSH rules encode rack/host/device fault boundaries.\n8. **Operational implication**: map design and PG sizing are correctness-and-performance controls, not mere tuning knobs.\n\n### Conditions and Limits\n- Correctness and performance are highly sensitive to CRUSH map and PG configuration.\n- Recovery traffic can create significant temporary performance impact.\n- Operational complexity is non-trivial; \"self-healing\" still requires disciplined capacity and policy management.\n\n### Common Misreadings\n- **Misreading**: \"CRUSH means no control plane is needed.\"  \n  **Correction**: lookup decentralization still depends on accurate, consistent cluster maps and monitor quorum.\n- **Misreading**: \"Ceph removes rebalance pain.\"  \n  **Correction**: rebalance is automated but still consumes bandwidth/IO and can impact workloads during recovery.\n\n### Where This Applies\n- [hpc-storage.md](../compute-platforms/hpc-storage.md)\n- [replication.md](../distributed-systems/replication.md)\n\n### Reading Guidance\nRead CRUSH, PG mapping, and monitor/OSD interaction sections carefully. Skim older performance comparisons after you internalize placement and recovery model mechanics.\n\n### Citation\nWeil, S. A., Brandt, S. A., Miller, E. L., Long, D. D. E., Maltzahn, C. \"Ceph: A Scalable, High-Performance Distributed File System.\" *OSDI*, 2006.  \nLink: https://www.usenix.org/legacy/event/osdi06/tech/full_papers/weil/weil.pdf\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "ghemawat-et-al-2003-the-google-file-system",
+      "title": "Ghemawat et al. (2003) — The Google File System",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "chang-et-al-2006-bigtable-a-distributed-storage-system-for-structured-data",
+      "title": "Chang et al. (2006) — Bigtable: A Distributed Storage System for Structured Data",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "rosenblum-ousterhout-1992-the-design-and-implementation-of-a-log-structured-file-system",
+      "title": "Rosenblum & Ousterhout (1992) — The Design and Implementation of a Log-Structured File System",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "lu-et-al-2016-wisckey-separating-keys-from-values-in-ssd-conscious-storage",
+      "title": "Lu et al. (2016) — WiscKey: Separating Keys from Values in SSD-conscious Storage",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "weil-et-al-2006-ceph-a-scalable-high-performance-distributed-file-system",
+      "title": "Weil et al. (2006) — Ceph: A Scalable, High-Performance Distributed File System",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

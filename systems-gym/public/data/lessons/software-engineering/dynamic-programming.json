@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-dynamic-programming",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/dynamic-programming",
+  "pagePath": "software-engineering/dynamic-programming.md",
+  "title": "Dynamic Programming",
+  "estimatedDuration": "7m",
+  "script": "Dynamic programming is cached reasoning over repeated subproblems. The workflow is mechanical: define the state, define the transition, define the base cases, then decide whether memoization or tabulation makes the dependencies clearer.\n\nWhat makes DP feel hard is usually not the table. It is weak state definition. If the state includes too much, the solution becomes bloated. If it includes too little, the transition logic becomes wrong or magical. Base cases matter just as much as the recurrence, because they anchor the whole structure.\n\nThe practical move is to write the naive recursive version first, identify repeated subproblems, and then compress the state only when you can prove the compression preserves meaning. DP is powerful, but only when the state and transition are clear enough to explain without hand-waving.",
+  "sections": [
+    {
+      "title": "DP As Cached Reasoning",
+      "text": "Dynamic programming works by recognizing repeated subproblems and making their answers reusable rather than recomputed.",
+      "startPercent": 0
+    },
+    {
+      "title": "State And Transition Matter Most",
+      "text": "A good DP solution lives or dies on whether the state is minimal but sufficient and whether the recurrence preserves that meaning.",
+      "startPercent": 37
+    },
+    {
+      "title": "Memoize Then Simplify",
+      "text": "Starting with the recursive structure often makes it easier to see when a table, ordering, or compressed state is actually justified.",
+      "startPercent": 73
+    }
+  ]
+}

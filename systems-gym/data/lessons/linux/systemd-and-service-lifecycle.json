@@ -1,0 +1,46 @@
+{
+  "id": "linux-systemd-and-service-lifecycle",
+  "topic": "linux",
+  "pageId": "linux/systemd-and-service-lifecycle",
+  "pagePath": "linux/systemd-and-service-lifecycle.md",
+  "title": "Systemd and Service Lifecycle",
+  "estimatedDuration": "12m",
+  "script": "Here is a question that will reframe how you think about services on Linux. When you run systemctl start and it comes back active, is that service actually ready to do work? Most engineers assume yes. The process is running, the status is green. But that assumption causes an enormous number of production incidents, and understanding why requires understanding what systemd actually manages.\n\nBy the end of this lesson, you will have a clear model of how systemd governs every phase of a service's life. More importantly, you will understand the design decisions that make some unit files easy to operate and others a constant source of surprises.\n\nLet me start with the map. systemd is a lifecycle manager and a cgroup owner. Those two roles are fused together, and that fusion is the key idea. As a lifecycle manager, it decides when units start, what they depend on, how they signal readiness, how they restart, and how they shut down. As a cgroup owner, it places every service into a control group, so resource usage is tracked and enforceable per service. These are one system, not two, which means you debug lifecycle behavior and resource behavior in the same place with the same tools.\n\nThe lifecycle has five phases. Dependency resolution and ordering. Process startup under a cgroup. Readiness semantics that determine when the unit becomes active. Restart policy for failures. And shutdown signaling with timeouts. Every operational surprise with systemd maps to one of these five phases.\n\nNow the single most consequential decision in any unit file: the service type. This is where systemd decides what active means.\n\nType equals simple is the default. systemd considers the service active the instant the process starts. Not when it finishes initializing, not when it opens its listening socket, not when it connects to its database. For a service that initializes in two milliseconds, this is fine. For one that takes 30 seconds to load a model into GPU memory, this is a lie. Downstream services will start before it can handle requests.\n\nType equals notify solves this. The service sends an explicit signal to systemd, calling sd_notify with READY=1, when it is genuinely ready. Until that signal, systemd keeps the unit in the activating state and dependents wait. This makes the readiness boundary honest.\n\nHere is the common misunderstanding. Engineers think choosing between simple and notify is a matter of preference. It is not. It is a correctness decision about what your dependency graph guarantees. If service B has After equals service A, and A uses Type simple, then B starts after A's process launches but potentially before A can handle requests. If A uses Type notify, B waits until A says it is ready. The same After directive means something fundamentally different depending on the service type of the thing you depend on.\n\nNow let us untangle dependencies themselves. systemd has two separate concepts that people constantly conflate: ordering and requirement.\n\nAfter and Before are ordering directives. They say if both units are starting, start them in this sequence. But ordering alone does not create a dependency. If service A is not enabled, systemd will happily start B without it.\n\nRequires creates a hard dependency: also start that unit, and fail me if it cannot start. Wants is softer: try to start it, but do not fail me if it does not work.\n\nThe operational lesson is that you almost always need both together. After plus Requires means start after the database and fail if it cannot start. But Requires without After means make sure the dependency is starting, but do not wait for it. That combination surprises people constantly. You have a hard dependency that does not wait. Both halves are necessary.\n\nRestart policy is the next area where unit design saves you or burns you. Restart equals always sounds safe. Process crashes, systemd restarts it, done. But when the crash is caused by a missing config file or unreachable dependency, you get a crash loop. The process starts, fails, restarts, fails, and systemd hits its rate limit, typically five starts in ten seconds, and stops trying. Now the service is failed and nobody notices for hours.\n\nRestart equals on-failure is usually more appropriate. It restarts on crashes and non-zero exits but not clean shutdowns. Combined with RestartSec to add delay between attempts, it gives the system time to recover from transient issues without hiding persistent problems. The key insight is that restart policy is about signal quality. Blind restart hides the difference between a transient blip and a configuration error, and during an incident, that distinction is exactly what you need.\n\nNow the cgroup side, where lifecycle connects to resource visibility. Every systemd service runs in a cgroup. You can see the full tree with systemd-cgls. This means systemctl status shows a service's memory and CPU usage, you can set MemoryMax and CPUQuota for hard limits, and you can organize services into slices to isolate critical workloads. On a Kubernetes node, cgroup limits on system agents prevent a misbehaving log collector from starving the kubelet. Seeing resource consumption alongside lifecycle state and restart count during triage is the payoff of these two systems being one.\n\nFinally, shutdown. This phase only matters during incidents and maintenance, which is exactly when you can least afford surprises. systemd sends SIGTERM to all processes in the cgroup, waits for TimeoutStopSec which defaults to 90 seconds, then sends SIGKILL. Two things go wrong regularly. The application ignores SIGTERM or drains too slowly, so systemd kills it hard, meaning lost data or broken connections. Or the timeout is too short for the application's actual needs, so systemd kills it mid-operation. Both bugs are invisible during normal operations. You discover them during rolling restarts or node drains. The fix: test your shutdown path explicitly, time how long graceful shutdown takes, and set TimeoutStopSec to match.\n\nSo here is the model to carry with you. systemd manages a lifecycle with five phases, and each has a design decision that determines operability. Service type determines what readiness means. Dependencies determine ordering guarantees. Restart policy determines signal quality. Cgroup integration determines resource visibility. Shutdown config determines whether maintenance is smooth or disruptive. When a service misbehaves, ask which phase has a design bug. Start there, and the diagnosis follows.",
+  "sections": [
+    {
+      "title": "The Map: Lifecycle Manager Plus Cgroup Owner",
+      "text": "systemd fuses lifecycle management and resource control into one system. It governs when units start, how they signal readiness, how they restart, and how their resources are tracked, all through the same tooling.",
+      "startPercent": 0
+    },
+    {
+      "title": "Service Type: What Active Actually Means",
+      "text": "Type=simple marks a unit active immediately. Type=notify waits for explicit readiness. This choice determines whether dependency ordering guarantees anything real about a service being ready to handle requests.",
+      "startPercent": 14
+    },
+    {
+      "title": "Ordering Versus Requirement",
+      "text": "After controls sequence. Requires creates hard dependency. You almost always need both. Requires without After starts a dependency without waiting for it, which surprises engineers constantly.",
+      "startPercent": 33
+    },
+    {
+      "title": "Restart Policy And Signal Quality",
+      "text": "Restart=always hides the difference between transient blips and configuration errors. Restart=on-failure with RestartSec preserves signal quality so persistent problems surface instead of churning behind restart loops.",
+      "startPercent": 50
+    },
+    {
+      "title": "Cgroups: Resource Visibility By Service",
+      "text": "Every systemd service lives in a cgroup. This enables per-service memory and CPU limits, slice-based isolation, and the ability to see resource consumption alongside lifecycle state during triage.",
+      "startPercent": 63
+    },
+    {
+      "title": "Shutdown: The Phase That Only Matters At The Worst Time",
+      "text": "SIGTERM, timeout, SIGKILL. Applications that ignore SIGTERM or need more time than TimeoutStopSec allows create shutdown bugs that only surface during incidents and maintenance windows.",
+      "startPercent": 76
+    },
+    {
+      "title": "The Five-Phase Checklist",
+      "text": "Service type, dependency design, restart policy, cgroup integration, shutdown configuration. When a service misbehaves, ask which phase has a design bug. The diagnosis usually follows from there.",
+      "startPercent": 90
+    }
+  ]
+}

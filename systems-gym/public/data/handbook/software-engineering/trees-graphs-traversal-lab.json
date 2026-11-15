@@ -1,0 +1,77 @@
+{
+  "id": "software-engineering/labs/trees-graphs-traversal-lab",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/labs/trees-graphs-traversal-lab",
+  "pagePath": "software-engineering/labs/trees-graphs-traversal-lab.md",
+  "title": "Lab: Trees and Graph Traversal in Python",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "software-engineering/trees-graphs.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Trees and Graph Traversal in Python\n\n**Type**: Hands-on Lab\n**Section**: software-engineering/trees-graphs.md\n**Difficulty**: Intermediate\n**Time**: 60-90 min\n**Requirements**: Python 3.10+; CPU-only\n\n## Objective\n\nImplement the basic tree traversals and graph traversal algorithms that form the backbone of dependency, topology, and search problems.\n\n## Prerequisites\n\n### Software\n- `python3 --version` (3.10+)\n\n### Prior Reading\n- [Trees and Graphs](../trees-graphs.md)\n\n## Setup\n\n```bash\nmkdir -p ~/labs/software-engineering/trees-graphs\ncd ~/labs/software-engineering/trees-graphs\npython3 -m venv .venv\nsource .venv/bin/activate\nmkdir -p src tests\ntouch src/traversals.py tests/test_traversals.py\n```\n\n## Exercises\n\n### Exercise 1: Implement traversals\n\nCreate `src/traversals.py`:\n\n```python\nfrom collections import deque\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Node:\n    value: int\n    left: \"Node | None\" = None\n    right: \"Node | None\" = None\n\n\ndef preorder(node: Node | None) -> list[int]:\n    if node is None:\n        return []\n    return [node.value] + preorder(node.left) + preorder(node.right)\n\n\ndef bfs(start: str, graph: dict[str, list[str]]) -> list[str]:\n    queue = deque([start])\n    seen = {start}\n    out: list[str] = []\n    while queue:\n        node = queue.popleft()\n        out.append(node)\n        for neighbor in graph.get(node, []):\n            if neighbor not in seen:\n                seen.add(neighbor)\n                queue.append(neighbor)\n    return out\n\n\ndef topo_sort(graph: dict[str, list[str]]) -> list[str]:\n    indegree = {node: 0 for node in graph}\n    for neighbors in graph.values():\n        for neighbor in neighbors:\n            indegree.setdefault(neighbor, 0)\n            indegree[neighbor] += 1\n\n    queue = deque(node for node, degree in indegree.items() if degree == 0)\n    order: list[str] = []\n    while queue:\n        node = queue.popleft()\n        order.append(node)\n        for neighbor in graph.get(node, []):\n            indegree[neighbor] -= 1\n            if indegree[neighbor] == 0:\n                queue.append(neighbor)\n\n    if len(order) != len(indegree):\n        raise ValueError(\"cycle detected\")\n    return order\n```\n\n### Exercise 2: Add tests\n\nCreate `tests/test_traversals.py`:\n\n```python\nimport pytest\n\nfrom src.traversals import Node, bfs, preorder, topo_sort\n\n\ndef test_preorder() -> None:\n    tree = Node(1, Node(2), Node(3))\n    assert preorder(tree) == [1, 2, 3]\n\n\ndef test_bfs() -> None:\n    graph = {\"a\": [\"b\", \"c\"], \"b\": [\"d\"], \"c\": [], \"d\": []}\n    assert bfs(\"a\", graph) == [\"a\", \"b\", \"c\", \"d\"]\n\n\ndef test_topo_sort_cycle() -> None:\n    graph = {\"a\": [\"b\"], \"b\": [\"a\"]}\n    with pytest.raises(ValueError):\n        topo_sort(graph)\n```\n\nRun:\n\n```bash\npython3 -m pytest -q\n```\n\n## Validation\n\n- traversal order is deterministic on the provided fixtures\n- BFS marks visited nodes at enqueue time\n- topo sort raises on cyclic input\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/software-engineering/trees-graphs\n```\n\n## Discussion\n\nThis lab covers the basic traversal machinery that reappears in dependency analysis, rollout ordering, ownership graphs, and topology reasoning.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-implement-traversals",
+      "title": "Exercise 1: Implement traversals",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-add-tests",
+      "title": "Exercise 2: Add tests",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

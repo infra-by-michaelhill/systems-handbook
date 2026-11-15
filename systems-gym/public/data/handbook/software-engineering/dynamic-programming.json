@@ -1,0 +1,122 @@
+{
+  "id": "software-engineering/dynamic-programming",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/dynamic-programming",
+  "pagePath": "software-engineering/dynamic-programming.md",
+  "title": "Dynamic Programming",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md",
+    "software-engineering/recursion-search.md"
+  ],
+  "keyQuestions": [
+    "How do you recognize a problem that wants dynamic programming instead of brute-force recursion?",
+    "What makes a state definition good?",
+    "How do memoization and tabulation differ operationally?",
+    "What bugs come from a bad transition definition?",
+    "When can a DP table be compressed safely?",
+    "Why do base cases deserve as much attention as the recurrence?",
+    "How do you explain a DP solution without drowning in notation?",
+    "When is DP the wrong tool?"
+  ],
+  "rawMarkdown": "# Dynamic Programming\n\n## Key Questions\n1. How do you recognize a problem that wants dynamic programming instead of brute-force recursion?\n2. What makes a state definition good?\n3. How do memoization and tabulation differ operationally?\n4. What bugs come from a bad transition definition?\n5. When can a DP table be compressed safely?\n6. Why do base cases deserve as much attention as the recurrence?\n7. How do you explain a DP solution without drowning in notation?\n8. When is DP the wrong tool?\n\n## Mental Model\nDynamic programming is cached reasoning over repeated subproblems.\n\nThe workflow is:\n\n- define the state\n- define the transition\n- define the base cases\n- choose top-down memoization or bottom-up tabulation\n\nIf any of those are vague, the implementation will feel magical and brittle.\n\n## Control Flow / Architecture\n### DP design workflow\n1. Write the naive recursive subproblem first.\n2. Identify where the same subproblem repeats.\n3. Define the minimal state needed to answer that subproblem.\n4. Write the transition from smaller states to larger ones.\n5. Decide whether recursion plus cache or an explicit table is clearer.\n\nThe key payoff is often turning exponential search into polynomial work by solving each subproblem once instead of recomputing it across branches.\n\n### Two implementation styles\n- memoization:\n  - easier when the recursive structure is already clear\n- tabulation:\n  - easier when the dependency order is obvious and stack depth is undesirable\n\nDecision boundary:\n- start top-down when the recurrence is easier to think about than the table order\n- prefer bottom-up when stack depth, iteration order, or memory visibility matters more\n\n## Internal Mechanics\n### Memoization\nMemoization is a good first move when the recursive structure is already clear.\n\n```python\nfrom functools import lru_cache\n\n\n@lru_cache(maxsize=None)\ndef ways(n: int) -> int:\n    if n <= 1:\n        return 1\n    return ways(n - 1) + ways(n - 2)\n```\n\n### Tabulation\nTabulation turns the same logic into an explicit build order.\n\n```python\ndef ways_tab(n: int) -> int:\n    if n <= 1:\n        return 1\n    dp = [0] * (n + 1)\n    dp[0] = dp[1] = 1\n    for i in range(2, n + 1):\n        dp[i] = dp[i - 1] + dp[i - 2]\n    return dp[n]\n```\n\n### State discipline\nGood state definitions are:\n\n- minimal\n- deterministic\n- hashable for memoization, or indexable for tables\n\nBad state definitions carry extra baggage and make transitions harder than the actual problem.\n\n### Space optimization\nCompress the table only when:\n\n- each new value depends on a small, fixed window of previous values\n- readability does not collapse\n\nUseful anchors:\n- a 1D DP table is often `O(n)` time and `O(n)` space, and may compress to `O(1)`\n- a grid-style DP is commonly `O(nm)` time and `O(nm)` space before optimization\n\n## Operational Relevance\n- DP teaches disciplined state decomposition, which is useful far beyond puzzles.\n- Cached subproblem reasoning shows up in scheduling, path-cost analysis, and planner or control-loop logic.\n- Choosing between cached recursion and explicit tables maps cleanly to real tradeoffs around stack depth, memory visibility, and debuggability.\n\n## Debugging / Failure Scenarios\n### Scenario: DP code is almost right but misses edge cases\nCheck:\n\n- base cases\n- table dimensions\n- off-by-one indexing\n- whether transition order matches dependency order\n\nCommon bug patterns:\n- wrong recurrence relation\n- base cases shifted by one index\n- reusing overwritten state after an over-aggressive space optimization\n\n### Scenario: memoization returns stale or wrong answers\nCheck whether hidden state outside the function arguments affects the answer.\n\n### Scenario: tabulation is correct but memory use is too high\nCheck whether the recurrence only needs a small rolling window.\n\n## Observability\nUseful signals when validating DP-heavy code:\n\n- state count\n- cache-hit ratio\n- table dimensions\n- maximum recursion depth\n- runtime split between state generation and transition work\n\n## References\n- Python documentation: `functools.lru_cache`\n- Kleinberg and Tardos, \"Algorithm Design\"\n- Skiena, \"The Algorithm Design Manual\"\n\n## Labs\n- [Memoization and Dynamic Programming](./labs/memoization-dp-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "dp-design-workflow",
+      "title": "DP design workflow",
+      "level": 3
+    },
+    {
+      "id": "two-implementation-styles",
+      "title": "Two implementation styles",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "memoization",
+      "title": "Memoization",
+      "level": 3
+    },
+    {
+      "id": "tabulation",
+      "title": "Tabulation",
+      "level": 3
+    },
+    {
+      "id": "state-discipline",
+      "title": "State discipline",
+      "level": 3
+    },
+    {
+      "id": "space-optimization",
+      "title": "Space optimization",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-dp-code-is-almost-right-but-misses-edge-cases",
+      "title": "Scenario: DP code is almost right but misses edge cases",
+      "level": 3
+    },
+    {
+      "id": "scenario-memoization-returns-stale-or-wrong-answers",
+      "title": "Scenario: memoization returns stale or wrong answers",
+      "level": 3
+    },
+    {
+      "id": "scenario-tabulation-is-correct-but-memory-use-is-too-high",
+      "title": "Scenario: tabulation is correct but memory use is too high",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

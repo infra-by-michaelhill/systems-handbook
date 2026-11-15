@@ -1,0 +1,131 @@
+{
+  "id": "compute-platforms/slurm-accounting-fairshare-and-governance",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-accounting-fairshare-and-governance",
+  "pagePath": "compute-platforms/slurm-accounting-fairshare-and-governance.md",
+  "title": "Slurm Accounting, Fairshare, and Governance",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/slurm.md",
+    "compute-platforms/resource-scheduling.md"
+  ],
+  "keyQuestions": [
+    "Why is a job pending on `Priority` even when nodes are free?",
+    "How do associations, accounts, users, and QOS interact?",
+    "What does fairshare actually measure, and why does it surprise users?",
+    "When should governance rely on partition policy versus QOS or association limits?",
+    "How do reservations and preemption reshape visible queue behavior?",
+    "Which commands explain a pending job fastest: `sprio`, `sshare`, or `scontrol`?",
+    "How can well-intended priority weights create starvation or priority inversion?",
+    "What cluster behaviors indicate policy debt rather than capacity shortage?"
+  ],
+  "rawMarkdown": "# Slurm Accounting, Fairshare, and Governance\n\n## Key Questions\n1. Why is a job pending on `Priority` even when nodes are free?\n2. How do associations, accounts, users, and QOS interact?\n3. What does fairshare actually measure, and why does it surprise users?\n4. When should governance rely on partition policy versus QOS or association limits?\n5. How do reservations and preemption reshape visible queue behavior?\n6. Which commands explain a pending job fastest: `sprio`, `sshare`, or `scontrol`?\n7. How can well-intended priority weights create starvation or priority inversion?\n8. What cluster behaviors indicate policy debt rather than capacity shortage?\n\n## Mental Model\nSlurm governance is layered policy over a shared pool.\n\nThe main policy layers are:\n\n- associations and limits\n- multifactor priority\n- QOS and reservations\n- partition-specific rules\n\nUsers experience this as \"the queue.\" Operators need to reason about it as a set of interacting limiters and weights. A cluster with healthy hardware can still feel broken if these controls produce unintuitive scheduling outcomes.\n\n## Control Flow / Architecture\n### Governance path for a submitted job\n1. Job is submitted under a user, account, and partition context.\n2. Slurm validates association and limit eligibility.\n3. Priority plugin computes multifactor score.\n4. Scheduler attempts to fit the job under current reservations, QOS rules, and partition policy.\n5. Job remains pending with a reason, starts, or is preempted/requeued later based on policy.\n\n### Main policy objects\n- association tree: cluster, account, user\n- fairshare state and historical usage\n- QOS objects with limits and priority effects\n- reservations for carve-outs and protected windows\n\n## Internal Mechanics\n### Associations and accounting\nAssociations define who can use what, and under which account hierarchy. This is where limits such as jobs-per-user, resource caps, or account permissions become enforceable.\n\n`slurmdbd` and the accounting database hold the state needed for:\n\n- historical usage\n- fairshare inputs\n- association membership\n- reporting and auditability\n\n### Multifactor priority\nThe multifactor plugin composes terms such as:\n\n- fairshare\n- age\n- job size\n- partition\n- QOS\n- site factor\n\nThe useful operator habit is not memorizing every formula. It is learning to ask which term dominates today. `sprio` is often the fastest answer.\n\n### Fairshare\nFairshare compares recent consumed resources against entitlement. In practical terms:\n\n- heavy recent usage reduces near-term priority\n- lighter recent usage improves position\n- decay settings determine how quickly old usage stops mattering\n\nFairshare is a governance tool, not a promise of immediate fairness at every instant.\n\n### QOS, reservations, and governance boundaries\nQOS is where many sites encode exceptions:\n\n- urgent jobs\n- premium or debug lanes\n- burst access\n- caps and throttles\n- preemption eligibility\n\nReservations override normal shared-pool behavior for protected windows, maintenance, or committed capacity. Users often read this as \"free nodes doing nothing.\" Operators need to be able to prove when that is intentional.\n\n### Priority inversion and policy debt\nPriority inversion in Slurm is usually a policy-shape problem:\n\n- too much weight on one factor\n- QOS priorities masking fairshare intent\n- reservations or partition fences creating fragmented islands\n- inaccurate walltimes reducing backfill usefulness\n\nWhen the queue feels irrational, the answer is often in accumulated policy complexity rather than one bad job.\n\n## Operational Relevance\n- Governance policy determines whether a shared AI or HPC cluster feels fair, legible, and efficient.\n- The fastest way to reduce queue friction is often policy cleanup, not hardware spend.\n- Fairshare and QOS tuning are part of platform operations because they change delivered GPU-hours and user trust.\n- Explaining a pending job clearly is itself an operator skill.\n\n## Debugging / Failure Scenarios\n### Scenario: job is pending on `Priority`\nCheck:\n\n- `sprio -j <jobid>`\n- `sshare -u <user>`\n- QOS priority and caps\n- whether age is being drowned out by other weights\n\n### Scenario: users report free nodes but no starts\nCheck:\n\n- reservations\n- partition boundaries\n- node feature or topology constraints\n- QOS or association caps\n\n### Scenario: one team never seems to recover priority\nCheck:\n\n- fairshare decay horizon\n- account hierarchy\n- whether the team is pinned to a partition with worse effective policy\n\n### Scenario: urgent jobs keep bypassing normal work and causing resentment\nCheck whether your QOS and reservation model is intentionally governed or just a growing collection of exceptions.\n\n## Observability\n- pending jobs by reason code\n- priority term contribution distributions\n- fairshare debt by account and user\n- reservation occupancy versus idle protected capacity\n- preemptions and requeues by QOS\n- wait time percentiles by partition, account, and job size\n\n## References\n- Slurm accounting and resource limits: https://slurm.schedmd.com/accounting.html\n- Slurm multifactor priority: https://slurm.schedmd.com/priority_multifactor.html\n- Slurm fair tree fairshare: https://slurm.schedmd.com/fair_tree.html\n- Slurm QOS guide: https://slurm.schedmd.com/qos.html\n- Slurm reservations guide: https://slurm.schedmd.com/reservations.html\n- `sprio` documentation: https://slurm.schedmd.com/sprio.html\n- `sshare` documentation: https://slurm.schedmd.com/sshare.html\n\n## Labs\n- [slurm-pending-job-lab.md](./labs/slurm-pending-job-lab.md)\n- [slurm-controller-failover-drill.md](./labs/slurm-controller-failover-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "governance-path-for-a-submitted-job",
+      "title": "Governance path for a submitted job",
+      "level": 3
+    },
+    {
+      "id": "main-policy-objects",
+      "title": "Main policy objects",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "associations-and-accounting",
+      "title": "Associations and accounting",
+      "level": 3
+    },
+    {
+      "id": "multifactor-priority",
+      "title": "Multifactor priority",
+      "level": 3
+    },
+    {
+      "id": "fairshare",
+      "title": "Fairshare",
+      "level": 3
+    },
+    {
+      "id": "qos-reservations-and-governance-boundaries",
+      "title": "QOS, reservations, and governance boundaries",
+      "level": 3
+    },
+    {
+      "id": "priority-inversion-and-policy-debt",
+      "title": "Priority inversion and policy debt",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-job-is-pending-on-priority",
+      "title": "Scenario: job is pending on `Priority`",
+      "level": 3
+    },
+    {
+      "id": "scenario-users-report-free-nodes-but-no-starts",
+      "title": "Scenario: users report free nodes but no starts",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-team-never-seems-to-recover-priority",
+      "title": "Scenario: one team never seems to recover priority",
+      "level": 3
+    },
+    {
+      "id": "scenario-urgent-jobs-keep-bypassing-normal-work-and-causing-resentment",
+      "title": "Scenario: urgent jobs keep bypassing normal work and causing resentment",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "id": "networking/network-observability",
+  "topic": "networking",
+  "pageId": "networking/network-observability",
+  "pagePath": "networking/network-observability.md",
+  "title": "Network Observability",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "A service's p99 latency doubles while CPU/memory are normal. How do you isolate network versus application delay?",
+    "Link utilization is low, but retransmits are high. Is this congestion, path loss, NIC error, or middlebox behavior?",
+    "How do you prove a connection problem is conntrack exhaustion and not backend unavailability?",
+    "Why can `ss --tcp --info` show healthy RTT while user-facing latency is still poor?",
+    "Which capture point (sender, receiver, SPAN) is authoritative for a suspected packet-loss incident?",
+    "How do you use flow sampling data correctly without over-interpreting single-flow behavior?",
+    "What metrics should be network SLIs versus diagnostic-only telemetry?",
+    "How do you correlate BGP/session events with transport-level symptoms in services?",
+    "Why can `rx_dropped` rise with no hardware errors, and what queue path does that imply?",
+    "How do you build an observability stack that catches transient network faults without full-time packet capture?"
+  ],
+  "rawMarkdown": "# Network Observability\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A service's p99 latency doubles while CPU/memory are normal. How do you isolate network versus application delay?\n2. Link utilization is low, but retransmits are high. Is this congestion, path loss, NIC error, or middlebox behavior?\n3. How do you prove a connection problem is conntrack exhaustion and not backend unavailability?\n4. Why can `ss --tcp --info` show healthy RTT while user-facing latency is still poor?\n5. Which capture point (sender, receiver, SPAN) is authoritative for a suspected packet-loss incident?\n6. How do you use flow sampling data correctly without over-interpreting single-flow behavior?\n7. What metrics should be network SLIs versus diagnostic-only telemetry?\n8. How do you correlate BGP/session events with transport-level symptoms in services?\n9. Why can `rx_dropped` rise with no hardware errors, and what queue path does that imply?\n10. How do you build an observability stack that catches transient network faults without full-time packet capture?\n\n## Mental Model\nNetwork observability is a layered evidence problem:\n\n1. Link layer tells you what NICs and queues are doing.\n2. Transport layer tells you what flows/sockets are doing.\n3. Application layer tells you user-visible impact.\n4. Network control layer tells you where routes and topology are changing.\n\nNo single tool gives truth. Reliable diagnosis comes from correlating:\n\n- packet/counter evidence\n- socket/flow behavior\n- control-plane events\n- service latency/error outcomes\n\n## Control Flow / Architecture\nPractical observability workflow:\n\n1. Start from symptom domain:\n   - \"service slow\" -> application and transport first.\n   - \"host unreachable\" -> link and route path first.\n2. Validate local host evidence:\n   - NIC counters, socket queues, conntrack, route selection.\n3. Validate path evidence:\n   - traceroute/mtr and cross-side packet capture.\n4. Validate network-wide evidence:\n   - flow sampling, BGP events, topology changes.\n5. Correlate timeline:\n   - when metrics shifted, when route changed, when SLI moved.\n\n## Internal Mechanics\n### 1) Observability layers\nInterface/link layer (per NIC):\n\n- bytes/packets, errors, drops, queue pressure, driver counters.\n\nTransport layer (per socket/flow):\n\n- TCP state, RTT, retransmits, cwnd/ssthresh, send/recv queue growth.\n\nApplication layer (per service):\n\n- request rate, error rate, latency percentiles.\n\nNetwork-wide layer (across devices):\n\n- per-flow volume, path selection, BGP session/prefix state.\n\nWhere to start:\n\n- if service is slow but reachable: app + transport first, then link/path.\n- if host/service is unreachable: link + route + ARP/NDP + transport handshake.\n\n### 2) Interface counters and NIC statistics\nCore host counters:\n\n- `/proc/net/dev`: fast, high-level per-interface packet/byte/error/drop.\n- `ip -s link`: concise interface counters.\n- `sar -n DEV`: historical interface stats for post-incident correlation.\n\nDriver/firmware counters:\n\n- `ethtool -S <iface>` exposes queue- and driver-specific signals.\n- high-signal fields include:\n  - `rx_missed_errors` (receive ring overrun / host not draining fast enough)\n  - `rx_crc_errors` (physical integrity issue)\n  - `tx_queue_stopped` (egress queue backpressure conditions)\n\nDrop interpretation:\n\n- `rx_dropped`: receive path drop (ring pressure, DMA backlog, software path pressure).\n- `tx_dropped`: transmit path drop (egress queue/full policy).\n- software drops from per-CPU softirq path are visible in `/proc/net/softnet_stat` (see [network-stack-internals.md](../linux/network-stack-internals.md)).\n\n### 3) Socket and connection state\nSocket inventory:\n\n- `ss -tulpen`: process, local/remote endpoint, state, queues.\n\nTCP internals per socket:\n\n- `ss --tcp --info` exposes RTT, cwnd, ssthresh, retransmits, `bytes_sent`, `bytes_acked`.\n\nState-focused views:\n\n- `ss -t state established`\n- `ss -t state time-wait` (detect TIME_WAIT accumulation/churn patterns)\n\nKernel tables:\n\n- `/proc/net/tcp` for scripted parsing (hex encoded rows).\n- conntrack state via `/proc/net/nf_conntrack` or `conntrack -L`.\n- `conntrack -S` for summary counters; table exhaustion causes new flow drops/timeouts.\n\nSocket buffer pressure:\n\n- defaults from `net.core.rmem_default` / `wmem_default` (effective `so_rcvbuf` / `so_sndbuf` behavior depends on stack/autotuning).\n- `Recv-Q` growing => application not draining quickly enough.\n- `Send-Q` growing => sender buffered data not yet ACKed/delivered.\n\n### 4) Packet capture and analysis\ntcpdump fundamentals:\n\n- `-i` interface\n- `-n` no reverse DNS\n- `-c` capture limit\n- `-w` write pcap\n- `-r` read pcap\n\nCapture strategy:\n\n- sender capture: proves whether packet left source host.\n- receiver capture: proves packet arrived at destination host.\n- intermediate SPAN/RSPAN: helps localize where packets disappear.\n\nRolling capture for transient events:\n\n- `tcpdump -W <num> -C <size> -w trace.pcap` keeps rotating files for burst incidents.\n\nBPF filter construction:\n\n- combine primitives: `host`, `port`, `tcp/udp`, `and/or/not`.\n- examples:\n  - `tcpdump -i eth0 -n 'host 10.0.0.5 and port 443'`\n  - `tcpdump -i eth0 -n 'tcp and (port 80 or port 443)'`\n  - `tcpdump -i eth0 -n 'tcp[tcpflags] & tcp-syn != 0'` (handshake/SYN visibility)\n\nWireshark strengths:\n\n- TCP stream follow, IO graph, retransmission analysis, Expert Info.\n- TLS analysis with key logs (`SSLKEYLOGFILE`) where policy allows.\n\n### 5) Flow data (sFlow, NetFlow, IPFIX)\nRole of sampled flow telemetry:\n\n- excellent for fleet-level traffic matrix and top-talkers.\n- unsuitable for exact single-flow timing or payload-level diagnosis.\n\nsFlow:\n\n- in-band hardware sampling, vendor-neutral (RFC 3176), low collector overhead.\n\nNetFlow/IPFIX:\n\n- flow records keyed by 5-tuple with byte/packet counters and timing.\n- common for datacenter switch export and capacity planning.\n\nAnalysis ecosystem:\n\n- ntopng, flow-tools, pmacct, Elastic-based pipelines.\n\nBest use cases:\n\n- DDoS detection, hotspot detection, inter-rack traffic matrix, capacity forecasting.\n\nWhat flow data misses:\n\n- payload semantics\n- exact retransmission packet timing\n- application protocol detail\n\n### 6) Distributed tracing for network latency\nTrace context:\n\n- W3C Trace Context or B3 headers propagate correlation IDs across services.\n\nLatency decomposition:\n\n- client-send -> server-receive span gap approximates network transfer delay.\n- server internal span isolates service processing time.\n\neBPF-assisted flow tracing:\n\n- Cilium Hubble, Pixie, Beyla provide flow-level observability with limited/no app instrumentation.\n- useful for pod-to-pod RTT and policy path diagnostics in Kubernetes.\n\nRUM:\n\n- captures user-path DNS, TLS handshake, and TTFB.\n- essential for proving that \"network is fine in DC\" is not equivalent to \"user path is fine.\"\n\n### 7) BGP and routing observability\nControl-plane inspection:\n\n- FRRouting/BIRD:\n  - `show bgp summary`\n  - `show bgp neighbors <addr>`\n\nEvent correlation:\n\n- BGP up/down and prefix update logs should be correlated with latency/loss spikes and black-hole windows.\n\nData-plane validation:\n\n- `ip route` and `ip route get <addr>` verify selected next-hop from host perspective.\n- ECMP verification via `ip route show exact <prefix>` and nexthop-group checks to confirm all expected paths are present.\n\nExternal visibility:\n\n- RIPE Atlas and BGP monitoring feeds (often referenced as BGPmon class tools) help detect route leaks/hijacks and convergence anomalies.\n\n### 8) SLI design for network health\nHigh-value network SLIs:\n\n- retransmit percentage by service endpoint\n- TCP RST rate\n- ICMP unreachable rate\n- SYN->ESTABLISHED success rate\n- flow throughput percentiles (p50/p95/p99)\n- path RTT trend by critical route\n\nInterpretation:\n\n- low connection-establish success suggests network/transport path issues before app logic.\n- throughput distribution catches emerging saturation before full outage.\n\nWhat not to use alone:\n\n- raw bandwidth utilization; high utilization can be healthy, while low utilization can coexist with severe loss.\n\n### 9) Key observability tools reference\n| Layer | Tool | What it shows |\n|-------|------|---------------|\n| Link | `ethtool -S` | NIC driver counters, errors, ring buffer |\n| Link | `ip -s link`, `/proc/net/dev` | Basic byte/packet/error counts |\n| Network | `ip route`, `ip neigh` | Route table, ARP/NDP cache |\n| Network | `mtr`, `traceroute` | Path, per-hop loss/latency |\n| Transport | `ss --tcp --info` | TCP socket internals (`cwnd`, `rtt`, retransmits) |\n| Transport | `tcpdump`, Wireshark | Packet-level capture and analysis |\n| Flow | sFlow/NetFlow + ntopng | Traffic matrix, top talkers |\n| eBPF | Hubble, bpftrace | Flow latency without instrumentation |\n| BGP | `vtysh` (FRR), `birdc` | BGP session state, prefix table |\n| Conntrack | `conntrack -L`, `conntrack -S` | NAT/firewall connection state |\n| History | `sar -n DEV` | Historical interface stats |\n\n## Operational Relevance\n- Network observability quality determines how fast you can separate \"service bug\" from \"path degradation.\"\n- The most expensive outages are usually gray failures where each layer alone looks mostly healthy.\n- High-fidelity baseline telemetry (link + transport + routing events) is required before incidents, not during them.\n- Fleet-scale visibility requires combining sampled flow systems with targeted packet captures and endpoint metrics.\n\n## Debugging / Failure Scenarios\n### 1) p99 latency doubles, no app errors\n1. Check application spans for network gap versus service processing growth.\n2. Inspect `ss --tcp --info` for retransmit and RTT trend shifts.\n3. Validate NIC counters and softnet drops.\n4. Correlate with route/BGP changes and flow-path imbalance.\n\n### 2) Server unreachable from one segment only\n1. Validate local route/neighbor (`ip route get`, `ip neigh`).\n2. Compare traceroute from both sides.\n3. Capture SYN/SYN-ACK at sender and receiver.\n4. Check ACL/NAT/conntrack state and table limits.\n\n### 3) Rising `rx_dropped`, no CRC errors\n1. Inspect ring/queue counters in `ethtool -S`.\n2. Check CPU softirq pressure and `/proc/net/softnet_stat`.\n3. Tune ring sizes/coalescing if appropriate and retest.\n4. Verify application drain rate and receive buffer sizing.\n\n### 4) Intermittent packet loss not reproducible on demand\n1. Enable rolling packet capture (`-W/-C`) during incident window.\n2. Compare flow telemetry for top-talkers and burst periods.\n3. Align packet/counter spikes with BGP and maintenance timeline.\n4. Isolate failing hop by comparing sender/receiver/intermediate captures.\n\n### 5) New connection failures under peak load\n1. Check conntrack count/max and insertion-failure counters.\n2. Inspect SYN backlog and socket queue pressure.\n3. Validate NAT state timeout/port-space behavior.\n4. Scale stateful edge tier or reduce new-connection churn via pooling.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# Link layer\nip -s link\ncat /proc/net/dev\nethtool -S eth0\nsar -n DEV 1\n\n# Transport/socket layer\nss -tulpen\nss --tcp --info\nss -t state established\nss -t state time-wait\ncat /proc/net/tcp\n\n# Conntrack\nconntrack -S\nconntrack -L | head\ncat /proc/net/nf_conntrack | head\n\n# Capture\ntcpdump -i eth0 -n -c 200 'host 10.0.0.5 and tcp port 443'\ntcpdump -i eth0 -n -W 10 -C 100 -w /tmp/netcap.pcap 'tcp port 443'\n```\n\nCollection strategy:\n\n1. Keep low-cost counters always on (NIC, socket, conntrack, BGP events).\n2. Use sampled flow data for topology-scale situational awareness.\n3. Trigger short, rolling packet captures for transient high-severity incidents.\n4. Retain enough history (`sar`, TSDB) to correlate before/after event state.\n\n## References\n- `ethtool(8)` man page: https://man7.org/linux/man-pages/man8/ethtool.8.html\n- `ss(8)` man page: https://man7.org/linux/man-pages/man8/ss.8.html\n- `tcpdump(8)` man page: https://man7.org/linux/man-pages/man8/tcpdump.8.html\n- `ip(8)` man page: https://man7.org/linux/man-pages/man8/ip.8.html\n- Brendan Gregg network performance resources: https://www.brendangregg.com/network.html\n- Cilium Hubble documentation: https://docs.cilium.io/en/stable/observability/hubble/\n- RFC 3176 (sFlow): https://www.rfc-editor.org/rfc/rfc3176\n- RFC 7011 (IPFIX protocol): https://www.rfc-editor.org/rfc/rfc7011\n- Linux conntrack documentation: https://docs.kernel.org/networking/nf_conntrack-sysctl.html\n- Wireshark display filter reference: https://www.wireshark.org/docs/dfref/\n- sysstat (`sar`) documentation: https://github.com/sysstat/sysstat\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Network Observability on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Network Observability is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Network Observability is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-observability-layers",
+      "title": "1) Observability layers",
+      "level": 3
+    },
+    {
+      "id": "2-interface-counters-and-nic-statistics",
+      "title": "2) Interface counters and NIC statistics",
+      "level": 3
+    },
+    {
+      "id": "3-socket-and-connection-state",
+      "title": "3) Socket and connection state",
+      "level": 3
+    },
+    {
+      "id": "4-packet-capture-and-analysis",
+      "title": "4) Packet capture and analysis",
+      "level": 3
+    },
+    {
+      "id": "5-flow-data-sflow-netflow-ipfix",
+      "title": "5) Flow data (sFlow, NetFlow, IPFIX)",
+      "level": 3
+    },
+    {
+      "id": "6-distributed-tracing-for-network-latency",
+      "title": "6) Distributed tracing for network latency",
+      "level": 3
+    },
+    {
+      "id": "7-bgp-and-routing-observability",
+      "title": "7) BGP and routing observability",
+      "level": 3
+    },
+    {
+      "id": "8-sli-design-for-network-health",
+      "title": "8) SLI design for network health",
+      "level": 3
+    },
+    {
+      "id": "9-key-observability-tools-reference",
+      "title": "9) Key observability tools reference",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-p99-latency-doubles-no-app-errors",
+      "title": "1) p99 latency doubles, no app errors",
+      "level": 3
+    },
+    {
+      "id": "2-server-unreachable-from-one-segment-only",
+      "title": "2) Server unreachable from one segment only",
+      "level": 3
+    },
+    {
+      "id": "3-rising-rx_dropped-no-crc-errors",
+      "title": "3) Rising `rx_dropped`, no CRC errors",
+      "level": 3
+    },
+    {
+      "id": "4-intermittent-packet-loss-not-reproducible-on-demand",
+      "title": "4) Intermittent packet loss not reproducible on demand",
+      "level": 3
+    },
+    {
+      "id": "5-new-connection-failures-under-peak-load",
+      "title": "5) New connection failures under peak load",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

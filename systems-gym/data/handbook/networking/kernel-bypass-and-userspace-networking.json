@@ -1,0 +1,117 @@
+{
+  "id": "networking/kernel-bypass-and-userspace-networking",
+  "topic": "networking",
+  "pageId": "networking/kernel-bypass-and-userspace-networking",
+  "pagePath": "networking/kernel-bypass-and-userspace-networking.md",
+  "title": "Kernel Bypass and Userspace Networking",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering",
+    "site-reliability-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md",
+    "linux/network-stack-internals.md"
+  ],
+  "keyQuestions": [
+    "When does the Linux socket stack become the bottleneck instead of the application?",
+    "What do DPDK, AF_XDP, io_uring, and RDMA bypass differently?",
+    "Which operational costs come with bypassing the kernel?",
+    "How do polling, busy spinning, and zero-copy change latency and CPU behavior?",
+    "When should a system prefer kernel tuning over full bypass?",
+    "How do observability and security change once traffic no longer flows through the ordinary socket path?",
+    "Why do some workloads gain little from bypass despite high packet rates?",
+    "Which signals show packet-processing overhead, not business logic, is the dominant limit?"
+  ],
+  "rawMarkdown": "# Kernel Bypass and Userspace Networking\n\n## Key Questions\n1. When does the Linux socket stack become the bottleneck instead of the application?\n2. What do DPDK, AF_XDP, io_uring, and RDMA bypass differently?\n3. Which operational costs come with bypassing the kernel?\n4. How do polling, busy spinning, and zero-copy change latency and CPU behavior?\n5. When should a system prefer kernel tuning over full bypass?\n6. How do observability and security change once traffic no longer flows through the ordinary socket path?\n7. Why do some workloads gain little from bypass despite high packet rates?\n8. Which signals show packet-processing overhead, not business logic, is the dominant limit?\n\n## Mental Model\nKernel bypass removes some or all of the kernel’s packet path to reduce per-packet overhead, context switches, copies, and queueing delay. That can produce lower latency and higher packet rates, but it also moves responsibility for queue management, pacing, visibility, and safety into userspace. Bypass is therefore a trade: less generic machinery, more explicit operational ownership.\n\n## Control Flow / Architecture\nCommon models:\n\n1. standard sockets through kernel stack\n2. optimized kernel path with XDP or `tc`\n3. shared-memory ring models such as AF_XDP\n4. full poll-mode drivers such as DPDK\n5. RDMA verbs for direct message and memory semantics\n\nDecision boundary:\n- if the bottleneck is application logic, bypass is wasted complexity\n- if the bottleneck is per-packet kernel overhead or tail jitter, bypass can matter materially\n\n## Internal Mechanics\n### DPDK\n- poll-mode drivers in userspace\n- NIC queues mapped directly to userspace memory\n- very high throughput and low jitter\n- requires explicit CPU dedication and queue management\n\n### AF_XDP\n- userspace packet processing with XDP-backed rings\n- lower adoption complexity than DPDK in some environments\n- still requires deliberate queue and memory design\n\n### RDMA\n- message or memory operations with minimal kernel data-path involvement\n- especially useful for tightly coupled HPC and distributed AI workloads\n\n### Operational tradeoffs\n- fewer kernel copies and interrupts\n- more pinned memory and dedicated CPU\n- less generic firewalling and conntrack visibility\n- custom telemetry often required\n\n### When not to bypass\n- request volume too low\n- dominant cost is storage, locking, serialization, or downstream latency\n- platform cannot dedicate cores or operational effort to the network stack\n\n## Operational Relevance\n- Bypass is often worth it only for systems with clear packet-path bottlenecks or strict jitter requirements.\n- HPC and AI clusters already use RDMA for collective communication, but service platforms should adopt bypass only with clear evidence.\n- Once bypass is used, debugging and telemetry have to be designed in explicitly.\n\n## Debugging / Failure Scenarios\n### Scenario: bypass version is faster in benchmark, not in production\n- Usually missing production factors:\n  - NUMA effects\n  - downstream bottlenecks\n  - telemetry overhead\n  - insufficient dedicated cores\n\n### Scenario: packet drops disappeared, but application still sees latency spikes\n- Latency likely moved to userspace queues or app scheduling rather than NIC or kernel path.\n\n### Scenario: host security policy stopped working after bypass rollout\n- Expected if traffic no longer traverses ordinary policy hooks.\n- Validate:\n  - actual enforcement point\n  - traffic visibility path\n\n## Observability\n- packet rate per queue\n- queue occupancy and drops\n- CPU usage per poll thread\n- copy count or zero-copy path validation\n- end-to-end latency and jitter\n- NUMA locality for NIC queues and worker threads\n- bypass-specific error counters\n\nHigh-signal evidence:\n- where packets wait\n- whether userspace queues or NIC rings are the choke point\n- whether CPU dedication is sufficient\n\n## References\n- [linux/network-stack-internals.md](../linux/network-stack-internals.md)\n- [networking/rdma-and-hpc-fabric.md](rdma-and-hpc-fabric.md)\n- [linux/interrupts-and-nic-tuning.md](../linux/interrupts-and-nic-tuning.md)\n- [systems-programming/benchmarking-and-latency-measurement.md](../systems-programming/benchmarking-and-latency-measurement.md)\n- DPDK and AF_XDP documentation\n\n## Labs\n- Design prompt: choose one service or packet path you operate and justify whether it should stay on the kernel stack, use XDP-class optimization, or move to userspace/bypass.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "dpdk",
+      "title": "DPDK",
+      "level": 3
+    },
+    {
+      "id": "af_xdp",
+      "title": "AF_XDP",
+      "level": 3
+    },
+    {
+      "id": "rdma",
+      "title": "RDMA",
+      "level": 3
+    },
+    {
+      "id": "operational-tradeoffs",
+      "title": "Operational tradeoffs",
+      "level": 3
+    },
+    {
+      "id": "when-not-to-bypass",
+      "title": "When not to bypass",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-bypass-version-is-faster-in-benchmark-not-in-production",
+      "title": "Scenario: bypass version is faster in benchmark, not in production",
+      "level": 3
+    },
+    {
+      "id": "scenario-packet-drops-disappeared-but-application-still-sees-latency-spikes",
+      "title": "Scenario: packet drops disappeared, but application still sees latency spikes",
+      "level": 3
+    },
+    {
+      "id": "scenario-host-security-policy-stopped-working-after-bypass-rollout",
+      "title": "Scenario: host security policy stopped working after bypass rollout",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

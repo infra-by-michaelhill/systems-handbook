@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-arrays-hashing",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/arrays-hashing",
+  "pagePath": "software-engineering/arrays-hashing.md",
+  "title": "Arrays, Lists, and Hashing",
+  "estimatedDuration": "7m",
+  "script": "A large fraction of day-to-day problem solving in Python reduces to four moves: direct lookup with a map or set, moving boundaries with a window, cumulative state with prefix sums, or normalization by sorting. The hard part is not syntax. It is choosing the right state and being able to say what that state means.\n\nThat is why invariants matter. If you cannot explain what the dictionary stores, what the current window guarantees, or what the prefix sum lets you recover, the implementation is probably still vague. Most bugs in these patterns come from update order, duplicate handling, or off-by-one boundaries, not from missing language features.\n\nThe practical move is to decide first whether order matters, whether fast membership solves the problem, and whether the dataset should be normalized before you try to manage complex online state. A short list of patterns handles a surprising amount of real tooling work.",
+  "sections": [
+    {
+      "title": "Four Common Shapes",
+      "text": "Lookups, windows, accumulation, and sorting cover much of the practical work in Python problem solving.",
+      "startPercent": 0
+    },
+    {
+      "title": "Name The Invariant",
+      "text": "Correctness depends on being explicit about what a map, set, or window represents at each step of the loop.",
+      "startPercent": 37
+    },
+    {
+      "title": "Prefer Simple State",
+      "text": "Fast membership and a clear normalization step often beat more complicated online bookkeeping.",
+      "startPercent": 73
+    }
+  ]
+}

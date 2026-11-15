@@ -1,0 +1,26 @@
+{
+  "id": "observability-metrics",
+  "topic": "observability",
+  "pageId": "observability/metrics",
+  "pagePath": "observability/metrics.md",
+  "title": "Metrics",
+  "estimatedDuration": "7m",
+  "script": "Metrics are the most scalable way to understand trend, rate, and fleet-wide behavior, but they only stay powerful when cardinality, query shape, and storage behavior are controlled.\n\nPrometheus-style systems are simple in concept: scrape targets, append samples, evaluate rules, and query time series. Operationally, though, they are dominated by active series count, sample ingest rate, and query fanout. That is why a label mistake can hurt more than a volume increase.\n\nHistograms, counters, gauges, and summaries are not interchangeable. Histograms support aggregated quantiles when used correctly. Summaries do not. Counters need rate-style handling because restarts reset them. Remote write, head-block pressure, and compaction behavior all matter because metrics systems are also storage systems.\n\nOperationally, metrics are strongest when they answer fleet-level questions cheaply and reliably. They weaken when teams try to cram request identity or log-level detail into label sets.",
+  "sections": [
+    {
+      "title": "Metrics Are For Aggregated Truth",
+      "text": "Time-series metrics scale well for trend and fleet behavior as long as they are used for bounded, aggregatable questions.",
+      "startPercent": 0
+    },
+    {
+      "title": "Cardinality Is The Real Enemy",
+      "text": "Series explosion from unbounded labels usually harms reliability faster than raw sample volume does.",
+      "startPercent": 36
+    },
+    {
+      "title": "Type Semantics Matter",
+      "text": "Counters, histograms, gauges, and summaries support different math, so using the wrong type leads to attractive but incorrect operational conclusions.",
+      "startPercent": 72
+    }
+  ]
+}

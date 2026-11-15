@@ -1,0 +1,121 @@
+{
+  "id": "data-systems/coordination-and-metadata",
+  "topic": "data-systems",
+  "pageId": "data-systems/coordination-and-metadata",
+  "pagePath": "data-systems/coordination-and-metadata.md",
+  "title": "Coordination and Metadata",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/foundations.md",
+    "distributed-systems/consensus.md"
+  ],
+  "keyQuestions": [
+    "When should metadata live in a consensus-backed store instead of a relational database or object store?",
+    "Why are small coordination systems often more operationally critical than large data stores?",
+    "What makes leader election, locks, leases, and membership data safe or unsafe in production?",
+    "How do stale metadata and split ownership create outages with no obvious storage corruption?",
+    "Which workloads should never use a coordination system as a high-QPS transactional database?",
+    "How do watches, sessions, and ephemeral state fail under partitions or long GC pauses?",
+    "What metadata belongs in etcd or"
+  ],
+  "rawMarkdown": "# Coordination and Metadata\n\n## Key Questions\n1. When should metadata live in a consensus-backed store instead of a relational database or object store?\n2. Why are small coordination systems often more operationally critical than large data stores?\n3. What makes leader election, locks, leases, and membership data safe or unsafe in production?\n4. How do stale metadata and split ownership create outages with no obvious storage corruption?\n5. Which workloads should never use a coordination system as a high-QPS transactional database?\n6. How do watches, sessions, and ephemeral state fail under partitions or long GC pauses?\n7. What metadata belongs in etcd or ZooKeeper, and what should remain elsewhere?\n8. How do you debug systems that are “healthy” but all acting on inconsistent metadata versions?\n\n## Mental Model\nCoordination systems store small, high-value state: leaders, memberships, shard maps, config, locks, and task ownership. Their data volume is usually tiny, but their correctness requirements are severe because many other systems treat them as truth. The operational rule is simple: put only the metadata there that must be linearizable or lease-aware, and keep the data-plane workload out.\n\n## Control Flow / Architecture\nCommon coordination patterns:\n\n1. Client writes or updates metadata through a quorum-backed leader.\n2. Followers replicate the log and apply it in order.\n3. Clients read current state, watch for changes, or maintain a lease/session.\n4. Other systems react by:\n   - moving ownership\n   - refreshing config\n   - electing leaders\n   - fencing stale actors\n\nCritical paths:\n- quorum write path\n- lease renewal path\n- watch delivery path\n- snapshot and compaction path\n\n## Internal Mechanics\n### Good uses\n- leader election\n- shard or partition ownership\n- service membership\n- feature or routing metadata\n- lock or lease coordination\n\n### Bad uses\n- large-object storage\n- high-cardinality event ingestion\n- unbounded watch fan-out\n- heavy analytical or scan workloads\n\n### Leases and sessions\nEphemeral ownership usually depends on:\n- session heartbeat\n- lease TTL\n- server-side expiry\n\nUseful calibration points:\n\n- ZooKeeper session timeouts often land in the `~10-30 second` range\n- etcd and ZooKeeper are both built for small values; values on the order of `~1 MB` are already large enough to deserve scrutiny, and etcd's default request-size ceiling is commonly around `1.5 MB`\n\nFailure risks:\n- long process pause causes false expiry\n- network partition causes ambiguous ownership\n- watch lag means some clients act on stale truth\n\n### Watches and compaction\nWatches are operationally powerful because they avoid polling, but they create sensitivity to:\n- compaction windows\n- slow consumers\n- reconnection storms\n\nThroughput reality:\n\n- healthy coordination clusters can handle a surprising number of small writes, often on the order of `~10K-50K` writes per second on strong hardware, but that does not make them a good place for data-plane event firehoses\n\nSystems that assume watches are infallible often fail after a control-plane disruption. Good clients treat watch streams as hints plus versioned reconciliation, not as the only truth path.\n\n### Fencing\nAny ownership transfer should include a fencing primitive:\n- monotonic term or epoch\n- compare-and-swap version\n- lease token\n\nWithout fencing, old owners can keep writing after replacement and create duplicate or divergent state.\n\n## Operational Relevance\n- Metadata correctness often matters more than raw store throughput.\n- Coordination stores are common hidden dependencies for schedulers, service discovery, Kubernetes, and control planes.\n- Overloading a coordination system with the wrong workload creates outages far beyond the store itself.\n- AI and HPC clusters rely on metadata for job ownership, cluster membership, and config; stale or split metadata there can waste large amounts of expensive compute.\n\nUseful first-check commands:\n\n```bash\netcdctl member list\netcdctl endpoint health\nprintf ruok | nc zk-host 2181\nprintf mntr | nc zk-host 2181\n```\n\n## Debugging / Failure Scenarios\n### Scenario: control plane is up, but components disagree on leaders\n- Check:\n  - term or revision observed by each component\n  - lease expiry timing\n  - watch reconnects and missed compaction windows\n\n### Scenario: lock service looks healthy but duplicate workers run\n- Usually missing fencing or lease misuse.\n- Validate:\n  - whether lock ownership is tied to a session\n  - whether downstream writes reject stale epochs\n\n### Scenario: sessions keep expiring even though the store looks up\n- Common causes:\n  - long GC or process pauses\n  - overloaded clients missing heartbeat windows\n  - partitions where the client can still do some work but cannot renew its lease reliably\n\nTreat recurring session expiry as an ownership-safety incident, not just a transient client timeout.\n\n### Scenario: store latency spikes during rollout\n- Common causes:\n  - watch fan-out burst\n  - compaction pressure\n  - large metadata objects\n\n## Observability\n- quorum write latency\n- leader changes and term churn\n- lease renewal failures\n- watch reconnect and compaction miss count\n- object size and key-count distribution\n- pending proposals or apply lag\n- stale-revision errors in clients\n\nHigh-signal evidence:\n- current leader\n- revision numbers by client\n- lease TTL and renewal outcomes\n- watch lag during incidents\n\n## References\n- [distributed-systems/consensus.md](../distributed-systems/consensus.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- [service-architecture/sharding-discovery-and-config.md](../service-architecture/sharding-discovery-and-config.md)\n- [orchestration/kubernetes-control-plane.md](../orchestration/kubernetes-control-plane.md)\n- etcd and ZooKeeper operational documentation\n\n## Labs\n- Design prompt: identify one metadata path in your environment that currently lacks fencing and explain exactly how duplicate ownership would present operationally.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "good-uses",
+      "title": "Good uses",
+      "level": 3
+    },
+    {
+      "id": "bad-uses",
+      "title": "Bad uses",
+      "level": 3
+    },
+    {
+      "id": "leases-and-sessions",
+      "title": "Leases and sessions",
+      "level": 3
+    },
+    {
+      "id": "watches-and-compaction",
+      "title": "Watches and compaction",
+      "level": 3
+    },
+    {
+      "id": "fencing",
+      "title": "Fencing",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-control-plane-is-up-but-components-disagree-on-leaders",
+      "title": "Scenario: control plane is up, but components disagree on leaders",
+      "level": 3
+    },
+    {
+      "id": "scenario-lock-service-looks-healthy-but-duplicate-workers-run",
+      "title": "Scenario: lock service looks healthy but duplicate workers run",
+      "level": 3
+    },
+    {
+      "id": "scenario-sessions-keep-expiring-even-though-the-store-looks-up",
+      "title": "Scenario: sessions keep expiring even though the store looks up",
+      "level": 3
+    },
+    {
+      "id": "scenario-store-latency-spikes-during-rollout",
+      "title": "Scenario: store latency spikes during rollout",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

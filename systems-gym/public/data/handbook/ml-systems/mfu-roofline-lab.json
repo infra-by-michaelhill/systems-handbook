@@ -1,0 +1,91 @@
+{
+  "id": "ml-systems/labs/mfu-roofline-lab",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/labs/mfu-roofline-lab",
+  "pagePath": "ml-systems/labs/mfu-roofline-lab.md",
+  "title": "Lab: MFU and Roofline Microbenchmark",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "ml-systems/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: MFU and Roofline Microbenchmark\n\n**Type**: Hands-on Lab\n**Section**: ml-systems/foundations.md\n**Difficulty**: Intermediate\n**Time**: 45–60 min\n**Requirements**: 1× GPU with ≥8 GB VRAM (preferred); CPU-only fallback available\n\n## Objective\n\nMeasure the compute-bound vs memory-bandwidth-bound transition for matrix multiply and attention operations by sweeping batch size from 1 to 1024. At each batch size you will record achieved FLOP/s and achieved memory bandwidth, classify the operation against the roofline, and compute Model FLOP Utilization (MFU) for a representative transformer forward pass. This gives a concrete, empirical foundation for reasoning about GPU efficiency in production training and inference.\n\n## Prerequisites\n\n### Software\n\n```bash\npip install torch==2.2.0 matplotlib pandas\n```\n\nVerify CUDA is available:\n```bash\npython -c \"import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))\"\n```\n\n### Hardware\n\n- **GPU path**: 1× NVIDIA GPU with ≥8 GB VRAM (A100, H100, A10, V100, or consumer RTX cards all work)\n- **CPU fallback**: CPU-only works for the roofline classification exercise; absolute FLOP/s numbers will differ dramatically from GPU values\n\n### Prior Reading\n\n- [AI Systems Foundations](../foundations.md) — roofline model, MFU/HFU definitions, arithmetic intensity\n\n## Setup\n\n```bash\nmkdir -p ~/labs/mfu-roofline && cd ~/labs/mfu-roofline\npython3 -m venv .venv && source .venv/bin/activate\npip install torch==2.2.0 matplotlib pandas\n```\n\nCreate the benchmark script:\n\n```bash\ncat > roofline_bench.py << 'EOF'\nimport torch\nimport time\nimport math\nimport pandas as pd\n\nDEVICE = \"cuda\" if torch.cuda.is_available() else \"cpu\"\nDTYPE = torch.bfloat16\n\n# ── Hardware specs ─────────────────────────────────────────────────────────────\n# Update these for your GPU. Common values:\n#   H100 SXM5:   peak_tflops=989,  peak_membw_tb=3.35\n#   A100 SXM4:   peak_tflops=312,  peak_membw_tb=2.0\n#   A10:         peak_tflops=125,  peak_membw_tb=0.6\n#   V100 SXM2:   peak_tflops=125,  peak_membw_tb=0.9\n#   RTX 3090:    peak_tflops=142,  peak_membw_tb=0.936\n#   CPU (approx): peak_tflops=0.5, peak_membw_tb=0.05\nPEAK_TFLOPS = 312.0          # BF16 Tensor Core peak\nPEAK_MEMBW_TB = 2.0          # HBM bandwidth in TB/s\n\nWARMUP = 10\nITERS = 50\n\ndef bench(fn, warmup=WARMUP, iters=ITERS):\n    \"\"\"Return median wall-clock seconds over iters runs.\"\"\"\n    if DEVICE == \"cuda\":\n        for _ in range(warmup):\n            fn()\n        torch.cuda.synchronize()\n        times = []\n        for _ in range(iters):\n            start = torch.cuda.Event(enable_timing=True)\n            end = torch.cuda.Event(enable_timing=True)\n            start.record()\n            fn()\n            end.record()\n            torch.cuda.synchronize()\n            times.append(start.elapsed_time(end) / 1000)  # ms → s\n    else:\n        for _ in range(warmup):\n            fn()\n        times = []\n        for _ in range(iters):\n            t0 = time.perf_counter()\n            fn()\n            times.append(time.perf_counter() - t0)\n    times.sort()\n    return times[len(times) // 2]  # median\n\ndef bench_matmul(batch, M=2048, K=2048, N=2048):\n    \"\"\"Column-parallel linear: BxM @ MxN → BxN. Arithmetic intensity = M/2.\"\"\"\n    A = torch.randn(batch, M, dtype=DTYPE, device=DEVICE)\n    B = torch.randn(M, N, dtype=DTYPE, device=DEVICE)\n    fn = lambda: torch.mm(A, B)\n    elapsed = bench(fn)\n\n    flops = 2 * batch * M * N\n    bytes_moved = (A.numel() + B.numel() + batch * N) * 2  # BF16 = 2 bytes\n    arithmetic_intensity = flops / bytes_moved\n\n    tflops = (flops / elapsed) / 1e12\n    membw_tb = (bytes_moved / elapsed) / 1e12\n    mfu = tflops / PEAK_TFLOPS\n\n    ridge_point = (PEAK_TFLOPS * 1e12) / (PEAK_MEMBW_TB * 1e12)\n    bound = \"compute\" if arithmetic_intensity > ridge_point else \"memory-bw\"\n\n    return {\n        \"op\": \"matmul\",\n        \"batch\": batch,\n        \"arithmetic_intensity\": round(arithmetic_intensity, 1),\n        \"ridge_point\": round(ridge_point, 1),\n        \"bound\": bound,\n        \"achieved_tflops\": round(tflops, 1),\n        \"achieved_membw_tb\": round(membw_tb, 3),\n        \"mfu_pct\": round(mfu * 100, 1),\n        \"elapsed_ms\": round(elapsed * 1000, 2),\n    }\n\ndef bench_attention(batch, seq_len=512, num_heads=16, head_dim=64):\n    \"\"\"Scaled dot-product attention. Arithmetic intensity ≈ seq_len / (4 * head_dim).\"\"\"\n    B, S, H, D = batch, seq_len, num_heads, head_dim\n    Q = torch.randn(B, H, S, D, dtype=DTYPE, device=DEVICE)\n    K = torch.randn(B, H, S, D, dtype=DTYPE, device=DEVICE)\n    V = torch.randn(B, H, S, D, dtype=DTYPE, device=DEVICE)\n    fn = lambda: torch.nn.functional.scaled_dot_product_attention(Q, K, V)\n    elapsed = bench(fn)\n\n    # Approx FLOPs: 2*B*H*S*S*D (QK^T) + 2*B*H*S*S*D (AV)\n    flops = 4 * B * H * S * S * D\n    bytes_moved = (Q.numel() + K.numel() + V.numel() + B * H * S * D) * 2\n    arithmetic_intensity = flops / bytes_moved\n\n    tflops = (flops / elapsed) / 1e12\n    membw_tb = (bytes_moved / elapsed) / 1e12\n\n    ridge_point = (PEAK_TFLOPS * 1e12) / (PEAK_MEMBW_TB * 1e12)\n    bound = \"compute\" if arithmetic_intensity > ridge_point else \"memory-bw\"\n\n    return {\n        \"op\": f\"attn(seq={seq_len})\",\n        \"batch\": batch,\n        \"arithmetic_intensity\": round(arithmetic_intensity, 1),\n        \"ridge_point\": round(ridge_point, 1),\n        \"bound\": bound,\n        \"achieved_tflops\": round(tflops, 1),\n        \"achieved_membw_tb\": round(membw_tb, 3),\n        \"mfu_pct\": round(tflops / PEAK_TFLOPS * 100, 1),\n        \"elapsed_ms\": round(elapsed * 1000, 2),\n    }\n\nresults = []\nprint(f\"Device: {DEVICE}  |  Peak: {PEAK_TFLOPS} TFLOP/s  |  BW: {PEAK_MEMBW_TB} TB/s\")\nprint(f\"Ridge point (ops/byte): {PEAK_TFLOPS * 1e12 / (PEAK_MEMBW_TB * 1e12):.0f}\\n\")\n\nfor batch in [1, 4, 16, 64, 256, 1024]:\n    r = bench_matmul(batch)\n    results.append(r)\n    print(f\"matmul  batch={batch:4d}  AI={r['arithmetic_intensity']:6.1f}  {r['bound']:10s}  \"\n          f\"{r['achieved_tflops']:6.1f} TFLOP/s  MFU={r['mfu_pct']:5.1f}%\")\n\nprint()\nfor seq_len in [64, 256, 512, 2048]:\n    for batch in [1, 16, 64]:\n        r = bench_attention(batch, seq_len=seq_len)\n        results.append(r)\n        print(f\"attn    seq={seq_len:4d} batch={batch:3d}  AI={r['arithmetic_intensity']:6.1f}  \"\n              f\"{r['bound']:10s}  {r['achieved_tflops']:6.1f} TFLOP/s  MFU={r['mfu_pct']:5.1f}%\")\n\ndf = pd.DataFrame(results)\ndf.to_csv(\"roofline_results.csv\", index=False)\nprint(\"\\nResults saved to roofline_results.csv\")\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Run the roofline sweep\n\n```bash\npython roofline_bench.py\n```\n\nExpected output on an A100:\n```\nDevice: cuda  |  Peak: 312 TFLOP/s  |  BW: 2.0 TB/s\nRidge point (ops/byte): 156\n\nmatmul  batch=   1  AI=  512.0  compute     124.3 TFLOP/s  MFU= 39.8%\nmatmul  batch=   4  AI=  512.0  compute     201.7 TFLOP/s  MFU= 64.6%\nmatmul  batch=  16  AI=  512.0  compute     248.1 TFLOP/s  MFU= 79.5%\nmatmul  batch=  64  AI=  512.0  compute     263.4 TFLOP/s  MFU= 84.4%\nmatmul  batch= 256  AI=  512.0  compute     271.0 TFLOP/s  MFU= 86.9%\nmatmul  batch=1024  AI=  512.0  compute     275.2 TFLOP/s  MFU= 88.2%\n\nattn    seq=  64 batch=  1  AI=    4.0  memory-bw    1.2 TFLOP/s  MFU=  0.4%\nattn    seq= 512 batch=  1  AI=   32.0  memory-bw    8.7 TFLOP/s  MFU=  2.8%\nattn    seq= 512 batch= 16  AI=   32.0  memory-bw   51.3 TFLOP/s  MFU= 16.4%\nattn    seq=2048 batch= 64  AI=  128.0  memory-bw  198.4 TFLOP/s  MFU= 63.6%\n```\n\n**What to observe**:\n- Matmul arithmetic intensity (512 ops/byte) exceeds the ridge point (156 ops/byte for A100) → always compute-bound\n- Attention with short sequences is severely memory-bandwidth-bound; MFU is low\n- Attention approaches the ridge point only at long sequences (seq=2048) and large batches\n- This is exactly why batching improves inference efficiency: more KV heads amortize the memory bandwidth cost\n\n### Exercise 2: Understand the ridge point\n\nThe ridge point is where your operation transitions from memory-bandwidth-bound to compute-bound:\n\n```python\npython3 - << 'EOF'\n# Ridge points for common GPUs (BF16 Tensor Core)\ngpus = [\n    (\"H100 SXM5\",  989, 3.35),\n    (\"A100 SXM4\",  312, 2.0),\n    (\"A10\",        125, 0.6),\n    (\"V100 SXM2\",  125, 0.9),\n    (\"RTX 3090\",   142, 0.936),\n]\nprint(f\"{'GPU':20s}  {'Peak TFLOP/s':>12s}  {'BW TB/s':>8s}  {'Ridge (ops/byte)':>17s}\")\nprint(\"-\" * 65)\nfor name, tflops, bw in gpus:\n    ridge = (tflops * 1e12) / (bw * 1e12)\n    print(f\"{name:20s}  {tflops:12.0f}  {bw:8.2f}  {ridge:17.0f}\")\nEOF\n```\n\nExpected output:\n```\nGPU                   Peak TFLOP/s   BW TB/s  Ridge (ops/byte)\n-----------------------------------------------------------------\nH100 SXM5                      989      3.35               295\nA100 SXM4                      312      2.00               156\nA10                            125      0.60               208\nV100 SXM2                      125      0.90               139\nRTX 3090                       142      0.94               151\n```\n\nOperations with arithmetic intensity below the ridge point are memory-bandwidth-bound. For single-token decode (attention over a KV cache), arithmetic intensity is `seq_len / (4 × head_dim)`. For head_dim=128 and seq_len=512: AI = 1. Far below the ridge point on any GPU.\n\n### Exercise 3: Compute MFU for a GPT-2 forward pass\n\n```python\npython3 - << 'EOF'\n# GPT-2 medium: 345M parameters\n# Approximate FLOPs per forward pass:\n# 6 * N * D  where N=num_params, D=num_tokens (Kaplan et al. approximation)\n# More precise: 2 * num_params * seq_len for forward; 6 * num_params * seq_len for fwd+bwd\n\nimport torch\nDEVICE = \"cuda\" if torch.cuda.is_available() else \"cpu\"\nPEAK_TFLOPS = 312.0  # Update for your GPU\n\nnum_params = 345e6\nseq_len = 1024\nbatch = 8\n\n# FLOPs for a single forward pass through the transformer body (excluding embedding lookup)\n# ~6 * num_params per token is a widely-used approximation (accounts for both Q and K projections etc)\nflops_per_token = 6 * num_params\nflops_total = flops_per_token * seq_len * batch\n\nprint(f\"Estimated FLOPs for GPT-2 medium forward pass:\")\nprint(f\"  batch={batch}, seq_len={seq_len}\")\nprint(f\"  {flops_total / 1e12:.2f} TFLOP\")\nprint()\n\n# How long would a 50% MFU run take?\nmfu_target = 0.50\npeak_flops_per_sec = PEAK_TFLOPS * 1e12\neffective_flops_per_sec = peak_flops_per_sec * mfu_target\nestimated_time = flops_total / effective_flops_per_sec\nprint(f\"At {mfu_target*100:.0f}% MFU ({PEAK_TFLOPS} TFLOP/s GPU): {estimated_time*1000:.1f} ms/step\")\nprint()\n\n# Conversely: given a measured step time, what is MFU?\nmeasured_step_ms = 85.0  # replace with your actual measurement\nachieved_flops = flops_total / (measured_step_ms / 1000)\nmfu = achieved_flops / (PEAK_TFLOPS * 1e12)\nprint(f\"If measured step time = {measured_step_ms} ms:\")\nprint(f\"  Achieved FLOP/s: {achieved_flops/1e12:.1f} TFLOP/s\")\nprint(f\"  MFU: {mfu*100:.1f}%\")\nEOF\n```\n\n### Exercise 4: Plot the roofline (optional, requires matplotlib)\n\n```python\npython3 - << 'EOF'\nimport matplotlib.pyplot as plt\nimport pandas as pd\nimport math\n\ndf = pd.read_csv(\"roofline_results.csv\")\n\nPEAK_TFLOPS = 312.0  # update for your GPU\nPEAK_MEMBW_TB = 2.0\nridge = (PEAK_TFLOPS * 1e12) / (PEAK_MEMBW_TB * 1e12)\n\nfig, ax = plt.subplots(figsize=(10, 6))\n\n# Roofline\nai_range = [0.1, 1, 10, 100, 1000, 10000]\nroofline = [min(PEAK_TFLOPS, ai * PEAK_MEMBW_TB) for ai in ai_range]\nax.loglog(ai_range, roofline, 'k-', linewidth=2, label='Roofline')\nax.axvline(x=ridge, color='gray', linestyle='--', alpha=0.5, label=f'Ridge point ({ridge:.0f} ops/byte)')\n\n# Plot measurements\ncolors = {'matmul': 'blue', 'attn': 'red'}\nfor _, row in df.iterrows():\n    color = 'blue' if row['op'] == 'matmul' else 'red'\n    ax.scatter(row['arithmetic_intensity'], row['achieved_tflops'],\n               color=color, s=60, alpha=0.7,\n               label=f\"{row['op']} b={row['batch']}\")\n\nax.set_xlabel('Arithmetic Intensity (FLOP/byte)')\nax.set_ylabel('Achieved TFLOP/s')\nax.set_title('Roofline Analysis: matmul vs attention')\nax.grid(True, which='both', alpha=0.3)\nax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize=8)\nplt.tight_layout()\nplt.savefig('roofline.png', dpi=150)\nprint(\"Saved roofline.png\")\nEOF\n```\n\n## Validation\n\n```bash\n# Check that results were produced\npython3 - << 'EOF'\nimport pandas as pd\ndf = pd.read_csv(\"roofline_results.csv\")\n\n# Matmul at large batch should be compute-bound\nlarge_matmul = df[(df['op'] == 'matmul') & (df['batch'] >= 64)]\nassert (large_matmul['bound'] == 'compute').all(), \"Large-batch matmul should be compute-bound\"\n\n# Attention at short sequences should be memory-bw-bound\nshort_attn = df[df['op'].str.contains('seq=64')]\nassert (short_attn['bound'] == 'memory-bw').all(), \"Short-seq attention should be memory-bw-bound\"\n\n# Matmul MFU should exceed 20% on a GPU at batch >= 64\nif \"cuda\" in str(df.get('device', ['cuda'])):\n    peak_mfu = large_matmul['mfu_pct'].max()\n    if peak_mfu < 20:\n        print(f\"WARNING: peak matmul MFU is {peak_mfu:.1f}% — may indicate suboptimal matrix dimensions\")\n    else:\n        print(f\"PASS: peak matmul MFU = {peak_mfu:.1f}%\")\n\nprint(f\"PASS: {len(df)} benchmark rows produced\")\nprint(df[['op','batch','arithmetic_intensity','bound','achieved_tflops','mfu_pct']].to_string())\nEOF\n```\n\nExpected output includes `PASS: peak matmul MFU = {N}%` where N > 20 on any modern GPU.\n\n## Teardown\n\n```bash\ncd ~\nrm -rf ~/labs/mfu-roofline\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **Matrix multiply is almost always compute-bound** at AI=512 ops/byte, well above the ridge point of 150–300 ops/byte for typical GPUs. This is why transformer weight GEMMs achieve high MFU — the arithmetic intensity is naturally high.\n\n2. **Single-token attention is severely memory-bandwidth-bound** at short context lengths. Each decode step loads the KV cache from HBM and performs very little arithmetic on it. This is why batching decode requests dramatically improves throughput: larger batches amortize the KV cache load across more output tokens.\n\n3. **Attention becomes compute-bound at long contexts and large batches**. At seq=2048 with batch=64, arithmetic intensity approaches the ridge point. This is why FlashAttention's primary win is IO reduction — the operation is in the memory-bw-bound regime where reducing HBM traffic directly reduces time.\n\n4. **MFU below 50% on a production training run** is a signal to investigate: is it data loading, communication, or sub-optimal batch/sequence dimensions keeping the operation in the memory-bw-bound regime?\n\n**Production implication**: when sizing a GPU cluster for a new model architecture, measure arithmetic intensity of the dominant operations (GEMM sizes in your attention and MLP layers) and compare against the ridge point of your target GPU. This predicts theoretical maximum MFU before you write a single line of training code.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "hardware",
+      "title": "Hardware",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-run-the-roofline-sweep",
+      "title": "Exercise 1: Run the roofline sweep",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-understand-the-ridge-point",
+      "title": "Exercise 2: Understand the ridge point",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-compute-mfu-for-a-gpt-2-forward-pass",
+      "title": "Exercise 3: Compute MFU for a GPT-2 forward pass",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-plot-the-roofline-optional-requires-matplotlib",
+      "title": "Exercise 4: Plot the roofline (optional, requires matplotlib)",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

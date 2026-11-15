@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-slurm-partitions-qos-and-preemption",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-partitions-qos-and-preemption",
+  "pagePath": "compute-platforms/slurm-partitions-qos-and-preemption.md",
+  "title": "Slurm Partitions, QOS, and Preemption",
+  "estimatedDuration": "9m",
+  "script": "Partitions, QOS, and preemption are where Slurm policy becomes visible to users as cluster behavior. The useful mental model is that partitions define broad resource lanes, while QOS overlays targeted behavior on top of those lanes. Preemption is the emergency mechanism that lets policy override normal queue order when urgency matters enough. If those layers are mixed carelessly, the cluster becomes hard to explain even when it is technically operating as configured.\n\nPartitions are best for durable boundaries: hardware classes, access domains, and large-scale differences in allowed walltime or node type. QOS is better for policy overlays such as priority boosts, caps, throttles, urgent access, and preemption eligibility. Teams get into trouble when every exception becomes a new partition or when QOS is used as a substitute for clear resource-lane design. The result is governance sprawl. Users no longer know which queue behavior is structural and which is an exception.\n\nPreemption makes that tradeoff sharper. In principle, preemption is a utilization and urgency tool. In practice, it is also an economic and political choice. Kill-and-requeue may be perfectly acceptable for short debug work and disastrous for large training jobs with expensive startup and checkpoint cost. Checkpoint-and-restart sounds nicer, but it only works if the workload and storage path make checkpoints cheap and reliable. Suspend-and-resume is even more constrained. So the question is not whether preemption exists. The question is whether the workload economics justify the disruption model.\n\nReservations complicate the picture further because they intentionally create idle-looking capacity. From the scheduler’s perspective, those nodes are not free. They are being preserved for a promised future use. From the user’s perspective, the cluster may look irrational. That is why reservation policy must be legible enough that operators can explain when idle capacity is an intentional contract and when it is really a sign of over-rigid governance.\n\nA well-designed policy surface keeps urgent work possible without letting the exception path dominate the cluster. A badly designed one accumulates special cases until normal jobs are repeatedly requeued, backfill becomes unpredictable, and users can no longer tell which partition or QOS actually matters. At that point, the problem is not just documentation. It is that the control surface has become too fragmented.\n\nThe operational habit is to ask where a rule should live and what failure mode it creates. If a requirement is durable and structural, it probably belongs in partition design. If it is targeted and adjustable, it may belong in QOS. If it frequently overrides normal fairness, the platform should admit that it is a preemption policy choice and measure the cost explicitly.\n\nThe staff-level lesson is that policy placement is part of platform architecture. Good Slurm policy is not just technically correct. It is constrained enough that users can form accurate expectations and operators can still predict the side effects of urgency, reservations, and exceptions.",
+  "sections": [
+    {
+      "title": "Partitions And QOS Solve Different Problems",
+      "text": "Partitions and QOS solve different governance problems, so operators need to place policy intentionally instead of letting it sprawl.",
+      "startPercent": 0
+    },
+    {
+      "title": "Preemption Must Match Workload Economics",
+      "text": "Urgent capacity and restart behavior must be matched to checkpoint cost, startup cost, and user tolerance for interruption.",
+      "startPercent": 30
+    },
+    {
+      "title": "Reservations And Exceptions Change User Reality",
+      "text": "Idle-looking nodes and repeated requeues are often governance side effects, so reservations and exceptions have to stay legible.",
+      "startPercent": 59
+    },
+    {
+      "title": "Policy Placement Is Architecture",
+      "text": "A cluster with too many overlapping policy exceptions becomes hard to trust even when it is technically functioning, which is why explainability matters.",
+      "startPercent": 84
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-deployment-strategies",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/deployment-strategies",
+  "pagePath": "release-engineering/deployment-strategies.md",
+  "title": "Deployment Strategies",
+  "estimatedDuration": "8m",
+  "script": "Every deployment strategy is choosing tradeoffs across three variables: blast radius, detection time, and rollback time. Rolling, blue green, canary, shadow, and feature-flag-based release all expose different amounts of user risk before full confidence exists.\n\nRolling updates are cheap in fleet cost but slower to detect and slower to reverse. Blue green is expensive in duplicated capacity but makes rollback nearly instant if the old environment is still intact. Canary reduces blast radius by exposing only part of the traffic. Feature flags decouple code movement from behavior exposure, which is often the fastest way to reverse a release issue without rebuilding or redeploying.\n\nThe deeper lesson is that deployment and data state are coupled. A clean rollback at the traffic layer may still leave an incompatible database shape or a half-completed release wave. Good release engineers design strategy and rollback together. They ask not only how traffic moves forward, but what state is left behind if traffic needs to move back.",
+  "sections": [
+    {
+      "title": "Three Release Variables",
+      "text": "Deployment strategies differ mainly in how they trade off blast radius, detection speed, and rollback speed.",
+      "startPercent": 0
+    },
+    {
+      "title": "Strategy Shapes Failure",
+      "text": "Rolling, blue green, canary, shadow, and feature flags fail in different ways and demand different evidence before promotion.",
+      "startPercent": 35
+    },
+    {
+      "title": "Rollback Includes State",
+      "text": "Traffic can move backward faster than data, so safe release strategy always accounts for the state left behind by partial rollout.",
+      "startPercent": 70
+    }
+  ]
+}

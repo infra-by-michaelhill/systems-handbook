@@ -1,0 +1,143 @@
+{
+  "id": "networking/dns",
+  "topic": "networking",
+  "pageId": "networking/dns",
+  "pagePath": "networking/dns.md",
+  "title": "DNS",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "You lowered a record TTL to 60 seconds and cut over traffic, but some clients still resolve the old IP hours later. Which cache layers or resolver paths are still serving stale data?",
+    "A service returns `SERVFAIL` from one resolver and works from another. Is this DNSSEC validation failure, lame delegation, resolver policy, or authoritative overload?",
+    "Why can DNS appear healthy for A-record lookups but fail for AAAA or SRV lookups in the same zone?",
+    "How do you distinguish NXDOMAIN from NODATA operationally, and why does that distinction matter for incident blast radius?",
+    "What breaks when recursive resolvers cannot reach root/TLD authoritative servers, even if your own authoritative nameservers are healthy?",
+    "How do split-horizon views create false positives during debugging, and how do you prove which resolver view a client actually used?",
+    "Why does `ndots:5` in Kubernetes generate surprising DNS latency and query load, and what query sequence does it trigger?",
+    "How do glue-record errors create delegation failures even when NS records look correct?",
+    "What are the dominant DNS failure modes in multi-region anycast resolver fleets, and how do you detect them early?",
+    "How do you verify whether a DNS issue is transport (UDP/TCP), resolver behavior, authoritative data, or client-side caching?"
+  ],
+  "rawMarkdown": "# DNS\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. You lowered a record TTL to 60 seconds and cut over traffic, but some clients still resolve the old IP hours later. Which cache layers or resolver paths are still serving stale data?\n2. A service returns `SERVFAIL` from one resolver and works from another. Is this DNSSEC validation failure, lame delegation, resolver policy, or authoritative overload?\n3. Why can DNS appear healthy for A-record lookups but fail for AAAA or SRV lookups in the same zone?\n4. How do you distinguish NXDOMAIN from NODATA operationally, and why does that distinction matter for incident blast radius?\n5. What breaks when recursive resolvers cannot reach root/TLD authoritative servers, even if your own authoritative nameservers are healthy?\n6. How do split-horizon views create false positives during debugging, and how do you prove which resolver view a client actually used?\n7. Why does `ndots:5` in Kubernetes generate surprising DNS latency and query load, and what query sequence does it trigger?\n8. How do glue-record errors create delegation failures even when NS records look correct?\n9. What are the dominant DNS failure modes in multi-region anycast resolver fleets, and how do you detect them early?\n10. How do you verify whether a DNS issue is transport (UDP/TCP), resolver behavior, authoritative data, or client-side caching?\n\n## Mental Model\nDNS is a distributed, eventually consistent control plane for naming.\n\n1. Authoritative servers publish truth for a zone.\n2. Recursive resolvers fetch and cache that truth.\n3. Stub resolvers in applications/hosts ask recursive resolvers and usually do not walk the hierarchy directly.\n\nMost production DNS incidents are not \"DNS is down.\" They are usually one of:\n\n- stale or inconsistent cache state\n- delegation or authority errors\n- resolver-path differences (split-horizon, policy, anycast locality)\n- transport edge cases (UDP truncation, TCP fallback failures, DNSSEC size effects)\n\n## Control Flow / Architecture\nNominal resolution flow:\n\n1. Application calls resolver API (`getaddrinfo`).\n2. Stub resolver sends query to configured recursive resolver.\n3. Recursive resolver performs iterative lookup if answer is not cached:\n   - root -> TLD -> authoritative\n4. Resolver caches response per TTL (including negative responses).\n5. Stub receives final answer and app connects to returned endpoint.\n\nTransport paths:\n\n- UDP/53 is common for normal queries.\n- TCP/53 is used for truncation fallback, zone transfer, and large DNSSEC responses.\n\nDistributed state boundaries:\n\n- authoritative zone data\n- recursive resolver cache state\n- client-local caches (OS daemon, app runtime, language libraries)\n\n## Internal Mechanics\n### 1) DNS architecture\nHierarchy:\n\n- root zone (`.`) delegates to TLDs.\n- TLD zones (`.com`, `.io`, private/internal naming zones) delegate to child authoritative zones.\n- authoritative zones own record data for names under their delegation.\n\nCore record types:\n\n- `A`: hostname -> IPv4 address\n- `AAAA`: hostname -> IPv6 address\n- `CNAME`: alias to canonical name (cannot coexist with other data at same owner name)\n- `MX`: mail exchanger for domain\n- `NS`: delegated nameservers for zone/subzone\n- `PTR`: reverse mapping (IP -> name)\n- `TXT`: arbitrary text/policy metadata (SPF, verification, etc.)\n- `SOA`: zone metadata (serial, refresh/retry/expire, negative cache TTL semantics)\n- `SRV`: service endpoint with priority/weight/port\n- `NAPTR`: regex/rewriting-based indirection (often telecom/SIP style workflows)\n\nResolver roles:\n\n- authoritative nameserver: serves zone data it owns; does not recurse for clients.\n- recursive resolver: performs iterative walks and caches.\n- stub resolver: client-side component that forwards queries to recursive resolver.\n\nUDP vs TCP:\n\n- UDP/53 default path, historically 512-byte payload without EDNS.\n- EDNS(0) extends advertised UDP payload (theoretical up to 65535; practical values typically lower to avoid fragmentation).\n- in production, advertised UDP payload sizes are commonly kept in the `1232-4096` range to balance large answers against fragmentation and middlebox breakage.\n- TCP/53 handles truncation (`TC=1`), zone transfers (`AXFR`/`IXFR`), and large DNSSEC answers.\n\n### 2) Recursive resolution mechanics\nFull walk (cache miss):\n\n1. Stub -> recursive resolver (recursive query).\n2. Resolver -> root (iterative query) receives referral to TLD NS.\n3. Resolver -> TLD receives referral to authoritative NS for target zone.\n4. Resolver -> authoritative receives final answer/NXDOMAIN/NODATA.\n5. Resolver caches and returns result to stub.\n\nUncached recursive latency:\n\n- full recursive lookups commonly land in the `10-100 ms` class depending on resolver placement, upstream health, and DNSSEC or transport fallback behavior.\n\nIterative vs recursive:\n\n- recursive query: upstream asked to return final answer.\n- iterative query: upstream returns best next delegation/referral.\n\nReferral + glue:\n\n- referrals include NS names for child zone.\n- glue records provide in-bailiwick IPs for those NS names when needed to avoid circular dependency (\"need DNS to find DNS\").\n\nNegative responses:\n\n- `NXDOMAIN`: queried name does not exist.\n- `NODATA`: name exists, but requested RR type does not.\n\nNegative cache lifetime:\n\n- bounded by SOA-derived negative TTL behavior per RFC 2308 semantics.\n- misconfigured long negative TTL prolongs outages after accidental deletion/typo.\n\n### 3) Caching semantics\nTTL behavior:\n\n- authoritative server sets TTL.\n- common operational TTL bands are roughly `60-300s` for fast-moving service records and much longer for stable infrastructure records.\n- recursive resolvers decrement TTL while serving cached data.\n- downstream clients may add their own local caching behavior on top.\n\nServe-stale / stale-while-revalidate:\n\n- some resolvers continue serving stale cache briefly while revalidating upstream.\n- improves availability during upstream outages but increases temporary inconsistency risk during cutovers.\n\nNXDOMAIN caching:\n\n- negative answers are cached and can propagate wide blast radius during bad deploys.\n- common negative TTL ranges (for operational safety) are often tens to low hundreds of seconds.\n\nCache poisoning model:\n\n- attacker races forged responses against legitimate answer (transaction ID/port/path prediction).\n- mitigations: randomized source ports, query ID entropy, 0x20 case randomization, DNSSEC validation.\n\nTTL propagation math:\n\n- worst-case convergence after change is often up to roughly `2 x old TTL` across recursive layers and client-local caches.\n- standard practice: lower TTL well before planned migration, wait at least one old-TTL window, then cut over.\n\n### 4) DNSSEC\nTrust chain:\n\n- root trust anchor validates root DNSKEY.\n- parent publishes `DS` for child.\n- child publishes DNSKEYs and `RRSIG` over RRsets.\n- recursive resolver validates signatures from root down to target zone.\n\nKey roles:\n\n- ZSK (Zone Signing Key): signs zone RRsets.\n- KSK (Key Signing Key): signs DNSKEY RRset; parent DS anchors trust to KSK lineage.\n\nValidation model:\n\n- validating recursive resolver performs cryptographic checks.\n- most stub resolvers trust the recursive resolver's validation outcome.\n\nOperational failure modes:\n\n- failed KSK/ZSK rollover\n- expired signatures\n- clock skew causing premature expiration/not-yet-valid errors\n- broken DS/DNSKEY alignment during delegation updates\n\nDNSSEC + CDN considerations:\n\n- larger responses increase truncation/TCP fallback probability.\n- wildcard-heavy configurations and high-query zones require careful signature lifecycle management to avoid latency spikes and validator failures.\n\n### 5) Split-horizon DNS (split-brain DNS)\nPattern:\n\n- same FQDN resolves differently based on source network/resolver view.\n\nCommon usage:\n\n- internal clients -> private VIP/internal service mesh endpoint\n- external clients -> public load balancer/CDN edge\n\nFailure mode:\n\n- debugging with wrong resolver view leads to correct-looking but irrelevant answers.\n- incidents persist until resolver path is verified, not just queried name.\n\nImplementations:\n\n- BIND views\n- CoreDNS conditional forwarding/stub domains\n- Route53 private hosted zones + VPC association controls\n\n### 6) Common DNS failure patterns\n- Resolver unavailable: fallback resolver in `resolv.conf` may be tried, but app behavior varies and may cache early `SERVFAIL`.\n- NXDOMAIN cascade: typo/deletion gets negatively cached broadly; recovery waits on TTL/cache flush.\n- Thundering herd on expiry: highly popular records expire simultaneously and overload authoritative servers.\n- Delegation misconfiguration: NS records point to non-authoritative or unreachable targets.\n- Lame delegation: listed NS responds but is not authoritative for zone.\n- TTL too low: unnecessary query load and higher authoritative cost.\n- TTL too high: slow rollback and prolonged bad answers.\n- Authoritative overload/rate limiting: recursive resolvers observe timeout/`SERVFAIL`.\n- Kubernetes discovery disruption: CoreDNS failures ripple into cluster-wide service outages.\n\n### 7) DNS at infrastructure scale\nAnycast DNS:\n\n- many resolver or authoritative instances advertise same IP from multiple POPs.\n- BGP steers clients to topologically nearest instance.\n- public resolver examples include `8.8.8.8` and `1.1.1.1`.\n- improves latency and failover, but path changes can shift clients to different cache populations.\n\nResolver selection on Linux:\n\n- `/etc/resolv.conf` nameservers + options (`search`, `ndots`, timeout/retry behavior)\n- `/etc/nsswitch.conf` controls resolver order (`files`, `dns`, etc.)\n- `systemd-resolved` may insert local stub (`127.0.0.53`) and upstream policy.\n\n`ndots` effect (Kubernetes):\n\n- default `ndots:5` can trigger multiple suffix-expanded lookups before absolute-name attempt.\n- increases latency and query volume for short names.\n- can mask name errors behind search-path behavior.\n\nDoT and DoH:\n\n- DoT: DNS over TLS (port 853), encrypted channel to resolver.\n- DoH: DNS over HTTPS (typically 443), blends with web traffic and policy stack.\n- fleet relevance: privacy/compliance benefits vs operational tradeoffs (visibility, policy enforcement, resolver control).\n\n### 8) Observability and debugging mechanics\nCore commands:\n\n- `dig +trace <name>`: full delegation walk from root.\n- `dig @<resolver> <name> <type>`: compare resolver behavior directly.\n- `dig +dnssec <name>`: inspect DNSSEC records and flags.\n- `dig +short <name>`: compact answer output.\n- `dig +tcp <name>`: force TCP to test truncation/fallback path.\n\nEnvironment/context checks:\n\n- inspect `/etc/resolv.conf` (`nameserver`, `search`, `options ndots`).\n- test from specific namespace/context: `nsenter --net=/proc/<pid>/ns/net -- dig <name>`.\n- validate local resolver daemon state (`resolvectl status`, `resolvectl statistics` where applicable).\n\nCache flush pathways:\n\n- `resolvectl flush-caches` (systemd-resolved)\n- `nscd -i hosts` (if nscd in use)\n- app/runtime cache reset (JVM, Go net resolver mode, sidecar DNS caches, etc.)\n\n## Operational Relevance\n- DNS behavior sets availability and latency floors for every dependency lookup.\n- Resolver and cache architecture directly controls incident blast radius.\n- Cutover safety depends more on TTL strategy and resolver behavior than on record edit correctness.\n- At scale, DNS becomes a control-plane SLO problem: correctness, convergence, and validation consistency are as important as raw uptime.\n\n## Debugging / Failure Scenarios\n### 1) TTL lowered but old answers persist\n1. Confirm old TTL was lowered far enough in advance (before cutover).\n2. Query multiple recursive resolvers directly (`dig @resolver`) for TTL remaining.\n3. Check client-local caches and runtime caches.\n4. Verify split-horizon view isn't serving a different zone/view.\n5. Confirm no hidden CNAME chain retains old target with larger TTL.\n\n### 2) `SERVFAIL` only on some resolvers\n1. Compare `dig +dnssec` across failing/healthy resolvers.\n2. Check DS/DNSKEY consistency and signature validity windows.\n3. Validate delegation and lame NS behavior.\n4. Check authoritative rate limits/timeouts from resolver vantage points.\n\n### 3) DNS works for small answers but fails for large responses\n1. Check `TC` bit behavior and TCP/53 reachability.\n2. Test forced TCP (`dig +tcp`) and EDNS payload size.\n3. Investigate middleboxes dropping fragmented UDP or TCP/53.\n\n### 4) Kubernetes-wide discovery degradation\n1. Check CoreDNS pod health, restart rate, and upstream latency.\n2. Inspect cluster `ndots` and search-domain expansion volume.\n3. Verify node-local DNS cache behavior and eviction pressure.\n4. Correlate NXDOMAIN/SERVFAIL spikes with rollout or config changes.\n\n### 5) Split-horizon confusion during incident\n1. Identify resolver actually used by failing client.\n2. Query internal and external resolvers explicitly.\n3. Compare authoritative data in each view and zone serials.\n4. Validate routing path to resolver anycast instance.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# Delegation walk and resolver comparison\ndig +trace api.example.com\ndig @8.8.8.8 api.example.com A\ndig @192.168.1.1 api.example.com A\n\n# DNSSEC and transport behavior\ndig +dnssec api.example.com A\ndig +tcp api.example.com A\ndig +short api.example.com\n\n# Local resolver configuration/context\ncat /etc/resolv.conf\ngrep '^hosts:' /etc/nsswitch.conf\nresolvectl status\nresolvectl statistics\nresolvectl flush-caches\n\n# Namespace-specific lookup\nnsenter --net=/proc/<pid>/ns/net -- dig api.example.com A\n```\n\nKey metrics to monitor:\n\n1. `SERVFAIL` rate per resolver pool.\n2. `NXDOMAIN` rate and sudden deltas by zone/service.\n3. P50/P95/P99 resolver latency.\n4. Upstream timeout rate from recursive to authoritative.\n5. TCP fallback rate (often indicates truncation/DNSSEC/MTU path issues).\n6. DNSSEC validation-failure counts.\n\n## References\n- RFC 1034 (Domain Concepts and Facilities): https://www.rfc-editor.org/rfc/rfc1034\n- RFC 1035 (Domain Implementation and Specification): https://www.rfc-editor.org/rfc/rfc1035\n- RFC 4033 (DNSSEC Introduction and Requirements): https://www.rfc-editor.org/rfc/rfc4033\n- RFC 4034 (DNSSEC Resource Records): https://www.rfc-editor.org/rfc/rfc4034\n- RFC 4035 (DNSSEC Protocol Modifications): https://www.rfc-editor.org/rfc/rfc4035\n- RFC 2308 (Negative Caching of DNS Queries): https://www.rfc-editor.org/rfc/rfc2308\n- RFC 7766 (DNS over TCP): https://www.rfc-editor.org/rfc/rfc7766\n- RFC 6891 (EDNS(0)): https://www.rfc-editor.org/rfc/rfc6891\n- IANA Root Zone Database: https://www.iana.org/domains/root/db\n- Cloudflare DNS Learning Center: https://www.cloudflare.com/learning/dns/what-is-dns/\n- `dig(1)` man page: https://man7.org/linux/man-pages/man1/dig.1.html\n- CoreDNS documentation: https://coredns.io/manual/toc/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from DNS on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where DNS is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where DNS is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-dns-architecture",
+      "title": "1) DNS architecture",
+      "level": 3
+    },
+    {
+      "id": "2-recursive-resolution-mechanics",
+      "title": "2) Recursive resolution mechanics",
+      "level": 3
+    },
+    {
+      "id": "3-caching-semantics",
+      "title": "3) Caching semantics",
+      "level": 3
+    },
+    {
+      "id": "4-dnssec",
+      "title": "4) DNSSEC",
+      "level": 3
+    },
+    {
+      "id": "5-split-horizon-dns-split-brain-dns",
+      "title": "5) Split-horizon DNS (split-brain DNS)",
+      "level": 3
+    },
+    {
+      "id": "6-common-dns-failure-patterns",
+      "title": "6) Common DNS failure patterns",
+      "level": 3
+    },
+    {
+      "id": "7-dns-at-infrastructure-scale",
+      "title": "7) DNS at infrastructure scale",
+      "level": 3
+    },
+    {
+      "id": "8-observability-and-debugging-mechanics",
+      "title": "8) Observability and debugging mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-ttl-lowered-but-old-answers-persist",
+      "title": "1) TTL lowered but old answers persist",
+      "level": 3
+    },
+    {
+      "id": "2-servfail-only-on-some-resolvers",
+      "title": "2) `SERVFAIL` only on some resolvers",
+      "level": 3
+    },
+    {
+      "id": "3-dns-works-for-small-answers-but-fails-for-large-responses",
+      "title": "3) DNS works for small answers but fails for large responses",
+      "level": 3
+    },
+    {
+      "id": "4-kubernetes-wide-discovery-degradation",
+      "title": "4) Kubernetes-wide discovery degradation",
+      "level": 3
+    },
+    {
+      "id": "5-split-horizon-confusion-during-incident",
+      "title": "5) Split-horizon confusion during incident",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

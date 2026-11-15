@@ -1,0 +1,151 @@
+{
+  "id": "orchestration/container-runtimes",
+  "topic": "orchestration",
+  "pageId": "orchestration/container-runtimes",
+  "pagePath": "orchestration/container-runtimes.md",
+  "title": "container-runtimes",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "What is the exact call chain from kubelet `RunPodSandbox` to the first process in a container, and where can startup fail?",
+    "Why does Kubernetes require a pod sandbox (pause container), and what operational symptoms appear if the sandbox dies?",
+    "How do OCI image/runtime specs map to containerd snapshot preparation and runc execution?",
+    "What does `containerd-shim-runc-v2` do, and why is it a separate process instead of embedding all lifecycle logic in containerd?",
+    "How does overlayfs copy-up work, and why can writes to large pre-existing files cause sudden disk amplification?",
+    "Why does PID 1 in containers change signal handling and zombie reaping behavior, and how does that affect graceful shutdown?",
+    "How do image layer cache misses drive scheduling startup latency and node churn effects?",
+    "Which runtime signals distinguish CRI API failure, snapshotter failure, CNI failure, and OCI runtime failure?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. What is the exact call chain from kubelet `RunPodSandbox` to the first process in a container, and where can startup fail?\n2. Why does Kubernetes require a pod sandbox (pause container), and what operational symptoms appear if the sandbox dies?\n3. How do OCI image/runtime specs map to containerd snapshot preparation and runc execution?\n4. What does `containerd-shim-runc-v2` do, and why is it a separate process instead of embedding all lifecycle logic in containerd?\n5. How does overlayfs copy-up work, and why can writes to large pre-existing files cause sudden disk amplification?\n6. Why does PID 1 in containers change signal handling and zombie reaping behavior, and how does that affect graceful shutdown?\n7. How do image layer cache misses drive scheduling startup latency and node churn effects?\n8. Which runtime signals distinguish CRI API failure, snapshotter failure, CNI failure, and OCI runtime failure?\n\n## Mental Model\nKubernetes does not run containers directly; kubelet orchestrates a runtime stack through CRI.\n\n- kubelet: desired pod state on node.\n- CRI runtime (containerd/CRI-O): image management, sandbox/container lifecycle.\n- OCI runtime (runc): low-level namespace/cgroup process creation.\n\nA Pod is built in two stages:\n\n1. Sandbox creation (network namespace anchor).\n2. Container creation/starts inside that sandbox context.\n\nRuntime reliability depends on clean boundaries between these layers and fast node-local storage/network operations.\n\n## Control Flow / Architecture\n### CRI lifecycle flow\n1. kubelet calls `RunPodSandbox`.\n2. Runtime creates sandbox container and namespace context.\n3. kubelet calls `CreateContainer` for each container spec.\n4. Runtime prepares rootfs from image layers/snapshots.\n5. kubelet calls `StartContainer`.\n6. Runtime reports state via `ContainerStatus` and event stream.\n\n### Component roles\n- containerd:\n  - CRI plugin endpoint.\n  - Content store, image metadata, snapshot orchestration.\n  - Delegates execution to shim + OCI runtime.\n- shim (`containerd-shim-runc-v2`):\n  - Parent of container processes.\n  - Keeps stdio/status lifecycle independent from containerd daemon restarts.\n- runc:\n  - Applies OCI runtime spec to create namespaces/cgroups/mounts and exec init.\n\n### Why CRI exists\nCRI decouples kubelet from Docker-specific APIs and allows interchangeable runtimes with a stable gRPC contract.\n\n## Internal Mechanics\n### OCI specifications in practice\n- Image spec:\n  - Layer blobs, manifest/index, config JSON.\n- Runtime spec:\n  - `config.json` describing process args/env, mounts, namespaces, cgroups, capabilities.\n- Distribution spec:\n  - Registry API semantics for push/pull.\n\nRuntime path:\n\n- Pull image manifests/layers -> unpack -> snapshot -> construct OCI bundle -> invoke runtime.\n\n### containerd architecture details\nKey stores/components:\n\n- Content store:\n  - CAS for layer blobs and metadata.\n- Snapshotter:\n  - Presents mountable filesystem snapshots (overlayfs, btrfs, etc).\n- Event stream:\n  - Lifecycle events consumed by CRI/kubelet status loops.\n\nShim model benefits:\n\n- Container processes survive containerd restart.\n- Per-container lifecycle isolation.\n- Correct parent/child signal and exit status handling.\n\n### runc execution steps\nAt start, runc typically performs:\n\n1. Parse OCI bundle/config.\n2. Create namespaces and cgroups.\n3. Set uid/gid/capabilities/seccomp settings.\n4. Prepare rootfs mounts and `pivot_root`/`chroot` behavior.\n5. Exec container init process.\n\nAfter launch, runc is not the long-lived supervisor in standard flows; shim manages ongoing lifecycle.\n\n### Pod sandbox (pause container)\nPause container holds shared pod namespaces (primarily network, often IPC).\n\nWhy it matters:\n\n- App containers join existing sandbox namespaces.\n- Pod IP identity is tied to sandbox.\n\nIf pause dies:\n\n- Pod namespace anchor is lost.\n- Containers may be terminated/recreated depending runtime behavior.\n- Pod often cycles through recreation due to sandbox loss.\n\n### Image layers and overlayfs\nOverlayfs combines:\n\n- Lower dirs: read-only image layers.\n- Upper dir: container writable layer.\n- Work dir: overlay bookkeeping.\n\nCopy-up behavior:\n\n- Writing to file from lower layer copies file into upper layer before modification.\n- Modifying a large pre-existing file can consume near-file-size additional upper-layer space.\n\nOperational implication: heavy mutable writes in container rootfs produce high write amplification; use volumes for write-heavy data.\n\n### Rootfs and mount construction\nContainer rootfs assembly includes:\n\n- Snapshot mount.\n- Bind mounts for volumes, secrets/configs, projected files.\n- Read-only flags and mount propagation options.\n\nNot all paths are equally writable:\n\n- Root layer writable in upper overlay.\n- ConfigMap/secret/projected mounts managed separately, usually read-only.\n\n### PID 1 behavior\nPID 1 inside container has special semantics:\n\n- Default signal handling differs from normal process assumptions.\n- If PID 1 does not forward `SIGTERM`, child processes may not stop gracefully.\n- If PID 1 does not reap zombies, process table can accumulate defunct children.\n\nUse minimal init wrappers (`tini`, `dumb-init`) or proper signal/reaping logic in entrypoint.\n\n## Operational Relevance\n- Startup latency and reliability are often node-local runtime/storage issues, not scheduler issues.\n- Large image pulls increase cold-start time and can cause cascading node pressure during scale events.\n- Overlayfs misuse (write-heavy rootfs) causes unpredictable disk utilization and evictions.\n- PID 1 mistakes directly cause rollout/drain delays due to slow or failed termination.\n\nUseful runtime commands:\n\n```bash\ncrictl ps -a\ncrictl pods\ncrictl inspectp <podid>\ncrictl inspect <containerid>\nctr -n k8s.io images ls\nctr -n k8s.io containers ls\njournalctl -u kubelet -u containerd --since \"30 min ago\"\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Pod stuck in `ContainerCreating`\nCheck in order:\n\n1. Sandbox creation errors (`RunPodSandbox`), often CNI related.\n2. Image pull/unpack failures.\n3. Snapshot mount or filesystem capacity issues.\n4. Volume mount and permissions failures.\n5. OCI runtime start errors (seccomp/cgroup/capability mismatches).\n\n### Scenario: Pod repeatedly restarts after runtime daemon restart\nPotential causes:\n\n- Shim lifecycle mismatch or orphan issues.\n- Sandbox not recovered cleanly.\n- Kubelet stale state requiring resync.\n\n### Scenario: Node disk fills unexpectedly\nPotential causes:\n\n- Overlay upperdir growth from write-heavy workloads.\n- Image layer churn and GC lag.\n- Log growth under `/var/log/containers` and runtime paths.\n\n### Scenario: Graceful termination not working\nPotential causes:\n\n- PID 1 not handling `SIGTERM`.\n- Shell-form entrypoint swallowing signals.\n- Blocking preStop hooks.\n\n### Scenario: Large image causes scheduling delay spikes\nMechanism:\n\n- Scheduler binds quickly.\n- Kubelet waits on image pull/decompress.\n- Pod readiness lag appears as \"scheduling\" issue to users.\n\nMitigations:\n\n- Pre-pull caches on node pools.\n- Smaller images and layer reuse.\n- Registry locality and bandwidth controls.\n\n## Observability\n- CRI/runtime:\n  - `RunPodSandbox`, `CreateContainer`, `StartContainer` latency/error rates.\n  - Runtime operation retries and failure codes.\n- Image/snapshot:\n  - Pull duration, cache hit ratio, unpack duration.\n  - Snapshotter mount errors and upperdir growth.\n- Node storage:\n  - Disk inode/capacity utilization for runtime paths.\n  - Container log throughput and retention compliance.\n- Lifecycle correctness:\n  - Termination duration percentiles.\n  - Forced kill (`SIGKILL`) counts.\n  - Sandbox recreation rates.\n\n## References\n- OCI Specifications: https://github.com/opencontainers\n- Kubernetes CRI docs and design history.\n- containerd docs: https://containerd.io/docs/\n- containerd CRI plugin architecture docs.\n- runc repository and runtime-spec integration notes.\n- Kubernetes node and kubelet documentation.\n- Rice. \"Container Security\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Container Runtimes on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Container Runtimes is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Container Runtimes is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "cri-lifecycle-flow",
+      "title": "CRI lifecycle flow",
+      "level": 3
+    },
+    {
+      "id": "component-roles",
+      "title": "Component roles",
+      "level": 3
+    },
+    {
+      "id": "why-cri-exists",
+      "title": "Why CRI exists",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "oci-specifications-in-practice",
+      "title": "OCI specifications in practice",
+      "level": 3
+    },
+    {
+      "id": "containerd-architecture-details",
+      "title": "containerd architecture details",
+      "level": 3
+    },
+    {
+      "id": "runc-execution-steps",
+      "title": "runc execution steps",
+      "level": 3
+    },
+    {
+      "id": "pod-sandbox-pause-container",
+      "title": "Pod sandbox (pause container)",
+      "level": 3
+    },
+    {
+      "id": "image-layers-and-overlayfs",
+      "title": "Image layers and overlayfs",
+      "level": 3
+    },
+    {
+      "id": "rootfs-and-mount-construction",
+      "title": "Rootfs and mount construction",
+      "level": 3
+    },
+    {
+      "id": "pid-1-behavior",
+      "title": "PID 1 behavior",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pod-stuck-in-containercreating",
+      "title": "Scenario: Pod stuck in `ContainerCreating`",
+      "level": 3
+    },
+    {
+      "id": "scenario-pod-repeatedly-restarts-after-runtime-daemon-restart",
+      "title": "Scenario: Pod repeatedly restarts after runtime daemon restart",
+      "level": 3
+    },
+    {
+      "id": "scenario-node-disk-fills-unexpectedly",
+      "title": "Scenario: Node disk fills unexpectedly",
+      "level": 3
+    },
+    {
+      "id": "scenario-graceful-termination-not-working",
+      "title": "Scenario: Graceful termination not working",
+      "level": 3
+    },
+    {
+      "id": "scenario-large-image-causes-scheduling-delay-spikes",
+      "title": "Scenario: Large image causes scheduling delay spikes",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

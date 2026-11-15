@@ -1,0 +1,26 @@
+{
+  "id": "security-supply-chain-security",
+  "topic": "security",
+  "pageId": "security/supply-chain-security",
+  "pagePath": "security/supply-chain-security.md",
+  "title": "Supply Chain Security",
+  "estimatedDuration": "8m",
+  "script": "Software supply chain security covers every step from source to running workload: dependencies, build systems, CI, artifact storage, signatures, attestations, and deployment controls. The point is not only to scan for known CVEs. It is to know what is in production, where it came from, and whether the path that produced it is the path you trust.\n\nAttacks such as SolarWinds and XZ show why that broader view matters. Signature verification alone is not enough if the signing system is compromised. Reviewing direct dependencies is not enough if transitive build scripts carry the attack. That is why SBOMs, provenance, and admission-time verification all need to fit together.\n\nThe practical posture is simple: inventory, provenance, enforcement. Generate a real SBOM. Sign and attest artifacts. Require production to run only verified outputs from approved build paths. Security here is about preserving trust in the delivery chain, not just patching libraries after a scanner turns red.",
+  "sections": [
+    {
+      "title": "Trust The Whole Path",
+      "text": "Supply chain security covers the route from source and dependency resolution through build, registry, and deployment into production.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Signatures Alone Are Not Enough",
+      "text": "If the build path or dependency graph is compromised, a valid signature can still certify the wrong thing.",
+      "startPercent": 36
+    },
+    {
+      "title": "Inventory Provenance Enforcement",
+      "text": "Reliable SBOMs, signed provenance, and admission controls work together to keep untrusted artifacts out of production.",
+      "startPercent": 72
+    }
+  ]
+}

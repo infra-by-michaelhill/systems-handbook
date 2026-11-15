@@ -1,0 +1,112 @@
+{
+  "id": "cloud-infrastructure/labs/eks-spot-interruption-lab",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/labs/eks-spot-interruption-lab",
+  "pagePath": "cloud-infrastructure/labs/eks-spot-interruption-lab.md",
+  "title": "Lab: EKS Spot Node Interruption and Pod Rescheduling",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "cloud-infrastructure/kubernetes-at-scale.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: EKS Spot Node Interruption and Pod Rescheduling\n\n**Type**: Hands-on Lab\n**Section**: cloud-infrastructure/kubernetes-at-scale.md\n**Difficulty**: Intermediate\n**Time**: 75-90 min\n**Requirements**: AWS account; `aws` CLI; `eksctl`; `kubectl`; `helm`; IAM permissions for EKS, EC2, CloudFormation, IAM, and ECR Public\n\n## Objective\n\nCreate an EKS cluster with both On-Demand and Spot node groups, schedule a test workload onto Spot nodes only, and then observe how pod eviction and rescheduling behave during a simulated Spot interruption. The purpose is to make Spot capacity behavior concrete: node lifecycle events, workload placement, disruption budgets, and the difference between deterministic drain testing and real EC2 interruption notices.\n\nCurrent AWS guidance matters here:\n\n- EKS managed node groups already drain Spot worker nodes automatically before interruption.\n- The AWS Node Termination Handler (NTH) project states that if you are using EKS managed node groups, you do not need NTH.\n\nThis lab still installs NTH in IMDS mode for two reasons:\n\n- to make the interruption signal path visible in the cluster\n- to give you a workflow that transfers cleanly to self-managed node groups\n\nIn production, decide whether NTH is necessary based on your node-management model.\n\n## Prerequisites\n\n### Software\n\n- `aws --version`\n- `eksctl version`\n- `kubectl version --client`\n- `helm version`\n\n### AWS prerequisites\n\n- IAM permissions to create and delete EKS clusters and node groups\n- enough EC2 quota for one small On-Demand node and three Spot nodes\n- access to a region with capacity for:\n  - `m5.large`\n  - `m5.xlarge`\n  - `m5.2xlarge`\n  - `m4.xlarge`\n\nIf `m4.xlarge` is not offered in your target region, replace it with another x86 instance type in the same general size class.\n\n### Prior Reading\n\n- [Kubernetes at Scale](../kubernetes-at-scale.md)\n- [AWS Core](../aws-core.md)\n\n## Setup\n\nCreate a working directory:\n\n```bash\nmkdir -p ~/labs/cloud/eks-spot-interruption\ncd ~/labs/cloud/eks-spot-interruption\n```\n\nSet your region and cluster name:\n\n```bash\nexport AWS_REGION=us-west-2\nexport CLUSTER_NAME=spot-interruption-lab\nexport AWS_PROFILE=default\n```\n\nConfirm credentials:\n\n```bash\naws sts get-caller-identity\n```\n\nCreate `cluster.yaml`:\n\n```yaml\napiVersion: eksctl.io/v1alpha5\nkind: ClusterConfig\n\nmetadata:\n  name: spot-interruption-lab\n  region: us-west-2\n\niam:\n  withOIDC: true\n\nmanagedNodeGroups:\n  - name: on-demand\n    instanceType: m5.large\n    desiredCapacity: 1\n    minSize: 1\n    maxSize: 2\n    labels:\n      workload: baseline\n      lifecycle: on-demand\n\n  - name: spot\n    spot: true\n    desiredCapacity: 3\n    minSize: 2\n    maxSize: 4\n    instanceTypes:\n      - m5.xlarge\n      - m5.2xlarge\n      - m4.xlarge\n    labels:\n      workload: spot\n      lifecycle: spot\n```\n\nCreate the cluster:\n\n```bash\neksctl create cluster -f cluster.yaml\n```\n\nExpected output highlights:\n\n```text\n[...] creating EKS cluster \"spot-interruption-lab\" in \"us-west-2\" region\n[...] created 2 managed nodegroup(s) in cluster \"spot-interruption-lab\"\n[...] kubectl command should work with \"/Users/you/.kube/config\"\n```\n\nVerify node groups and labels:\n\n```bash\naws eks describe-nodegroup --cluster-name \"$CLUSTER_NAME\" --nodegroup-name on-demand \\\n  --query 'nodegroup.capacityType' --output text\n\naws eks describe-nodegroup --cluster-name \"$CLUSTER_NAME\" --nodegroup-name spot \\\n  --query 'nodegroup.capacityType' --output text\n\nkubectl get nodes -L eks.amazonaws.com/capacityType,lifecycle,node.kubernetes.io/instance-type\n```\n\nExpected output highlights:\n\n```text\nON_DEMAND\nSPOT\n\nNAME                                         ...   eks.amazonaws.com/capacityType   lifecycle   node.kubernetes.io/instance-type\nip-...us-west-2.compute.internal             ...   ON_DEMAND                        on-demand   m5.large\nip-...us-west-2.compute.internal             ...   SPOT                             spot        m5.xlarge\n```\n\n## Exercises\n\n### Exercise 1: Install AWS Node Termination Handler\n\nAuthenticate Helm to public ECR:\n\n```bash\naws ecr-public get-login-password --region us-east-1 | \\\n  helm registry login --username AWS --password-stdin public.ecr.aws\n```\n\nCreate `nth-values.yaml`:\n\n```yaml\nenableSpotInterruptionDraining: true\nenableRebalanceMonitoring: true\nenableScheduledEventDraining: true\nemitKubernetesEvents: true\nnodeSelector:\n  eks.amazonaws.com/capacityType: SPOT\ntolerations:\n  - operator: Exists\n```\n\nInstall NTH in IMDS mode:\n\n```bash\nhelm upgrade --install aws-node-termination-handler \\\n  --namespace kube-system \\\n  --create-namespace \\\n  -f nth-values.yaml \\\n  oci://public.ecr.aws/aws-ec2/helm/aws-node-termination-handler\n```\n\nValidate the DaemonSet:\n\n```bash\nkubectl -n kube-system get daemonset aws-node-termination-handler\nkubectl -n kube-system get pods -l app.kubernetes.io/name=aws-node-termination-handler -o wide\n```\n\nExpected output highlights:\n\n```text\nNAME                          DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE\naws-node-termination-handler  3         3         3       3            3\n```\n\nTail the logs in a separate terminal:\n\n```bash\nkubectl -n kube-system logs -l app.kubernetes.io/name=aws-node-termination-handler \\\n  --since=5m --follow\n```\n\nExpected highlights after startup:\n\n```text\n... watching IMDS paths ...\n... spot interruption draining enabled ...\n```\n\n### Exercise 2: Deploy a Spot-only workload and disruption budget\n\nCreate `spot-demo.yaml`:\n\n```yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: spot-lab\n---\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: spot-demo\n  namespace: spot-lab\nspec:\n  minAvailable: 2\n  selector:\n    matchLabels:\n      app: spot-demo\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: spot-demo\n  namespace: spot-lab\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: spot-demo\n  template:\n    metadata:\n      labels:\n        app: spot-demo\n    spec:\n      terminationGracePeriodSeconds: 30\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n              - matchExpressions:\n                  - key: eks.amazonaws.com/capacityType\n                    operator: In\n                    values: [\"SPOT\"]\n      topologySpreadConstraints:\n        - maxSkew: 1\n          topologyKey: kubernetes.io/hostname\n          whenUnsatisfiable: DoNotSchedule\n          labelSelector:\n            matchLabels:\n              app: spot-demo\n      containers:\n        - name: nginx\n          image: public.ecr.aws/docker/library/nginx:1.27\n          ports:\n            - containerPort: 80\n          resources:\n            requests:\n              cpu: 100m\n              memory: 128Mi\n            limits:\n              cpu: 200m\n              memory: 256Mi\n```\n\nApply it:\n\n```bash\nkubectl apply -f spot-demo.yaml\nkubectl -n spot-lab rollout status deployment/spot-demo\nkubectl -n spot-lab get pods -o wide\nkubectl -n spot-lab get pdb\n```\n\nExpected output highlights:\n\n```text\ndeployment \"spot-demo\" successfully rolled out\n\nNAME                         READY   STATUS    NODE\nspot-demo-...               1/1     Running   ip-...\nspot-demo-...               1/1     Running   ip-...\nspot-demo-...               1/1     Running   ip-...\n\nNAME        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS\nspot-demo   2               N/A               1\n```\n\n### Exercise 3: Watch scheduling and map nodes to EC2 instances\n\nOpen a watch for events:\n\n```bash\nkubectl get events -A --sort-by=.lastTimestamp --watch\n```\n\nIn another terminal, map Spot nodes to instance IDs:\n\n```bash\nkubectl get nodes -l eks.amazonaws.com/capacityType=SPOT \\\n  -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.providerID}{\"\\n\"}{end}'\n```\n\nExpected output:\n\n```text\nip-10-0-1-123.us-west-2.compute.internal   aws:///us-west-2a/i-0123456789abcdef0\nip-10-0-2-234.us-west-2.compute.internal   aws:///us-west-2b/i-0fedcba9876543210\nip-10-0-3-210.us-west-2.compute.internal   aws:///us-west-2c/i-0abc1234def567890\n```\n\nYou will use one of these nodes as the interruption target.\n\n### Exercise 4: Simulate the interruption\n\nYou have two supported paths in this lab:\n\n- Option A:\n  real Spot interruption notice from the EC2 console\n- Option B:\n  deterministic `kubectl drain` fallback to validate eviction and rescheduling even if you cannot use EC2 interruption testing in your account\n\n#### Option A: Initiate a real Spot interruption from the EC2 console\n\nAWS supports manually initiating Spot interruption testing from the EC2 console. This uses AWS Fault Injection Service under the hood.\n\nSteps:\n\n1. Open the EC2 console.\n2. Go to `Spot Requests`.\n3. Select the Spot Instance request associated with one instance in the `spot` managed node group.\n4. Choose `Actions -> Initiate interruption`.\n5. If prompted for service access, use the default role or let AWS create it.\n6. Confirm the interruption.\n\nExpected timing:\n\n- a two-minute interruption notice is issued first\n- the node is cordoned and drained\n- after roughly two minutes, the EC2 instance is interrupted\n\nExpected cluster signals:\n\n- NTH logs show the interruption event and node drain attempt\n- Kubernetes events show pod eviction and scheduling on remaining Spot nodes\n- `kubectl -n spot-lab get pods -w -o wide` shows the interrupted node empty and replacement pods becoming `Running`\n\n#### Option B: Deterministic drain fallback\n\nIf Option A is unavailable, simulate the same eviction path at the Kubernetes layer:\n\nPick one Spot node:\n\n```bash\nSPOT_NODE=$(kubectl get nodes -l eks.amazonaws.com/capacityType=SPOT -o name | head -n 1)\necho \"$SPOT_NODE\"\n```\n\nDrain it:\n\n```bash\nkubectl drain \"${SPOT_NODE#node/}\" \\\n  --ignore-daemonsets \\\n  --delete-emptydir-data \\\n  --grace-period=30 \\\n  --timeout=5m\n```\n\nExpected output highlights:\n\n```text\nnode/ip-... cordoned\nevicting pod spot-lab/spot-demo-...\nevicting pod spot-lab/spot-demo-...\nnode/ip-... drained\n```\n\nThis does not produce a real EC2 Spot notice, but it does validate the rescheduling and disruption-budget mechanics that matter to the workload.\n\n### Exercise 5: Observe recovery\n\nWatch the workload converge:\n\n```bash\nkubectl -n spot-lab get pods -o wide --watch\n```\n\nCheck final state:\n\n```bash\nkubectl -n spot-lab get pods -o wide\nkubectl -n spot-lab get pdb\nkubectl get nodes -L eks.amazonaws.com/capacityType\n```\n\nExpected outcome:\n\n- all three `spot-demo` pods return to `Running`\n- all pods are placed on remaining `SPOT` nodes\n- recovery completes within 120 seconds after the drain begins or within roughly the two-minute interruption window plus scheduling time for the console path\n\nExample event stream during recovery:\n\n```text\nNormal   Preempting/Eviction   pod/spot-demo-...   Evicted due to node drain\nNormal   Scheduled             pod/spot-demo-...   Successfully assigned spot-lab/spot-demo-... to ip-...\nNormal   Pulled                pod/spot-demo-...   Container image already present on machine\nNormal   Started               pod/spot-demo-...   Started container nginx\n```\n\n### Exercise 6: Return the cluster to a schedulable state\n\nIf you used the deterministic drain path, uncordon the node after validation:\n\n```bash\nkubectl uncordon \"${SPOT_NODE#node/}\"\n```\n\nIf you used a real Spot interruption, the node may be terminated or replaced automatically by the managed node group. Verify the node group returns to desired capacity:\n\n```bash\naws eks describe-nodegroup --cluster-name \"$CLUSTER_NAME\" --nodegroup-name spot \\\n  --query 'nodegroup.scalingConfig'\n```\n\n## Validation\n\nRun the validation set:\n\n```bash\nkubectl -n spot-lab get deploy,po,pdb -o wide\nkubectl get nodes -L eks.amazonaws.com/capacityType\nkubectl -n kube-system get daemonset aws-node-termination-handler\n```\n\nPass criteria:\n\n- the `spot` managed node group is labeled with `eks.amazonaws.com/capacityType=SPOT`\n- the `spot-demo` deployment runs only on Spot nodes\n- the PodDisruptionBudget reports at least one allowed disruption before the interruption\n- during interruption or drain, the affected node is cordoned and pods are evicted\n- all three pods return to `Running` on remaining Spot capacity within the target window\n\n## Teardown\n\nDelete the cluster:\n\n```bash\neksctl delete cluster --name \"$CLUSTER_NAME\" --region \"$AWS_REGION\"\n```\n\nIf you created any extra IAM or FIS resources manually during console interruption testing, remove them after the cluster is gone.\n\n## Discussion\n\nThis lab makes several production realities concrete:\n\n- Spot is a lifecycle model, not just a discount\n- workload safety comes from placement policy, disruption budget, and rescheduling behavior\n- managed node groups already perform Spot draining, so extra tooling should be justified\n- deterministic drain tests are useful, but they are not the same as a real EC2 interruption notice\n\nIn production, the next layer of rigor is to add:\n\n- checkpoint-aware workers for stateful jobs\n- metrics on interruption rate and mean recovery time\n- diversified instance families and zones\n- autoscaling tuned to replace lost Spot capacity quickly without burning money on baseline On-Demand overprovisioning",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "aws-prerequisites",
+      "title": "AWS prerequisites",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-install-aws-node-termination-handler",
+      "title": "Exercise 1: Install AWS Node Termination Handler",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-deploy-a-spot-only-workload-and-disruption-budget",
+      "title": "Exercise 2: Deploy a Spot-only workload and disruption budget",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-watch-scheduling-and-map-nodes-to-ec2-instances",
+      "title": "Exercise 3: Watch scheduling and map nodes to EC2 instances",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-simulate-the-interruption",
+      "title": "Exercise 4: Simulate the interruption",
+      "level": 3
+    },
+    {
+      "id": "option-a-initiate-a-real-spot-interruption-from-the-ec2-console",
+      "title": "Option A: Initiate a real Spot interruption from the EC2 console",
+      "level": 4
+    },
+    {
+      "id": "option-b-deterministic-drain-fallback",
+      "title": "Option B: Deterministic drain fallback",
+      "level": 4
+    },
+    {
+      "id": "exercise-5-observe-recovery",
+      "title": "Exercise 5: Observe recovery",
+      "level": 3
+    },
+    {
+      "id": "exercise-6-return-the-cluster-to-a-schedulable-state",
+      "title": "Exercise 6: Return the cluster to a schedulable state",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

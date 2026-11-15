@@ -1,0 +1,113 @@
+{
+  "id": "distributed-systems/distributed-transactions",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/distributed-transactions",
+  "pagePath": "distributed-systems/distributed-transactions.md",
+  "title": "Distributed Transactions",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "distributed-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "A payment service uses 2PC across payments and inventory; payments committed but coordinator crashed before inventory commit. What exact state is possible and how do you recover safely?",
+    "Why do participants in 2PC block in an in-doubt state, and which operational signals tell you they are stuck?",
+    "When does saga orchestration reduce blast radius versus making compensation logic harder?",
+    "What makes an API operation truly idempotent under retries, and what still breaks even with idempotency keys?",
+    "Why can distributed locks without fencing tokens still permit stale owners to write?",
+    "What does Kafka \"exactly-once\" guarantee, and where does duplication still happen end-to-end?",
+    "Why is 3PC rarely deployed despite reducing 2PC blocking in theory?",
+    "What is the tradeoff between using XA/2PC versus outbox + idempotent consumers?",
+    "How do you prevent retry storms from turning a local transaction failure into a global outage?",
+    "How do you prove whether a duplicated side effect came from replay, compensation bug, or lock expiry race?"
+  ],
+  "rawMarkdown": "# Distributed Transactions\n\n## Key Questions\n1. A payment service uses 2PC across payments and inventory; payments committed but coordinator crashed before inventory commit. What exact state is possible and how do you recover safely?\n2. Why do participants in 2PC block in an in-doubt state, and which operational signals tell you they are stuck?\n3. When does saga orchestration reduce blast radius versus making compensation logic harder?\n4. What makes an API operation truly idempotent under retries, and what still breaks even with idempotency keys?\n5. Why can distributed locks without fencing tokens still permit stale owners to write?\n6. What does Kafka \"exactly-once\" guarantee, and where does duplication still happen end-to-end?\n7. Why is 3PC rarely deployed despite reducing 2PC blocking in theory?\n8. What is the tradeoff between using XA/2PC versus outbox + idempotent consumers?\n9. How do you prevent retry storms from turning a local transaction failure into a global outage?\n10. How do you prove whether a duplicated side effect came from replay, compensation bug, or lock expiry race?\n\n## Mental Model\nDistributed transactions are commit-agreement protocols under partial failure. Any solution must answer: who decides, how participants persist intent, what happens if decision messages are lost, and how side effects are made retry-safe. Strong atomicity (2PC-class protocols) pushes complexity into coordination latency and blocking behavior; weakly coordinated patterns (sagas, outbox, idempotent consumers) push complexity into compensation and reconciliation.\n\n## Control Flow / Architecture\nTransaction coordination patterns in practice:\n1. **2PC/XA path**:\n   - Coordinator drives prepare/commit phases across participants.\n   - Participants hold locks and durable intent until final decision.\n2. **Saga path**:\n   - Sequence of local commits with compensating actions on failure.\n   - Orchestrated centrally or choreographed via events.\n3. **Outbox + CDC path**:\n   - Local DB commit includes business row and outbox event atomically.\n   - CDC publishes asynchronously; consumers apply idempotently.\n4. **Lock/token guard path**:\n   - External lock/election chooses active worker.\n   - Fencing token protects downstream state from stale lock holders.\n\nArchitecture choice is a correctness contract, not a style preference.\n\n## Internal Mechanics\n### The Distributed Transaction Problem\nGoal:\n- Atomicity across nodes/services: all commit or all abort.\n\nWhy hard:\n- Any participant or coordinator may fail mid-protocol.\n- Network can delay/reorder/loss decision messages.\n- Coordinator can commit subset before crash, leaving partial external visibility.\n\nCost floor:\n- Classic atomic commit requires at least two network rounds plus durable logging.\n- Lock holding and coordination serialization reduce throughput under contention.\n\n### Two-Phase Commit (2PC)\nPhase 1 — Prepare:\n1. Coordinator sends `PREPARE` to all participants.\n2. Participant validates constraints/resources, writes prepare record to WAL, locks needed data.\n3. Participant replies `YES` or `NO`.\n\nPhase 2 — Decision:\n- If all `YES`: coordinator sends `COMMIT`.\n- Otherwise: coordinator sends `ABORT`.\n- Participants apply decision and release locks.\n\nCoordinator failure cases:\n1. Fails before `PREPARE`:\n   - No participant has durable yes-vote; safe to abort on timeout.\n2. Fails after `PREPARE`, before decision:\n   - Participants that voted `YES` are in uncertain/in-doubt state.\n   - Must block, hold locks, and wait for coordinator recovery or cooperative resolution.\n3. Fails after sending `COMMIT` to subset:\n   - Some participants committed, others uncertain/aborted.\n   - Core operational hazard: externally partial commit visibility.\n\nIn-doubt transactions:\n- Participant has durable prepare but no final decision record.\n- Locks/resources may remain held indefinitely until decision is recovered.\n\nPerformance profile:\n- Two RTTs minimum plus forced log writes at each participant.\n- Serializable scope magnifies lock contention and tail latency.\n\nReal implementations:\n- XA/JTA (JDBC distributed transactions).\n- PostgreSQL prepared transactions / FDW integrations.\n- MySQL XA.\n\n### Three-Phase Commit (3PC)\nMechanism:\n- Adds pre-commit phase between prepare and commit to reduce blocking behavior.\n- Participants can decide abort/commit under some coordinator-failure windows.\n\nLimitation:\n- Unsafe under network partitions and timing uncertainty.\n- Partitioned groups can make conflicting unilateral decisions.\n\nOperational reality:\n- Rare in production.\n- Consensus-backed commit (Paxos/Raft commit families) is preferred when stronger fault model coverage is required.\n\n### Saga Pattern\nDefinition:\n- Break global transaction into local transactions plus compensating actions.\n\nCoordination modes:\n1. **Choreography**:\n   - Services react to events.\n   - Lower central coupling, harder global state visibility.\n2. **Orchestration**:\n   - Central saga controller commands steps and tracks progress.\n   - Clear control flow, explicit failure handling point.\n\nFailure handling:\n- If step `N` fails, run compensations for `N-1 ... 1` in reverse order.\n- Compensations must be idempotent and semantically valid for partial progression.\n\nUse when:\n- Long-lived workflows.\n- Cross-service ownership with separate databases.\n- Eventual consistency acceptable.\n\nAvoid when:\n- Immediate strict consistency required.\n- Financial/regulatory flows where compensation is not equivalent to non-execution.\n\n### Idempotency\nDefinition:\n- Reapplying operation yields same externally visible effect as single execution.\n\nWhy mandatory:\n- At-least-once retries without idempotency create duplicates/double side effects.\n\nIdempotency key pattern:\n1. Client sends unique operation key.\n2. Server atomically records key -> response/result.\n3. Retry with same key returns stored result without re-executing side effect.\n\nDatabase-level tools:\n- `INSERT ... ON CONFLICT DO NOTHING/UPDATE`.\n- Conditional `UPDATE ... WHERE version = ?`.\n- Compare-and-swap primitives.\n\nHTTP semantics:\n- `GET`, `PUT`, `DELETE` are idempotent by semantics.\n- `POST` is generally non-idempotent unless explicitly keyed.\n- `PUT /orders/{id}` can be idempotent; `POST /orders` usually is not.\n\n### Distributed Locks\nUse case:\n- Ensure one active worker/owner for non-reentrant critical actions.\n\nRedis `SETNX` pattern pitfalls:\n1. Crash without TTL -> lock leak.\n2. TTL expiry before work completion -> concurrent owners.\n3. Slow owner releasing lock after expiry can delete newer owner's lock.\n\nMitigation:\n- Store unique token per acquisition; release only if token matches (compare-and-delete script).\n- Extend lease carefully with ownership verification.\n\nRedlock:\n- Acquire majority across independent Redis nodes.\n- Critique: pause/clock/network timing can still allow dual owners in some failure schedules.\n\nFencing tokens:\n- Lock service returns monotonically increasing token.\n- Downstream storage rejects operations with stale token.\n- Converts ambiguous lock ownership into enforceable write ordering.\n\netcd locks:\n- Lease-backed key creation on linearizable store.\n- First successful create owns lock.\n- Lease expiry or delete releases lock; waiters watch deletion events.\n- Safety derives from etcd linearizability + lease semantics.\n\n### Exactly-Once Delivery and Processing\nDelivery models:\n1. **At-most-once**:\n   - No retries; drops possible.\n2. **At-least-once**:\n   - Retries until ack; duplicates possible.\n3. **Exactly-once (effective)**:\n   - Requires coordinated producer/consumer + idempotent side effects.\n\nKafka transactions:\n- Producer writes atomically across partitions in one transaction.\n- Consumer offset commit can be atomically tied to produced outputs.\n- Enables exactly-once semantics within Kafka transactional boundary.\n\nEnd-to-end caveat:\n- If consumer writes to non-transactional external store, duplicates can still occur.\n- Exactly-once must be enforced across entire pipeline (idempotent sinks, dedupe keys, transactional outbox patterns).\n\n## Operational Relevance\n1. 2PC gives strong atomicity but introduces blocking and lock retention failure modes.\n2. Sagas reduce lock contention but require explicit compensation correctness proofs.\n3. Idempotency keys should be standardized at platform level, not per-service ad hoc.\n4. Lock safety in distributed environments requires fencing, not only lease expiry.\n5. Exactly-once claims should be audited boundary-by-boundary (broker, app, sink).\n6. Outbox + CDC is often the most practical high-throughput alternative to XA across services.\n7. Coordinator health and decision-log durability are critical control-plane dependencies.\n\n## Debugging / Failure Scenarios\n1. **2PC partial commit after coordinator crash**:\n   - Payments participant has `COMMIT` record; inventory has prepared/in-doubt.\n   - Recovery:\n     - Inspect coordinator decision log/WAL first.\n     - Query participant transaction state tables.\n     - Drive consistent commit/abort completion tool using authoritative decision record.\n     - If decision lost, escalate to reconciliation workflow with business compensations.\n\n2. **In-doubt lock pile-up**:\n   - Coordinator outage leaves many prepared transactions blocking rows.\n   - Symptom: rising lock wait timeout, throughput collapse.\n   - Action: isolate in-doubt XIDs, recover coordinator log, resolve oldest blockers first.\n\n3. **Saga compensation bug**:\n   - Step 4 fails; compensation of step 2 is non-idempotent and runs twice.\n   - Result: over-refund/negative inventory.\n   - Fix: idempotent compensation keys + explicit saga state machine transitions.\n\n4. **Redis lock stale-owner write**:\n   - GC pause exceeds TTL; new owner acquires lock; old owner resumes and writes.\n   - Prevent with fencing token validation in storage layer.\n\n5. **Kafka EOS misunderstanding**:\n   - Consumer transactionally commits offsets but writes to external DB without idempotency.\n   - Duplicate external writes after rebalance/retry.\n\n6. **Outbox drift**:\n   - App writes business table but skips outbox in some code path.\n   - Downstream missing events despite local success.\n   - Detect with reconciliation queries between source tables and outbox stream.\n\n7. **Retry storm on coordinator**:\n   - Clients retry ambiguous commit status aggressively.\n   - Coordinator recovery delayed by overload.\n   - Apply jitter/backoff and idempotent status-check endpoint.\n\n## Observability\nTransaction safety signals:\n1. **2PC health**:\n   - Prepare->commit latency distribution.\n   - In-doubt transaction count/age.\n   - Coordinator decision-log fsync latency.\n2. **Lock pressure**:\n   - Lock wait time, deadlock counts, prepared transaction locks held.\n3. **Saga state**:\n   - Step success/failure rates.\n   - Compensation execution count and compensation failure rate.\n4. **Idempotency layer**:\n   - Duplicate-key hit rate.\n   - Key-store TTL expiry vs retry window mismatch.\n5. **Lock correctness**:\n   - Lease renewal failures.\n   - Fencing token monotonicity violations/rejections.\n6. **Messaging semantics**:\n   - Redelivery rate.\n   - Consumer offset lag.\n   - EOS transaction abort/timeout metrics.\n7. **CDC/outbox integrity**:\n   - Outbox backlog age.\n   - Source commit LSN vs connector position vs sink apply position.\n\nOperational practice:\n- Build automated recovery tooling for in-doubt 2PC and partial saga states.\n- Continuously run fault-injection drills for coordinator crash, broker duplicate delivery, and lock expiry pause scenarios.\n\n## References\n- Gray, J.; Reuter, A. *Transaction Processing: Concepts and Techniques.*\n- Gray, J. \"Notes on Data Base Operating Systems\" (2PC foundational treatment), 1978-era transaction commit literature.\n- Garcia-Molina, H.; Salem, K. \"Sagas.\" ACM SIGMOD 1987. https://doi.org/10.1145/38713.38742\n- Kleppmann, M. \"How to do distributed locking.\" 2016. https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html\n- Kleppmann, M. *Designing Data-Intensive Applications*, Chapter 9.\n- Kafka transactions documentation: https://kafka.apache.org/documentation/#transactions\n- Redlock algorithm description: https://redis.io/docs/latest/develop/use/patterns/distributed-locks/\n- Kleppmann Redlock analysis (same distributed locking article above).\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Distributed Transactions on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Distributed Transactions is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Distributed Transactions is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "the-distributed-transaction-problem",
+      "title": "The Distributed Transaction Problem",
+      "level": 3
+    },
+    {
+      "id": "two-phase-commit-2pc",
+      "title": "Two-Phase Commit (2PC)",
+      "level": 3
+    },
+    {
+      "id": "three-phase-commit-3pc",
+      "title": "Three-Phase Commit (3PC)",
+      "level": 3
+    },
+    {
+      "id": "saga-pattern",
+      "title": "Saga Pattern",
+      "level": 3
+    },
+    {
+      "id": "idempotency",
+      "title": "Idempotency",
+      "level": 3
+    },
+    {
+      "id": "distributed-locks",
+      "title": "Distributed Locks",
+      "level": 3
+    },
+    {
+      "id": "exactly-once-delivery-and-processing",
+      "title": "Exactly-Once Delivery and Processing",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

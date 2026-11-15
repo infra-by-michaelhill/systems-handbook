@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-subprocesses-streams-and-supervision",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/subprocesses-streams-and-supervision",
+  "pagePath": "software-engineering/subprocesses-streams-and-supervision.md",
+  "title": "Subprocesses, Streams, and Supervision",
+  "estimatedDuration": "7m",
+  "script": "Subprocess code is process orchestration, not string manipulation. The supervising Python program owns the command shape, environment, working directory, timeout policy, stream handling, and exit-status interpretation. If any of those are implicit, reproducibility and debugging suffer immediately.\n\n`subprocess.run` is enough for simple request-response execution. `Popen` is for long-lived commands, incremental output, and real supervision. The most common mistakes are shell injection, pipe deadlocks, and commands that hang without a clear timeout or cancellation story. Streaming stdout and stderr safely is part of the control contract, not an optional embellishment.\n\nThe practical move is to build commands as argument lists, set environment and cwd deliberately, and treat timeouts and exit codes as first-class results. Strong tooling explains what command failed, how long it ran, and whether any partial output matters.",
+  "sections": [
+    {
+      "title": "Process Orchestration Mindset",
+      "text": "Running subprocesses safely means owning command shape, environment, timing, and result interpretation explicitly.",
+      "startPercent": 0
+    },
+    {
+      "title": "Choose The Right API",
+      "text": "Simple commands fit subprocess.run, while long-lived or streamed processes need Popen and a real supervision plan.",
+      "startPercent": 37
+    },
+    {
+      "title": "Streams Timeouts And Exit Codes",
+      "text": "Deadlock-free stream handling and clear timeout semantics are what make subprocess-heavy tools supportable.",
+      "startPercent": 73
+    }
+  ]
+}

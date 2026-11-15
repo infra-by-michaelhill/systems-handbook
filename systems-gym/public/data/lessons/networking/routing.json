@@ -1,0 +1,26 @@
+{
+  "id": "networking-routing",
+  "topic": "networking",
+  "pageId": "networking/routing",
+  "pagePath": "networking/routing.md",
+  "title": "Routing",
+  "estimatedDuration": "8m",
+  "script": "Routing is a two-plane system. The control plane computes reachability and preferred paths. The data plane forwards packets using the installed forwarding entries. Many outages happen when those planes disagree.\n\nThat is why a routing session being established is not enough. BGP can look healthy while packets still black-hole because next-hop resolution, FIB programming, adjacency state, policy routing, or conntrack behavior is wrong. Longest-prefix match also matters more than operator intuition sometimes expects, which is why packets may choose a path that looks less preferred in a high-level config view.\n\nOperationally, the useful distinction is between route origin, route selection, and packet forwarding. Policy attributes like LOCAL_PREF and MED matter only if they lead to the FIB state you think they do. ECMP adds another layer because hashing and draining behavior influence which real flows move when the topology changes.\n\nTreat routing incidents as control-plane plus forwarding incidents. If you only inspect one side, you will often miss the actual failure.",
+  "sections": [
+    {
+      "title": "Control Plane And Data Plane Can Diverge",
+      "text": "A healthy routing protocol session does not prove the packet-forwarding path is correct or complete.",
+      "startPercent": 0
+    },
+    {
+      "title": "Selection Rules Matter",
+      "text": "Longest-prefix match, policy routing, BGP attributes, and ECMP hashing each affect where packets really go under steady state and churn.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug Both Intent And Forwarding",
+      "text": "Routing work is fastest when you verify both the route computation path and the installed forwarding behavior on the actual packet path.",
+      "startPercent": 72
+    }
+  ]
+}

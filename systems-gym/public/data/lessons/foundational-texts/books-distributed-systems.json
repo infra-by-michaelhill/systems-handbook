@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-books-distributed-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-distributed-systems",
+  "pagePath": "foundational-texts/books-distributed-systems.md",
+  "title": "Books Distributed Systems",
+  "estimatedDuration": "6m",
+  "script": "This lesson is about how to use distributed-systems books correctly. The goal is not to collect titles. It is to know what kind of judgment each book improves and when to reach for it.\n\nStart with the role these books play. They are not substitutes for the handbook and they are not replacements for primary papers. They are synthesis tools. A book like Database Internals helps you connect storage-engine details, replication, and consensus to real operational behavior. A broad distributed-systems textbook gives you taxonomy and precise language, which matters when design debates are getting fuzzy. Kubernetes Patterns is useful when you need recurring deployment and coordination shapes, not when you need proof-level understanding of a protocol.\n\nThe important reading habit is to extract mechanisms, not brand opinions. If a book teaches you why B tree and LSM trade amplification differently, or why leases and coordination primitives fail under skew and pause, that insight transfers. If you read only for product examples, you will lose most of the value as ecosystems change.\n\nUse these books after the corresponding handbook section. Read the core chapters that sharpen your current problem, then return to primary sources when you need theorem-level guarantees. The right outcome is not that you can quote the table of contents. It is that architecture reviews become more precise and production behavior feels less surprising.",
+  "sections": [
+    {
+      "title": "Use Books As Synthesis",
+      "text": "Distributed-systems books are most valuable when they connect mechanisms across storage, replication, coordination, and platform design.",
+      "startPercent": 0
+    },
+    {
+      "title": "Extract Transferable Models",
+      "text": "Read for tradeoff reasoning and failure behavior, not for product snapshots or one-stack prescriptions.",
+      "startPercent": 37
+    },
+    {
+      "title": "Pair With The Handbook",
+      "text": "The best sequence is handbook first, book chapters second, and primary papers last when you need stronger formal precision.",
+      "startPercent": 73
+    }
+  ]
+}

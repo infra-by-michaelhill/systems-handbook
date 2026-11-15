@@ -1,0 +1,122 @@
+{
+  "id": "software-engineering/subprocesses-streams-and-supervision",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/subprocesses-streams-and-supervision",
+  "pagePath": "software-engineering/subprocesses-streams-and-supervision.md",
+  "title": "Subprocesses, Streams, and Supervision",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md",
+    "software-engineering/cli-scripting.md"
+  ],
+  "keyQuestions": [
+    "When is `subprocess.run` enough, and when do you need `Popen`?",
+    "How should a Python tool stream subprocess stdout and stderr safely?",
+    "Why are exit codes and timeouts part of the control contract?",
+    "How do you avoid shell injection?",
+    "What should a supervisor do when a subprocess hangs or exits nonzero?",
+    "How do environment variables and working directories affect reproducibility?",
+    "What deadlocks happen when pipes are handled poorly?",
+    "How do you make subprocess-heavy tooling observable enough to support?"
+  ],
+  "rawMarkdown": "# Subprocesses, Streams, and Supervision\n\n## Key Questions\n1. When is `subprocess.run` enough, and when do you need `Popen`?\n2. How should a Python tool stream subprocess stdout and stderr safely?\n3. Why are exit codes and timeouts part of the control contract?\n4. How do you avoid shell injection?\n5. What should a supervisor do when a subprocess hangs or exits nonzero?\n6. How do environment variables and working directories affect reproducibility?\n7. What deadlocks happen when pipes are handled poorly?\n8. How do you make subprocess-heavy tooling observable enough to support?\n\n## Mental Model\nSubprocess code is process orchestration, not string manipulation.\n\nThe supervising Python code owns:\n\n- the command shape\n- environment and working directory\n- timeout and cancellation policy\n- stdout and stderr handling\n- exit-status interpretation\n\n## Control Flow / Architecture\n### Safe subprocess workflow\n1. Build the command as an argument list.\n2. Set explicit environment and working directory if they matter.\n3. Choose capture, stream, or inherit behavior for stdout and stderr.\n4. Enforce a timeout for nontrivial commands.\n5. Convert exit status into a clear success or failure contract.\n\n### API choice\n- `subprocess.run`:\n  - simple request/response execution\n- `subprocess.Popen`:\n  - long-lived processes, streamed output, supervision, custom lifecycle handling\n\n## Internal Mechanics\n### Argument lists versus shell strings\nPrefer:\n\n```python\n[\"kubectl\", \"get\", \"pods\", \"-n\", namespace]\n```\n\ninstead of interpolated shell strings.\n\n### Streaming output\nUse `Popen` when:\n\n- output should be processed incrementally\n- the process may run for a long time\n- supervision logic needs mid-flight visibility\n\nBe deliberate about pipe handling. Deadlocks happen when a child writes to a pipe that the parent never drains.\n\n### Timeouts and signals\nTimeouts should not only kill the process. They should also explain:\n\n- which command timed out\n- how long it ran\n- whether a partial result was produced\n\n### Supervision\nA minimal supervisor usually owns:\n\n- process start\n- output handling\n- timeout enforcement\n- termination escalation\n- structured result reporting\n\n## Operational Relevance\n- Most infrastructure automation eventually wraps real system tools.\n- Clear subprocess supervision keeps failures obvious instead of leaving behind hanging helpers and silent nonzero exits.\n- Streaming output is essential for long-running cluster and build commands.\n\n## Debugging / Failure Scenarios\n### Scenario: subprocess hangs forever\nCheck:\n\n- missing timeout\n- blocked pipe reads\n- child waiting on stdin unexpectedly\n- leaked child processes from earlier failures\n\n### Scenario: command works in shell but not in Python\nCheck:\n\n- environment variables\n- working directory\n- PATH differences\n- shell-only syntax accidentally relied upon\n\n### Scenario: output is missing or truncated\nCheck whether the supervisor exited before draining remaining output or killed the process without flushing.\n\n## Observability\nUseful subprocess signals:\n\n- command duration\n- exit code by command class\n- timeout count\n- stderr line count\n- restart count for supervised commands\n\n## References\n- Python documentation: `subprocess`, `signal`, `selectors`\n- Stevens and Rago, \"Advanced Programming in the UNIX Environment\"\n\n## Labs\n- [CLI and File Processing Tool](./labs/cli-file-tool-lab.md)\n- [Subprocess Supervisor](./labs/subprocess-supervisor-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "safe-subprocess-workflow",
+      "title": "Safe subprocess workflow",
+      "level": 3
+    },
+    {
+      "id": "api-choice",
+      "title": "API choice",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "argument-lists-versus-shell-strings",
+      "title": "Argument lists versus shell strings",
+      "level": 3
+    },
+    {
+      "id": "streaming-output",
+      "title": "Streaming output",
+      "level": 3
+    },
+    {
+      "id": "timeouts-and-signals",
+      "title": "Timeouts and signals",
+      "level": 3
+    },
+    {
+      "id": "supervision",
+      "title": "Supervision",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-subprocess-hangs-forever",
+      "title": "Scenario: subprocess hangs forever",
+      "level": 3
+    },
+    {
+      "id": "scenario-command-works-in-shell-but-not-in-python",
+      "title": "Scenario: command works in shell but not in Python",
+      "level": 3
+    },
+    {
+      "id": "scenario-output-is-missing-or-truncated",
+      "title": "Scenario: output is missing or truncated",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

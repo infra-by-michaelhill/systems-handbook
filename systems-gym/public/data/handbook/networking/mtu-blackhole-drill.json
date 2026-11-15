@@ -1,0 +1,62 @@
+{
+  "id": "networking/labs/mtu-blackhole-drill",
+  "topic": "networking",
+  "pageId": "networking/labs/mtu-blackhole-drill",
+  "pagePath": "networking/labs/mtu-blackhole-drill.md",
+  "title": "Incident Drill: MTU Black Hole",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: MTU Black Hole\n\n**Type**: Incident Drill\n**Section**: networking/foundations.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAfter a network change, only large HTTPS requests between two services time out. Health checks and small requests still work. The user-visible symptom is application latency, but the root cause is an MTU mismatch and broken PMTUD on one path.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/networking/mtu-blackhole\ncd ~/labs/networking/mtu-blackhole\ncat > evidence.txt <<'EOF'\nsmall GET requests succeed\nlarge POST requests time out\ntcp retransmits elevated only for svc-a -> svc-b\nping works\ntracepath from svc-a to svc-b stops discovering after 1500-byte hop\nrecent change: tunnel path introduced with lower effective MTU\nICMP frag-needed filtered on one firewall\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Explain why health checks pass\nWhy does this incident survive ordinary “service is up” checks?\n\n### Exercise 2: Name the mechanism\nState the likely relationship among:\n- larger payloads\n- PMTUD\n- filtered ICMP\n\n### Exercise 3: Choose the first mitigation\nPick one:\n- restart both services\n- lower MSS or fix MTU/ICMP handling on the path\n- increase app timeout\n- scale out the destination service\n\n## Validation\nYou should conclude this is a path-MTU black hole and the safest first mitigation is correcting MTU/MSS behavior or restoring ICMP fragmentation signaling.\n\n## Discussion\nThis is the second explicit cross-stack drill: the symptom starts as an application timeout, but the root cause is a transport-path property below the service entirely.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-explain-why-health-checks-pass",
+      "title": "Exercise 1: Explain why health checks pass",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-name-the-mechanism",
+      "title": "Exercise 2: Name the mechanism",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-mitigation",
+      "title": "Exercise 3: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

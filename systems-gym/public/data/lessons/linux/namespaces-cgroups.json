@@ -1,0 +1,26 @@
+{
+  "id": "linux-namespaces-cgroups",
+  "topic": "linux",
+  "pageId": "linux/namespaces-cgroups",
+  "pagePath": "linux/namespaces-cgroups.md",
+  "title": "Namespaces Cgroups",
+  "estimatedDuration": "8m",
+  "script": "Namespaces and cgroups are the core Linux mechanisms behind containers and service isolation, but they solve different problems. Namespaces change what a process can see. Cgroups change what a process can consume and how its resource behavior is accounted for.\n\nThat distinction matters operationally. A process can be perfectly isolated in terms of PID, mount, or network view while still competing badly for CPU or memory because cgroup policy is wrong. Likewise, a service can be limited correctly and still behave unexpectedly because it is seeing the wrong filesystem, hostname, or network namespace.\n\nCgroup v2 makes this model cleaner by unifying control and accounting, but it also means operators need to read pressure and throttling signals correctly. CPU quota, memory.current, memory.events, and pressure metrics explain a lot of behavior that application teams otherwise misread as random slowdown.\n\nThe practical lesson is simple: isolation has both visibility and resource dimensions. Containers only make sense when you understand both.",
+  "sections": [
+    {
+      "title": "Two Different Isolation Mechanisms",
+      "text": "Namespaces control what a process sees, while cgroups control what it can consume and how the kernel accounts for it.",
+      "startPercent": 0
+    },
+    {
+      "title": "Resource Policy Is Operationally Visible",
+      "text": "Quota, throttling, pressure, and memory-event signals often explain application behavior better than generic container labels do.",
+      "startPercent": 36
+    },
+    {
+      "title": "Isolation Needs Both Dimensions",
+      "text": "A containerized workload is only truly understood when you know both its namespace boundaries and its cgroup limits.",
+      "startPercent": 72
+    }
+  ]
+}

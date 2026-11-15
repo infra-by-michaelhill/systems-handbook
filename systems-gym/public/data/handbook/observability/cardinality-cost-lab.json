@@ -1,0 +1,67 @@
+{
+  "id": "observability/labs/cardinality-cost-lab",
+  "topic": "observability",
+  "pageId": "observability/labs/cardinality-cost-lab",
+  "pagePath": "observability/labs/cardinality-cost-lab.md",
+  "title": "Lab: Metrics Cardinality Pressure",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "observability/metrics.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Metrics Cardinality Pressure\n\n**Type**: Hands-on Lab\n**Section**: observability/metrics.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Python 3.10+\n\n## Objective\n\nGenerate a small synthetic metrics stream and observe how one high-cardinality label explodes the number of time series compared with a bounded label set.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/observability/cardinality\ncd ~/labs/observability/cardinality\ncat > cardinality_demo.py <<'EOF'\nservices = [\"api\", \"worker\", \"ingest\"]\nstatuses = [\"200\", \"500\"]\nusers = [f\"user{i}\" for i in range(10000)]\n\nbounded = {(svc, code) for svc in services for code in statuses}\nunbounded = {(svc, code, user) for svc in services for code in statuses for user in users}\n\nprint(\"bounded series:\", len(bounded))\nprint(\"unbounded series:\", len(unbounded))\nprint(\"multiplier:\", len(unbounded) // len(bounded))\nEOF\npython3 cardinality_demo.py\n```\n\nExpected output shape:\n\n```text\nbounded series: 6\nunbounded series: 60000\nmultiplier: 10000\n```\n\n## Exercises\n\n### Exercise 1: Run the script\nConfirm the cardinality multiplier created by one per-user label.\n\n### Exercise 2: Change the label design\nReplace `user` with a bounded dimension such as `tier = [\"free\", \"paid\", \"enterprise\"]` and rerun.\n\n### Exercise 3: Explain the operational consequence\nWrite down how this would affect:\n- TSDB memory\n- query cost\n- alert rule fanout\n\n## Validation\n- one unbounded label should explode the series count\n- bounded labels should keep the multiplier small and explainable\n\n## Teardown\n\n```bash\nrm -rf ~/labs/observability/cardinality\n```\n\n## Discussion\nThis is a deliberately small lab, but it captures one of the most expensive observability failure modes: telemetry that scales with identity instead of workload class.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-run-the-script",
+      "title": "Exercise 1: Run the script",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-change-the-label-design",
+      "title": "Exercise 2: Change the label design",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-explain-the-operational-consequence",
+      "title": "Exercise 3: Explain the operational consequence",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

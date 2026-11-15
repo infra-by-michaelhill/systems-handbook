@@ -1,0 +1,62 @@
+{
+  "id": "systems-programming/labs/cacheline-contention-lab",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/labs/cacheline-contention-lab",
+  "pagePath": "systems-programming/labs/cacheline-contention-lab.md",
+  "title": "Lab: Cacheline Contention Intuition",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering",
+    "site-reliability-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "systems-programming/concurrency-primitives.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Cacheline Contention Intuition\n\n**Type**: Hands-on Lab\n**Section**: systems-programming/concurrency-primitives.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Python 3.10+\n\n## Objective\n\nBuild intuition for shared-state contention by comparing one shared counter against sharded counters in a simple threaded program.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/systems-programming/cacheline-contention\ncd ~/labs/systems-programming/cacheline-contention\ncat > counter_demo.py <<'EOF'\nimport threading\nimport time\n\nN = 200000\n\n\ndef shared_counter():\n    counter = {\"value\": 0}\n    lock = threading.Lock()\n\n    def worker():\n        for _ in range(N):\n            with lock:\n                counter[\"value\"] += 1\n\n    threads = [threading.Thread(target=worker) for _ in range(4)]\n    start = time.perf_counter()\n    for t in threads: t.start()\n    for t in threads: t.join()\n    return time.perf_counter() - start\n\n\ndef sharded_counter():\n    shards = [0, 0, 0, 0]\n\n    def worker(idx):\n        local = 0\n        for _ in range(N):\n            local += 1\n        shards[idx] = local\n\n    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]\n    start = time.perf_counter()\n    for t in threads: t.start()\n    for t in threads: t.join()\n    return time.perf_counter() - start\n\n\nprint(\"shared:\", shared_counter())\nprint(\"sharded:\", sharded_counter())\nEOF\npython3 counter_demo.py\n```\n\n## Exercises\n\n### Exercise 1: Run the baseline\nObserve the runtime difference between the shared and sharded patterns.\n\n### Exercise 2: Explain the mechanism\nWrite down why the sharded form avoids much of the synchronization overhead.\n\n## Validation\n- the shared path should be materially slower\n- the explanation should focus on contention and coordination, not only Python speed\n\n## Teardown\n\n```bash\nrm -rf ~/labs/systems-programming/cacheline-contention\n```\n\n## Discussion\nThis is a simplified lab, but the operational lesson is real: shared hot state is often the root of latency and throughput cliffs.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-run-the-baseline",
+      "title": "Exercise 1: Run the baseline",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-explain-the-mechanism",
+      "title": "Exercise 2: Explain the mechanism",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "debugging-network-failure",
+  "topic": "debugging",
+  "pageId": "debugging/network-failure",
+  "pagePath": "debugging/network-failure.md",
+  "title": "Network Failure",
+  "estimatedDuration": "7m",
+  "script": "Network incidents become tractable when you classify the failing layer early. The first question is not \"is the network broken?\" It is whether the failure is at link, path, session, policy, name resolution, or application protocol level.\n\nThat is why simple probes still matter. Ping, traceroute, a raw TCP connect, and an application request each test a different boundary. If ICMP fails early, the problem is lower in the stack. If TCP fails while ping works, look at policy, listeners, or session state. If TCP succeeds but the application still fails, move up to protocol or service behavior.\n\nOnce the layer is narrowed, collect concrete evidence. TCP state and retransmits tell you about congestion, loss, or receiver problems. Interface counters show whether the host is dropping packets locally. DNS tools tell you whether name resolution is slow or wrong. Conntrack and firewall state expose exhaustion and policy drops. In HPC or GPU clusters, fabric counters and RoCE or InfiniBand health become the equivalent evidence for the transport layer.\n\nGood network debugging is really evidence alignment across layers. The right fix may be rerouting, fixing MTU, raising conntrack capacity, rolling back policy, or draining bad fabric links. The common mistake is staying at one layer too long and assuming all timeouts are the same.",
+  "sections": [
+    {
+      "title": "Classify The Layer",
+      "text": "Start by deciding whether the problem lives at link, routing, transport, policy, DNS, or application level rather than treating all timeouts equally.",
+      "startPercent": 0
+    },
+    {
+      "title": "Collect Layered Evidence",
+      "text": "TCP state, retransmits, interface counters, DNS behavior, and fabric counters each describe a different branch of the failure tree.",
+      "startPercent": 36
+    },
+    {
+      "title": "Fix The Right Boundary",
+      "text": "Choose mitigation based on the failing layer, whether that means path repair, policy rollback, conntrack relief, or transport-fabric remediation.",
+      "startPercent": 72
+    }
+  ]
+}

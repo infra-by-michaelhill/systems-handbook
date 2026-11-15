@@ -1,0 +1,26 @@
+{
+  "id": "sre-capacity-planning",
+  "topic": "sre",
+  "pageId": "sre/capacity-planning",
+  "pagePath": "sre/capacity-planning.md",
+  "title": "Capacity Planning",
+  "estimatedDuration": "8m",
+  "script": "Capacity planning is a predictive reliability discipline. Its job is to ensure the team does not run out of capacity in a way that feels surprising. Running short is not just an inconvenience. When lead times exceed the rate at which demand grows, delayed procurement becomes a reliability failure.\n\nThe core mechanics are straightforward: measure current utilization, understand what the utilization metric actually means, model demand growth, apply a headroom target, and compare depletion time to provisioning lead time. The hard part is that every input is noisy. Average utilization can hide fragmentation. Peak behavior matters more than averages for latency-sensitive services. Growth can jump because of roadmap events rather than trends.\n\nThe practical lesson is that utilization numbers only matter in workload context. Eighty-five percent can be healthy for batch work and dangerous for interactive latency paths. Good capacity work therefore combines queueing intuition, lead-time awareness, and explicit headroom policy rather than raw percentages alone.",
+  "sections": [
+    {
+      "title": "Predictive Rather Than Reactive",
+      "text": "Capacity planning exists to trigger action before headroom is exhausted, because hardware and fleet expansion usually move slower than demand.",
+      "startPercent": 0
+    },
+    {
+      "title": "Utilization Needs Context",
+      "text": "The same percentage can mean healthy efficiency or dangerous saturation depending on workload type, variance, and growth trend.",
+      "startPercent": 37
+    },
+    {
+      "title": "Headroom Plus Lead Time",
+      "text": "Useful planning combines current load, future growth, provisioning delay, and the cost of being wrong into one decision model.",
+      "startPercent": 73
+    }
+  ]
+}

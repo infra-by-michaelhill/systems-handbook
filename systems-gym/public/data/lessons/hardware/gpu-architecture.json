@@ -1,0 +1,26 @@
+{
+  "id": "hardware-gpu-architecture",
+  "topic": "hardware",
+  "pageId": "hardware/gpu-architecture",
+  "pagePath": "hardware/gpu-architecture.md",
+  "title": "Gpu Architecture",
+  "estimatedDuration": "8m",
+  "script": "GPUs deliver throughput by running huge numbers of threads through wide execution resources, but they only perform well when enough parallel work exists to hide latency and enough memory bandwidth exists to feed the machine.\n\nThe key model is that a GPU is optimized for throughput, not low-latency single-thread progress. Streaming multiprocessors schedule warps, and when one warp stalls on memory, another can run. That works only if occupancy, memory access patterns, and synchronization behavior leave enough ready work in flight. Divergence, poor coalescing, and excessive synchronization reduce that advantage quickly.\n\nMemory hierarchy matters just as much as compute units. Registers, shared memory, caches, and high-bandwidth memory each serve different roles. Tensor cores and matrix units can raise peak arithmetic dramatically, but if data movement or launch structure is wrong, the workload still underperforms. That is why GPU utilization metrics without memory, occupancy, and stall context are often misleading.\n\nOperationally, think of the GPU as a throughput engine that hates starvation and serialization. If the device looks underused, ask whether the workload lacks parallelism, memory access is inefficient, or the host and runtime are not keeping the machine fed.",
+  "sections": [
+    {
+      "title": "Throughput First",
+      "text": "GPUs trade single-thread latency for massive parallel throughput, so they need enough ready work to hide memory and scheduling stalls.",
+      "startPercent": 0
+    },
+    {
+      "title": "Memory And Occupancy Matter Together",
+      "text": "Warp scheduling only helps when occupancy, coalescing, and on-device memory use are aligned well enough to keep execution resources busy.",
+      "startPercent": 36
+    },
+    {
+      "title": "Underuse Usually Means Starvation",
+      "text": "Poor host feeding, divergence, synchronization, or bad access patterns often explain low effective throughput better than raw compute limits do.",
+      "startPercent": 72
+    }
+  ]
+}

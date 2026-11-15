@@ -1,0 +1,26 @@
+{
+  "id": "release-engineering-gitops",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/gitops",
+  "pagePath": "release-engineering/gitops.md",
+  "title": "GitOps",
+  "estimatedDuration": "8m",
+  "script": "GitOps makes Git the declared source of truth for cluster state. A controller such as Argo CD or Flux continuously compares the desired state in Git with the live state in the cluster and reconciles drift. That means the right question during an incident is often not which command someone ran, but what the repository says should exist.\n\nThis model simplifies auditability and recovery, but it does not make bad changes safe. A bad commit can still be deployed perfectly. GitOps eliminates untracked manual mutation, not release risk. It also introduces its own operational boundaries. Render failures, unreachable clusters, controller health issues, or bad sync-wave design can stop convergence while the repo itself still looks correct.\n\nThe practical habit is to reason in three states: desired, live, and reconcile status. If live differs from desired, is that intentional drift, a broken sync, or manual change that will be healed away? Once you see GitOps as continuous reconciliation rather than magic deployment, incident response becomes much clearer.",
+  "sections": [
+    {
+      "title": "Git As Desired State",
+      "text": "GitOps shifts operational truth into versioned declarations and relies on controllers to keep the live cluster aligned with that declared state.",
+      "startPercent": 0
+    },
+    {
+      "title": "What GitOps Does And Does Not Solve",
+      "text": "It removes untracked manual change, but it still deploys bad intent faithfully if that bad intent is committed to Git.",
+      "startPercent": 36
+    },
+    {
+      "title": "Reason In Desired Live And Sync",
+      "text": "Diagnose GitOps incidents by separating incorrect desired state from reconcile failure and from drift that the controller has not yet repaired.",
+      "startPercent": 72
+    }
+  ]
+}

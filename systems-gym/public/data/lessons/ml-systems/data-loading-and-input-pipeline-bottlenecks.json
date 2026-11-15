@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-data-loading-and-input-pipeline-bottlenecks",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/data-loading-and-input-pipeline-bottlenecks",
+  "pagePath": "ml-systems/data-loading-and-input-pipeline-bottlenecks.md",
+  "title": "Data Loading and Input Pipeline Bottlenecks",
+  "estimatedDuration": "8m",
+  "script": "The input pipeline is not a helper around training. It is the supply chain that decides whether expensive accelerators are doing useful work or waiting politely for the next batch. Storage read, decode, tokenization, transforms, batch assembly, and host-to-device transfer all belong on the same critical-path map.\n\nThe most useful mental model is that there are several different throughputs hiding under the phrase data loading. Dataset throughput asks whether data can be read and decoded. Batch-ready throughput asks whether complete batches arrive on time. Device-feed throughput asks whether the GPU is actually receiving work fast enough. A pipeline can be healthy on one of those layers and broken on another. That is why teams often optimize the wrong stage.\n\nThis is also why low GPU utilization with no obvious hardware error often means the GPUs are healthy and the supply chain is not. More workers, more pinned memory, and deeper prefetch are not strategies by themselves. They are bets about which stage is limiting now. If the bet is wrong, the tuning adds CPU contention, shared-memory pressure, storage thrash, or host-memory instability without increasing delivered training progress.\n\nPinned memory is a good example. It can improve host-to-device transfer overlap, but only if the rest of the path is already feeding prepared batches. If the bottleneck is tokenization or storage, more pinned memory just moves pressure into the host. The same logic applies to worker count and prefetch depth. Each knob solves one class of delay while risking another.\n\nFor long expensive runs, the real design question is often whether heavy transforms should move offline. Online tokenization and packing buy flexibility. Offline preprocessing buys predictability and lower per-step latency variance. Staff-level judgment means knowing when flexibility is no longer worth the GPU-hours it burns.\n\nOperationally, input starvation is both a performance and reliability problem because it wastes compute silently. The cluster looks up, the GPUs look present, and the run still underdelivers. That is why observability has to watch batch-ready latency, dataloader wait time, worker health, and host-to-device timing instead of relying on one utilization chart.\n\nThe deeper lesson is that the training loop is only as strong as its slowest supply stage. If the data path is not engineered like a production system, the GPUs become the most expensive consumers of invisible queueing delay in the company.",
+  "sections": [
+    {
+      "title": "The Input Path Is A Supply Chain",
+      "text": "Storage, decode, tokenization, batch assembly, and host-to-device transfer all participate in the training critical path.",
+      "startPercent": 0
+    },
+    {
+      "title": "There Are Multiple Throughputs To Separate",
+      "text": "Dataset throughput, batch-ready throughput, and device-feed throughput can fail independently, which is why tuning one stage often misses the real bottleneck.",
+      "startPercent": 26
+    },
+    {
+      "title": "Tuning Knobs Are Bets About The Bottleneck",
+      "text": "Workers, prefetch, and pinned memory help only when they target the limiting stage instead of moving pressure into CPU, memory, or storage.",
+      "startPercent": 56
+    },
+    {
+      "title": "Idle Gpus Often Mean Supply-Chain Failure",
+      "text": "Batch-ready latency, dataloader wait time, and host-to-device timing reveal invisible starvation much earlier than device utilization alone.",
+      "startPercent": 82
+    }
+  ]
+}

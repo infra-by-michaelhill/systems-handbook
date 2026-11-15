@@ -1,0 +1,134 @@
+{
+  "id": "software-engineering/foundations",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/foundations",
+  "pagePath": "software-engineering/foundations.md",
+  "title": "Software Engineering Foundations",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [
+    "What Python ideas must feel mechanical before the rest of this section is worth reading?",
+    "Why do mutation, identity, and container choice cause so many real bugs in systems tooling?",
+    "How should a small but durable Python tool be structured?",
+    "When is a generator better than materializing a full list?",
+    "Why is `list.pop(0)` the wrong queue primitive?",
+    "What runtime-cost instincts should you already have before solving data-structure problems?",
+    "Which standard-library modules matter constantly in operational code?",
+    "How do you keep Python utilities predictable under malformed input and side effects?"
+  ],
+  "rawMarkdown": "# Software Engineering Foundations\n\n## Key Questions\n1. What Python ideas must feel mechanical before the rest of this section is worth reading?\n2. Why do mutation, identity, and container choice cause so many real bugs in systems tooling?\n3. How should a small but durable Python tool be structured?\n4. When is a generator better than materializing a full list?\n5. Why is `list.pop(0)` the wrong queue primitive?\n6. What runtime-cost instincts should you already have before solving data-structure problems?\n7. Which standard-library modules matter constantly in operational code?\n8. How do you keep Python utilities predictable under malformed input and side effects?\n\n## Mental Model\nReliable Python engineering is mostly disciplined state management around a small set of primitives:\n\n- names bind to objects, so assignment and mutation are different operations\n- containers encode both meaning and cost model\n- boundaries for I/O, subprocesses, clocks, and environment reads should stay explicit\n- small tools age better when their data flow is obvious\n\nThis page is the baseline for the rest of the section. If mutation, exceptions, iteration, and basic runtime costs are fuzzy, the DSA pages and systems-Python pages become harder than they need to be.\n\n## Control Flow / Architecture\n### Small-tool shape\n1. A module is imported or executed as `__main__`.\n2. Arguments, config, and environment values are parsed into explicit state.\n3. Pure data transforms are separated from boundary code.\n4. Side effects happen at clearly named edges: file I/O, subprocesses, network calls, clocks.\n5. Failures either return useful errors or raise with enough context to debug.\n\n### Core engineering boundaries\nFor small but real Python systems code, separate:\n\n- pure data transforms\n- side-effecting boundaries such as file I/O, subprocesses, clocks, and environment reads\n- a thin CLI or orchestration layer\n\nThat separation makes testing cheap and incident debugging faster.\n\n## Internal Mechanics\n### Names, identity, and mutation\n- `a = b` binds a second name to the same object.\n- `a == b` checks value equality.\n- `a is b` checks object identity.\n- mutating a container changes the shared object; rebinding a local name does not\n\n```python\ndef append_ok(item, items=None):\n    if items is None:\n        items = []\n    items.append(item)\n    return items\n```\n\nThe `None` sentinel is not style trivia. It prevents state from leaking across calls.\n\n### Choosing containers\n- `list`:\n  - ordered, mutable sequence with cheap append at the end\n- `tuple`:\n  - immutable record-like sequence and useful composite key\n- `dict`:\n  - key/value mapping for indexing, grouping, and metadata\n- `set`:\n  - membership and deduplication\n- `deque`:\n  - cheap front and back operations and the correct queue primitive\n\nCommon performance trap:\n\n```python\nfrom collections import deque\n\nqueue = deque([\"a\", \"b\", \"c\"])\nfirst = queue.popleft()\n```\n\nUsing `list.pop(0)` forces an `O(n)` shift of all remaining elements.\n\n### Runtime-cost baseline\nKeep a few instincts loaded before you write code:\n\n- repeated membership checks on `list` often want `set`\n- repeated front pops do not belong on `list`\n- sorting once can be cleaner than maintaining fragile online state\n- hash-based lookup is usually worth extra memory when it removes nested scans\n- generators help when inputs are large or naturally streamed\n\nThis is not full complexity analysis. It is the minimum baseline so higher-level algorithm choices feel obvious instead of mysterious.\n\n### Functions and iteration\nPython functions are flexible enough to be abused. Prefer explicit signatures and simple return types.\n\nUseful language features:\n\n- `enumerate`\n- `zip`\n- comprehensions for simple transforms\n- generator expressions or generator functions for streaming data\n\nReturn generators when:\n\n- input may be large\n- the caller naturally consumes results once\n- you want to build pipeline-style transforms\n\n### Exceptions and context managers\nExceptions are part of control flow for error handling, not just crash reporting.\n\nUse them to:\n\n- reject invalid input\n- preserve failure context with `raise ... from ...`\n- ensure cleanup through `with`\n\n```python\nfrom pathlib import Path\n\n\ndef read_config(path: Path) -> str:\n    try:\n        return path.read_text(encoding=\"utf-8\")\n    except OSError as exc:\n        raise RuntimeError(f\"failed to read config: {path}\") from exc\n```\n\nBroad `except Exception:` blocks are usually operationally harmful unless they immediately log context and re-raise or convert intentionally.\n\n### Modules, packages, and type hints\nPrefer:\n\n- standard library first\n- `if __name__ == \"__main__\":` only in entrypoints\n- small modules with obvious responsibility\n- type hints where they clarify data contracts\n\nUseful standard-library tools:\n\n- `collections`\n- `itertools`\n- `functools`\n- `pathlib`\n- `subprocess`\n- `heapq`\n- `bisect`\n- `typing`\n\n## Operational Relevance\n- Most bugs in systems-facing Python are mutation bugs, path-handling bugs, exception-shape bugs, and hidden cost-model mistakes.\n- Clear boundaries make file, subprocess, and network code testable instead of brittle.\n- Standard-library fluency reduces dependency sprawl in operational tooling.\n- Container choice is one of the fastest ways to change both correctness and runtime behavior.\n\n## Debugging / Failure Scenarios\n### Scenario: function output changes across calls\nFirst suspect:\n\n- mutable default arguments\n- shared mutable global state\n- in-place mutation of caller-owned objects\n\n### Scenario: a simple script is unexpectedly slow\nAsk:\n\n1. Are membership checks happening against a `list` instead of a `set`?\n2. Is queue behavior implemented with `list.pop(0)`?\n3. Is the script reading the entire file into memory unnecessarily?\n4. Is repeated string concatenation creating accidental quadratic work?\n\n### Scenario: state leaks across calls\nCheck:\n\n- mutable default arguments\n- cached global state\n- caller-owned objects mutated in place without a clear contract\n\n### Scenario: import behavior is confusing\nConfirm:\n\n- whether code is executed at import time\n- whether there is a circular import\n- whether the module is being run as a script or imported as a package\n\n## Observability\nUseful Python-level signals for small tools:\n\n- input count processed\n- output count emitted\n- parse failures by type\n- total runtime and per-phase timing\n- explicit exception context in logs\n- input size and peak in-memory collection sizes when algorithm choice matters\n\n## References\n- Python documentation: language reference, `collections`, `itertools`, `functools`, `pathlib`, `typing`\n- Luciano Ramalho, \"Fluent Python\"\n- Brett Slatkin, \"Effective Python\"\n\n## Labs\n- [CLI and File Processing Tool](./labs/cli-file-tool-lab.md)\n- [Arrays, Dicts, and Sets](./labs/array-dict-set-lab.md)\n- [Linked Lists and Pointer Patterns](./labs/linked-list-pointer-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "small-tool-shape",
+      "title": "Small-tool shape",
+      "level": 3
+    },
+    {
+      "id": "core-engineering-boundaries",
+      "title": "Core engineering boundaries",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "names-identity-and-mutation",
+      "title": "Names, identity, and mutation",
+      "level": 3
+    },
+    {
+      "id": "choosing-containers",
+      "title": "Choosing containers",
+      "level": 3
+    },
+    {
+      "id": "runtime-cost-baseline",
+      "title": "Runtime-cost baseline",
+      "level": 3
+    },
+    {
+      "id": "functions-and-iteration",
+      "title": "Functions and iteration",
+      "level": 3
+    },
+    {
+      "id": "exceptions-and-context-managers",
+      "title": "Exceptions and context managers",
+      "level": 3
+    },
+    {
+      "id": "modules-packages-and-type-hints",
+      "title": "Modules, packages, and type hints",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-function-output-changes-across-calls",
+      "title": "Scenario: function output changes across calls",
+      "level": 3
+    },
+    {
+      "id": "scenario-a-simple-script-is-unexpectedly-slow",
+      "title": "Scenario: a simple script is unexpectedly slow",
+      "level": 3
+    },
+    {
+      "id": "scenario-state-leaks-across-calls",
+      "title": "Scenario: state leaks across calls",
+      "level": 3
+    },
+    {
+      "id": "scenario-import-behavior-is-confusing",
+      "title": "Scenario: import behavior is confusing",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

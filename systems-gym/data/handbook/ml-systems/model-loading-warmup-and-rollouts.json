@@ -1,0 +1,121 @@
+{
+  "id": "ml-systems/model-loading-warmup-and-rollouts",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/model-loading-warmup-and-rollouts",
+  "pagePath": "ml-systems/model-loading-warmup-and-rollouts.md",
+  "title": "Model Loading, Warmup, and Rollouts",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/inference-control-plane.md",
+    "ml-systems/inference-serving.md"
+  ],
+  "keyQuestions": [
+    "Why do model cold starts often behave like capacity incidents rather than simple startup delays?",
+    "What is the operational difference between artifact download, weight load, runtime initialization, and warmup?",
+    "When do warm pools justify their cost?",
+    "How should a rollout gate on model readiness instead of only process health?",
+    "Why can a technically successful rollout still collapse latency?",
+    "What should be warmed: model weights, CUDA graphs, KV cache state, or tokenizer/runtime paths?",
+    "How do you size rollout steps when model size and request mix change together?",
+    "When is rollback slow because the old version is no longer truly warm?"
+  ],
+  "rawMarkdown": "# Model Loading, Warmup, and Rollouts\n\n## Key Questions\n1. Why do model cold starts often behave like capacity incidents rather than simple startup delays?\n2. What is the operational difference between artifact download, weight load, runtime initialization, and warmup?\n3. When do warm pools justify their cost?\n4. How should a rollout gate on model readiness instead of only process health?\n5. Why can a technically successful rollout still collapse latency?\n6. What should be warmed: model weights, CUDA graphs, KV cache state, or tokenizer/runtime paths?\n7. How do you size rollout steps when model size and request mix change together?\n8. When is rollback slow because the old version is no longer truly warm?\n\n## Mental Model\nModel startup is usually a multi-stage path:\n\n- artifact availability\n- weight load\n- memory allocation\n- runtime/kernel initialization\n- optional warmup traffic\n\nA pod or worker can be \"up\" while still being operationally cold. Real rollout safety requires capacity that is both reachable and warm enough to absorb traffic without breaking latency SLOs.\n\n## Control Flow / Architecture\n### Cold-start path\n1. Artifact is fetched or mounted.\n2. Runtime loads weights and allocates memory.\n3. Kernels, graphs, or engine-specific state are initialized.\n4. Warmup requests execute.\n5. Instance is marked ready for production traffic.\n\n### Rollout path\n1. New capacity is created.\n2. Readiness is validated at model-specific gates.\n3. Traffic is shifted incrementally.\n4. Latency and memory headroom are observed.\n5. Old capacity is drained only after the new pool proves stable.\n\n## Internal Mechanics\n### Why cold starts hurt\nLarge models amplify:\n\n- storage read time\n- host-to-device transfer\n- memory admission failures\n- runtime compile or graph-capture cost\n\nIf many cold instances start during a burst, the platform is effectively paying startup cost at the same time it needs low latency.\n\n### Warmup\nUseful warmup stages include:\n\n- tokenizer and prompt path validation\n- one or more realistic prefills\n- short decode loops\n- engine- or graph-initialization paths\n\nWarmup should resemble real request shapes enough to prove readiness, not just return 200 OK on a trivial prompt.\n\n### Warm pools\nWarm pools cost money because memory and GPUs are held idle or semi-idle. They buy:\n\n- faster admission during bursts\n- safer rollouts\n- lower TTFT during failover\n\nThis is a direct latency-versus-idle-capacity tradeoff.\n\n### Rollout and rollback safety\nRollout risk rises when:\n\n- model memory footprint changes\n- context-length limits change\n- runtime version changes\n- scheduler policy changes with the model\n\nRollback also needs warm old capacity. Otherwise \"rollback\" means routing traffic back to a cold pool and simply changing the shape of the outage.\n\n## Operational Relevance\n- Model startup is a capacity-planning input, not only an implementation detail.\n- Warmup policy directly affects rollout safety and burst handling.\n- Readiness should be model-aware and latency-aware, not just process-aware.\n\n## Debugging / Failure Scenarios\n### Scenario: rollout completed but p99 doubled\nCheck whether traffic was shifted onto capacity that was technically live but still cold in practice.\n\n### Scenario: autoscaler adds replicas but queue keeps growing\nCheck whether new replicas are spending most of their time in model load and warmup instead of actually serving traffic.\n\n### Scenario: rollback did not restore latency\nCheck whether old capacity had already been drained or gone cold.\n\n## Observability\n- cold-start duration by phase\n- artifact fetch time\n- model-load time\n- warmup completion time\n- ready-but-cold versus truly warmed instance count\n- traffic shift rate during rollout\n\n## References\n- vLLM disaggregated serving and prefill examples: https://docs.vllm.ai/examples/online_serving/disaggregated_serving.html\n- vLLM disaggregated prefill: https://docs.vllm.ai/en/latest/examples/online_serving/disaggregated_prefill/\n- TensorRT-LLM performance tuning guide: https://nvidia.github.io/TensorRT-LLM/performance/performance-tuning-guide/index.html\n\n## Labs\n- [inference-admission-control-lab.md](labs/inference-admission-control-lab.md)\n- [data-loader-starvation-drill.md](labs/data-loader-starvation-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "cold-start-path",
+      "title": "Cold-start path",
+      "level": 3
+    },
+    {
+      "id": "rollout-path",
+      "title": "Rollout path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "why-cold-starts-hurt",
+      "title": "Why cold starts hurt",
+      "level": 3
+    },
+    {
+      "id": "warmup",
+      "title": "Warmup",
+      "level": 3
+    },
+    {
+      "id": "warm-pools",
+      "title": "Warm pools",
+      "level": 3
+    },
+    {
+      "id": "rollout-and-rollback-safety",
+      "title": "Rollout and rollback safety",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-rollout-completed-but-p99-doubled",
+      "title": "Scenario: rollout completed but p99 doubled",
+      "level": 3
+    },
+    {
+      "id": "scenario-autoscaler-adds-replicas-but-queue-keeps-growing",
+      "title": "Scenario: autoscaler adds replicas but queue keeps growing",
+      "level": 3
+    },
+    {
+      "id": "scenario-rollback-did-not-restore-latency",
+      "title": "Scenario: rollback did not restore latency",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

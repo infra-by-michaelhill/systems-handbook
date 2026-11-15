@@ -1,0 +1,26 @@
+{
+  "id": "linux-timekeeping-and-clocks",
+  "topic": "linux",
+  "pageId": "linux/timekeeping-and-clocks",
+  "pagePath": "linux/timekeeping-and-clocks.md",
+  "title": "Timekeeping and Clocks",
+  "estimatedDuration": "7m",
+  "script": "Linux exposes several clocks because time serves different purposes. Wall time answers what time it is. Monotonic time answers how much time has passed. Raw clock sources expose low-level progression before discipline and adjustment.\n\nMost time bugs happen when these meanings are mixed. Deadlines and elapsed-duration logic should usually use monotonic time. Human timestamps and logs need wall time. Benchmarks and low-level measurements may care about raw or source-specific behavior. If an application uses wall time for timeouts, NTP corrections and clock steps can create flaky behavior immediately.\n\nThe clocksource matters because it determines how cheaply and accurately time can be read. TSC can be excellent when stable. Other sources are slower or more robust in different conditions. The vDSO matters again here because it often lets `clock_gettime()` stay out of the full syscall path.\n\nOperationally, timekeeping is not background trivia. It affects leases, tracing, benchmarking, and distributed failure reconstruction. Choosing the wrong clock can silently corrupt all of them.",
+  "sections": [
+    {
+      "title": "Time Is Not One Thing",
+      "text": "Wall clocks, monotonic clocks, and raw hardware-derived clocks each answer different questions and should not be used interchangeably.",
+      "startPercent": 0
+    },
+    {
+      "title": "Clock Choice Changes Correctness",
+      "text": "Timeouts, benchmarks, and logs behave differently depending on whether code uses disciplined wall time or monotonic elapsed time.",
+      "startPercent": 36
+    },
+    {
+      "title": "Timekeeping Is Operational",
+      "text": "Clocksource quality, vDSO behavior, and time discipline all influence performance measurement, leases, and incident reconstruction.",
+      "startPercent": 72
+    }
+  ]
+}

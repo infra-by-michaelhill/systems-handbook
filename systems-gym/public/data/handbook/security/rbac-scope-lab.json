@@ -1,0 +1,62 @@
+{
+  "id": "security/labs/rbac-scope-lab",
+  "topic": "security",
+  "pageId": "security/labs/rbac-scope-lab",
+  "pagePath": "security/labs/rbac-scope-lab.md",
+  "title": "Lab: RBAC Scope Review",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "security/identity-and-access.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: RBAC Scope Review\n\n**Type**: Hands-on Lab\n**Section**: security/identity-and-access.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor and optional Kubernetes cluster\n\n## Objective\n\nReview a small RBAC policy and tighten it from cluster-wide privilege to namespace-scoped read access.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/security/rbac-scope\ncd ~/labs/security/rbac-scope\ncat > role.yaml <<'EOF'\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: notebook-admin\nsubjects:\n  - kind: ServiceAccount\n    name: notebook\n    namespace: notebooks\nroleRef:\n  kind: ClusterRole\n  name: cluster-admin\n  apiGroup: rbac.authorization.k8s.io\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Identify the blast radius\nWrite down what this binding grants that a notebook helper should not have.\n\n### Exercise 2: Sketch the safer replacement\nDescribe the narrower role or namespace binding you would create instead.\n\n## Validation\n- the result should reduce scope materially\n- the reasoning should focus on least privilege and blast radius\n\n## Teardown\n\n```bash\nrm -rf ~/labs/security/rbac-scope\n```\n\n## Discussion\nThis lab is small on purpose. Most identity incidents are not exotic; they start with obviously oversized scope that nobody challenged.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-identify-the-blast-radius",
+      "title": "Exercise 1: Identify the blast radius",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-sketch-the-safer-replacement",
+      "title": "Exercise 2: Sketch the safer replacement",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

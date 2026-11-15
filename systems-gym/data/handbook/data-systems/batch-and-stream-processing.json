@@ -1,0 +1,133 @@
+{
+  "id": "data-systems/batch-and-stream-processing",
+  "topic": "data-systems",
+  "pageId": "data-systems/batch-and-stream-processing",
+  "pagePath": "data-systems/batch-and-stream-processing.md",
+  "title": "batch-and-stream-processing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/foundations.md",
+    "data-systems/kafka.md",
+    "data-systems/object-storage.md"
+  ],
+  "keyQuestions": [
+    "When should a pipeline be modeled as bounded batch, unbounded stream, or a hybrid micro-batch flow?",
+    "Why is \"exactly once\" usually a boundary contract rather than a property of one engine flag?",
+    "What operational difference exists between replaying from an append log and reprocessing immutable files?",
+    "How do checkpoints differ from output commits?",
+    "Why do watermarks and late-data policy matter even outside analytics teams?",
+    "Which failure modes appear when a pipeline stage is idempotent but the downstream sink is not?",
+    "When does partitioning improve throughput and when does it only hide skew?",
+    "How do you decide where state lives: engine memory, external log, or durable table?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. When should a pipeline be modeled as bounded batch, unbounded stream, or a hybrid micro-batch flow?\n2. Why is \"exactly once\" usually a boundary contract rather than a property of one engine flag?\n3. What operational difference exists between replaying from an append log and reprocessing immutable files?\n4. How do checkpoints differ from output commits?\n5. Why do watermarks and late-data policy matter even outside analytics teams?\n6. Which failure modes appear when a pipeline stage is idempotent but the downstream sink is not?\n7. When does partitioning improve throughput and when does it only hide skew?\n8. How do you decide where state lives: engine memory, external log, or durable table?\n\n## Mental Model\nMost data movement systems are state machines over ordered inputs.\n\nThe important questions are:\n\n- what is the unit of input: file, record, partition, or offset range?\n- what is the unit of progress: checkpoint, committed output, or acknowledged offset?\n- what can be replayed safely?\n- where does deduplication or idempotence actually live?\n\nBatch systems get simplicity from bounded input. Stream systems get freshness from continuous input. Hybrid systems usually trade simple recovery for lower latency.\n\n## Control Flow / Architecture\n### Generic batch path\n1. Discover a bounded input set.\n2. Partition work into tasks or file groups.\n3. Transform records.\n4. Write staged output.\n5. Commit output atomically at the job or partition boundary.\n\n### Generic stream path\n1. Read from a durable ordered source such as Kafka or a file-notification log.\n2. Track offsets or source progress.\n3. Maintain any keyed state needed for windows, joins, or deduplication.\n4. Emit output to a sink with commit semantics.\n5. Advance checkpoint state only when the engine can recover consistently.\n\n### Hybrid path\n- file-backed micro-batch\n- stream ingest with batch compaction\n- append log for source-of-truth, object storage for durable materialization\n\n## Internal Mechanics\n### Replay and progress\nReprocessing safe inputs is easy only when:\n\n- the source is immutable or replayable\n- the transform is deterministic enough\n- the sink can tolerate duplicates or uses an idempotent commit protocol\n\nIf offsets advance before durable output is committed, the job is not recoverable in the way operators assume.\n\n### Checkpoints versus output commits\nCheckpoint state usually includes:\n\n- source progress\n- engine state for aggregations or joins\n- metadata required to restart the job\n\nThat is not the same as sink commit state. A pipeline can hold a correct checkpoint and still duplicate output if the sink commit boundary is weaker than the replay boundary.\n\n### Exactly-once claims\nMost real-world exactly-once stories are combinations of:\n\n- replayable source\n- checkpointed processing state\n- idempotent sink writes\n- transactional or manifest-based output commit\n\nTreat \"exactly once\" as a cross-system property. If one boundary is weak, the operator burden moves somewhere else.\n\n### Partitioning and skew\nPartitioning helps only when the key distribution is good enough for the workload. Bad keys create:\n\n- hot partitions\n- uneven task completion\n- state blowups on one worker\n- retry amplification on a single bottleneck\n\nPartition count is not a free scaling knob. It changes shuffle cost, metadata pressure, and recovery granularity too.\n\n### Late data and watermarks\nAny pipeline that reasons about event time eventually has to choose:\n\n- how long to wait for stragglers\n- what output is allowed to change after publication\n- whether to drop or redirect data that arrives too late\n\nThose are product and correctness decisions, not only engine settings.\n\n## Operational Relevance\n- Replay policy is the heart of incident response for data movement systems.\n- Checkpoint placement determines whether recovery is clean or duplicates data.\n- Partition strategy affects both cost and on-call noise.\n- Stream systems tend to surface downstream pain earlier; batch systems tend to hide it until the next large run.\n\n## Debugging / Failure Scenarios\n### Scenario: pipeline reprocessed old data and duplicated output\nCheck:\n\n- whether offsets advanced before sink commit\n- whether the sink is idempotent\n- whether a restore reused checkpoint state but wrote to a fresh destination\n\n### Scenario: throughput is stable but end-to-end latency grows\nCheck:\n\n- hot partitions\n- downstream sink pressure\n- checkpoint duration growth\n- watermark or state cleanup lag\n\n### Scenario: one task repeatedly retries while others finish quickly\nThat usually points to partition-local skew, a bad input shard, or one downstream dependency tied to that partition.\n\n## Observability\n- source lag by partition or file-discovery backlog\n- checkpoint duration and checkpoint age\n- output commit latency\n- state size and spill rate\n- records in, records out, dropped late records\n- skew indicators:\n  - max task duration versus median\n  - hottest partition share\n\n## References\n- Spark Structured Streaming programming guide: https://spark.apache.org/docs/3.5.7/structured-streaming-programming-guide.html\n- Spark Streaming programming guide: https://spark.apache.org/docs/3.5.2/streaming-programming-guide.html\n- Apache Kafka documentation: https://kafka.apache.org/documentation/\n- Airflow Dag Runs and backfill docs: https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dag-run.html\n\n## Labs\n- [Parquet Layout and Small Files](./labs/parquet-layout-small-files-lab.md)\n- [Spark Shuffle Skew Incident Drill](./labs/spark-shuffle-skew-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "generic-batch-path",
+      "title": "Generic batch path",
+      "level": 3
+    },
+    {
+      "id": "generic-stream-path",
+      "title": "Generic stream path",
+      "level": 3
+    },
+    {
+      "id": "hybrid-path",
+      "title": "Hybrid path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "replay-and-progress",
+      "title": "Replay and progress",
+      "level": 3
+    },
+    {
+      "id": "checkpoints-versus-output-commits",
+      "title": "Checkpoints versus output commits",
+      "level": 3
+    },
+    {
+      "id": "exactly-once-claims",
+      "title": "Exactly-once claims",
+      "level": 3
+    },
+    {
+      "id": "partitioning-and-skew",
+      "title": "Partitioning and skew",
+      "level": 3
+    },
+    {
+      "id": "late-data-and-watermarks",
+      "title": "Late data and watermarks",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pipeline-reprocessed-old-data-and-duplicated-output",
+      "title": "Scenario: pipeline reprocessed old data and duplicated output",
+      "level": 3
+    },
+    {
+      "id": "scenario-throughput-is-stable-but-end-to-end-latency-grows",
+      "title": "Scenario: throughput is stable but end-to-end latency grows",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-task-repeatedly-retries-while-others-finish-quickly",
+      "title": "Scenario: one task repeatedly retries while others finish quickly",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

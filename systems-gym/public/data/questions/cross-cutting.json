@@ -1,0 +1,432 @@
+{
+  "topic": "cross-cutting",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "cross-cutting-q01",
+      "topic": "cross-cutting",
+      "pageId": "linux/syscalls",
+      "pagePath": "linux/syscalls.md",
+      "pageTitle": "Syscalls",
+      "question": "What happens when you type `ls` and press Enter?",
+      "answer": "The keyboard event is first captured by the terminal path, not by `ls`. The keypress is translated by the input stack and delivered through the terminal emulator into the pseudoterminal pair attached to the shell. The shell reads from the PTY master, updates its line buffer, and when Enter arrives it tokenizes and parses the command line. It resolves `ls` through PATH, then does the classic fork and exec path: create a child process, set up inherited file descriptors, and call `execve()`.\n\nInside the kernel, `execve()` triggers binary loading. The ELF image is validated, mapped, and handed off to the dynamic linker if the binary is dynamically linked. The runtime linker resolves shared objects such as libc, relocates symbols, and then transfers control into `ls` user-space startup. Once `ls` begins work, it usually opens the target directory and calls `getdents64` repeatedly to enumerate directory entries. That enters the VFS layer, which translates the pathname and inode state into filesystem operations. If metadata or directory blocks are not already in page cache, the filesystem asks the block layer for I/O, the storage driver programs the device, and completions return through interrupts or polling back into the kernel. The VFS assembles directory entries and copies them back to user space.\n\n`ls` then formats that information, often consulting libc for locale or formatting helpers, and writes bytes to stdout. Stdout is the slave side of the PTY, so the write path goes back through the kernel terminal subsystem to the emulator. The terminal emulator reads the output, interprets escape sequences if present, rasterizes glyphs, and hands pixels to the display stack. So the visible result is a full round trip through input handling, shell parsing, process creation, binary loading, syscalls, VFS, storage, and terminal rendering.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/syscalls.md",
+        "linux/processes-and-threads.md",
+        "linux/filesystem-internals.md",
+        "linux/io-subsystem.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "terminal to shell path",
+        "fork and exec",
+        "directory enumeration",
+        "terminal output path"
+      ],
+      "answerChecklist": [
+        "keypress travels through terminal emulator and PTY to the shell",
+        "shell parses input and uses fork plus execve",
+        "kernel loads ELF and dynamic linker resolves shared libraries",
+        "ls uses getdents64 through VFS and filesystem layers",
+        "storage I/O may traverse block layer and driver before data is returned",
+        "stdout bytes travel back through the PTY to terminal rendering"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q02",
+      "topic": "cross-cutting",
+      "pageId": "service-architecture/rpc-and-api-design",
+      "pagePath": "service-architecture/rpc-and-api-design.md",
+      "pageTitle": "RPC and API Design",
+      "question": "What happens when you click Login on a website?",
+      "answer": "The path begins locally with input and browser event handling. A mouse click is turned into an input event by the device and kernel input stack, then delivered through the windowing system to the browser process. The browser event loop dispatches the click into the page's JavaScript handler, which may validate fields and then issue a fetch or XHR. At that point the browser networking stack takes over. It resolves the destination name using caches first, then the stub resolver, recursive infrastructure, and authoritative DNS if needed. Once it has an address, it opens a socket and drives the TCP handshake through the host network stack and NIC.\n\nIf the site is HTTPS, the browser next performs the TLS handshake: send ClientHello, receive the certificate chain and parameters, validate trust and hostname, negotiate keys, and establish encrypted transport. Over that secure channel, the browser sends an HTTP request, often on HTTP/2, through any local proxying logic toward the external load balancer. The load balancer terminates or passes through transport depending on design, chooses a backend, and forwards the request to an application server. The server's socket accept path wakes a worker, the framework parses the request, auth middleware validates credentials or tokens, and the service may consult a session store, identity provider, or primary database.\n\nIf the request reaches PostgreSQL, the query itself has another layered path: connection pool checkout, frontend and backend wire protocol, parse, plan, execute, buffer pool lookups, possible page reads, WAL or fsync work on durable state changes, and then rows return to the app. The application assembles the response, hands it back to the load balancer path, and the browser receives the encrypted payload, decrypts it, updates the DOM, reruns layout and paint, and finally the display stack renders the logged-in state. One click therefore crosses the input subsystem, browser runtime, DNS, TCP, TLS, load balancing, application middleware, database execution, and rendering pipeline.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/tcp-internals.md",
+        "networking/dns.md",
+        "networking/tls-and-certificates.md",
+        "networking/load-balancing.md",
+        "linux/network-stack-internals.md",
+        "data-systems/postgresql.md",
+        "service-architecture/rpc-and-api-design.md"
+      ],
+      "sourceSections": [
+        "browser event path",
+        "network request path",
+        "TLS and HTTP",
+        "database-backed auth flow"
+      ],
+      "answerChecklist": [
+        "click becomes a browser event through the local input stack",
+        "browser resolves DNS before opening transport",
+        "TCP handshake and TLS handshake both complete before application traffic",
+        "load balancer forwards to an application server",
+        "auth flow often consults middleware plus a backing database or identity store",
+        "response flows back into DOM update, render, and display"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q03",
+      "topic": "cross-cutting",
+      "pageId": "ml-systems/training-at-scale",
+      "pagePath": "ml-systems/training-at-scale.md",
+      "pageTitle": "Training at Scale",
+      "question": "What happens when a GPU training step executes?",
+      "answer": "A training step starts in the host framework, often in Python, but the heavy work is quickly lowered into device and communication primitives. The user-level call such as `loss.backward()` triggers autograd to walk the computation graph, identify gradient dependencies, and schedule kernels. PyTorch or another framework issues CUDA runtime calls, which pass through the CUDA driver to construct command buffers for the GPU. Those commands are submitted over PCIe or NVLink-connected control paths to the GPU command processor.\n\nOn the device, the scheduler assigns thread blocks and warps to streaming multiprocessors. Tensor core, CUDA core, shared memory, L2, and HBM behavior then determines how efficiently the kernels execute. During backward computation, gradients accumulate into parameter-associated buffers. If the job is distributed, the step is not complete when one GPU finishes local math. Collective communication begins. NCCL may build ring or tree AllReduce patterns that use NVLink within a node and InfiniBand or RoCE across nodes, moving chunks through the interconnect while reducing and redistributing them. That collective phase often dominates step-time sensitivity because topology, link health, and synchronization shape the tail.\n\nOnce reduced gradients are available, the optimizer updates parameters, often still on device. The next step also depends on feeding fresh data: CPU workers or DataLoader threads read from disk or network, decode and batch records in host memory, then DMA transfers stage the batch into GPU memory for the next forward pass. So one training step couples Python graph logic, CUDA launch paths, GPU microarchitecture, high-speed collective communication, and storage or data-ingest paths into one end-to-end loop.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "hardware/gpu-architecture.md",
+        "hardware/pcie-and-interconnects.md",
+        "hardware/cuda-execution-and-memory-model.md",
+        "ml-systems/training-at-scale.md",
+        "compute-platforms/collective-communication.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "sourceSections": [
+        "autograd and kernel launch",
+        "GPU execution path",
+        "collective communication",
+        "input pipeline"
+      ],
+      "answerChecklist": [
+        "framework translates backward pass into CUDA kernel launches",
+        "driver submits work to the GPU over PCIe or NVLink control paths",
+        "SMs execute kernels using tensor cores, caches, and HBM",
+        "distributed jobs require NCCL collective communication",
+        "optimizer updates parameters after gradients are reduced",
+        "next-step data ingest depends on CPU workers plus host-to-device transfer"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q04",
+      "topic": "cross-cutting",
+      "pageId": "linux/network-stack-internals",
+      "pagePath": "linux/network-stack-internals.md",
+      "pageTitle": "Network Stack Internals",
+      "question": "What happens when a packet arrives at a NIC?",
+      "answer": "The signal first becomes a frame in hardware. The PHY and MAC layers on the NIC recover bits from the wire, validate framing, and place the packet into device-managed receive structures. Modern NICs DMA packet data into host memory ring buffers and then notify the CPU, often via MSI-X. The kernel does not immediately do all work in hard interrupt context. Instead, NAPI typically converts the event into polling so the driver can process batches without interrupting the CPU for every single packet under load.\n\nFrom there, the driver hands packet buffers into the kernel networking stack. L2 and L3 processing decide whether the frame is for this host, should be bridged, filtered, or routed onward. Netfilter hooks or equivalent datapath logic may apply firewall or NAT rules. If the packet belongs to TCP, the kernel checks sequence numbers, updates window state, may generate ACKs, and advances the connection state machine. Congestion-control and receive-queue accounting logic are updated at this stage as well.\n\nIf the packet now satisfies a waiting socket, data is appended to the socket receive queue. A blocked thread in `epoll`, `poll`, or `recv` can be woken, and when the application resumes in user space, the next read syscall returns bytes that began as a signal on the wire. So the path is wire to NIC hardware, DMA to host memory, interrupt or polling handoff, kernel stack processing, transport-state updates, socket queue insertion, and finally user-space wakeup.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/foundations.md",
+        "linux/network-stack-internals.md",
+        "linux/interrupts-and-nic-tuning.md",
+        "hardware/network-hardware.md"
+      ],
+      "sourceSections": [
+        "NIC receive path",
+        "NAPI and driver handoff",
+        "TCP receive processing",
+        "socket wakeup"
+      ],
+      "answerChecklist": [
+        "NIC receives the frame and DMAs it into host memory",
+        "interrupt delivery often hands off into NAPI polling",
+        "kernel networking logic applies filtering, routing, and transport processing",
+        "TCP updates sequence and receive-window state",
+        "data reaches the socket receive queue",
+        "user-space waiters are woken and read returns"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q05",
+      "topic": "cross-cutting",
+      "pageId": "linux/memory-management",
+      "pagePath": "linux/memory-management.md",
+      "pageTitle": "Memory Management",
+      "question": "What happens when a process allocates memory with malloc?",
+      "answer": "The first visible step is usually in user space. `malloc` consults allocator-local structures such as tcache, bins, or arenas to see whether a suitable chunk already exists. If not, the allocator may extend the heap with `brk` or request fresh mappings with `mmap`, which causes the kernel to create or expand virtual memory areas. At that moment, virtual address space exists but physical memory often does not. Linux commonly uses lazy allocation, so pages are not backed until they are touched.\n\nThe first actual write into that newly allocated region triggers a page fault. Control traps into the kernel, which walks the process address space metadata, verifies the access is valid, and allocates a physical page from the appropriate allocator structures. This is where NUMA policy matters. Under first-touch policy, the node that services the fault often determines physical placement, so thread placement and who touches the memory first affect locality. If memory is fragmented or pressure is high, the kernel may reclaim pages, perform compaction, or balance across zones before satisfying the fault. Transparent Huge Pages add another layer because the kernel may try to back the range with larger pages, which can improve TLB behavior but may also create compaction costs and latency spikes.\n\nOnce the kernel installs the page-table entry, the TLB can be refilled and the user process resumes. So a seemingly simple `malloc` spans allocator metadata, virtual address creation, page-fault handling, physical-page selection, NUMA locality, and possibly huge-page policy before the program finally gets writable memory.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/memory-management.md",
+        "linux/syscalls.md",
+        "hardware/memory-architecture.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "allocator fast path",
+        "virtual memory allocation",
+        "page fault handling",
+        "NUMA and THP effects"
+      ],
+      "answerChecklist": [
+        "malloc first searches allocator-local caches and bins",
+        "heap growth or mmap expands virtual address space",
+        "physical memory is often not allocated until first touch",
+        "first write triggers a page fault into the kernel",
+        "kernel chooses a physical page subject to reclaim, NUMA, and huge-page policy",
+        "page tables and TLB are updated before user space resumes"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q06",
+      "topic": "cross-cutting",
+      "pageId": "orchestration/kubernetes-control-plane",
+      "pagePath": "orchestration/kubernetes-control-plane.md",
+      "pageTitle": "Kubernetes Control Plane",
+      "question": "What happens when `kubectl apply` submits a Deployment?",
+      "answer": "The client first builds and sends an API request. `kubectl` serializes the object, opens an HTTP/2 connection to the API server, and authenticates with its client certificate or token. The API server checks authentication, evaluates authorization through RBAC or other authorizers, then runs the admission chain. Mutating admission may change the object; validating admission may reject it. If the object survives those gates, the API server persists it through the storage layer into etcd.\n\nThe etcd write is itself a distributed-systems path. The leader appends the update to its log, replicates to followers, waits for a majority acknowledgment, commits the entry, and then the API server can treat the write as durable. Watch clients observing that object class now receive change notifications. The Deployment controller notices the new desired state and creates or updates a ReplicaSet. The ReplicaSet controller creates Pod objects to satisfy the replica count. Those unscheduled Pods enter the scheduler, which filters nodes, scores candidates, and writes bindings back through the API server.\n\nOnce bound, kubelet on the destination node sees the PodSpec through its watch and calls the container runtime over CRI. The runtime sets up namespaces, cgroups, mounts the root filesystem, starts the sandbox and containers, and then kubelet runs probes. When readiness passes, endpoint state is updated, kube-proxy or eBPF datapaths converge, and traffic can begin to flow to the new Pods. So one `apply` crosses client auth, API policy, Raft-backed persistence, controller reconciliation, scheduling, runtime instantiation, and service dataplane update before it becomes user-visible capacity.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "orchestration/kubernetes-control-plane.md",
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/container-runtimes.md",
+        "orchestration/kubernetes-networking.md",
+        "distributed-systems/consensus.md"
+      ],
+      "sourceSections": [
+        "API request path",
+        "etcd and consensus",
+        "controller reconciliation",
+        "node execution and service convergence"
+      ],
+      "answerChecklist": [
+        "kubectl sends an authenticated API request to kube-apiserver",
+        "authorization and admission happen before persistence",
+        "etcd commit requires majority agreement through Raft",
+        "Deployment and ReplicaSet controllers create Pods",
+        "scheduler binds Pods to nodes",
+        "kubelet plus CRI instantiate containers and readiness gates endpoint publication"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q07",
+      "topic": "cross-cutting",
+      "pageId": "ml-systems/inference-serving",
+      "pagePath": "ml-systems/inference-serving.md",
+      "pageTitle": "Inference Serving",
+      "question": "What happens when an inference request hits a vLLM endpoint?",
+      "answer": "The request begins as ordinary service traffic. An HTTP request reaches the external load balancer, which forwards it to a vLLM-serving instance. The server parses the request, tokenizes the prompt, and classifies it against current capacity. Before execution starts, admission control matters: the server has to decide whether enough memory and KV-cache space remain to accept the request immediately, queue it, or reject it.\n\nIf accepted, the continuous batching scheduler tries to join the request with an existing running batch or places it into a queue until a compatible slot opens. The prefill phase then processes the prompt tokens in parallel, computing attention and feed-forward activations while allocating KV-cache blocks for each transformer layer. After prefill, the decode loop begins. At each generation step the model performs one-token advancement using the cached keys and values rather than recomputing the whole prefix. Techniques such as PagedAttention make the KV-cache layout and lookup path efficient enough to support many concurrent sequences on limited memory.\n\nAs tokens are generated, the server samples outputs, detokenizes incrementally if needed, and streams bytes back to the client over SSE or another streaming response path. When the generation ends or the client disconnects, KV-cache blocks are released and the scheduler can reuse that memory for later work. So the critical path is not just one forward pass. It is transport, tokenization, admission, batch formation, prefill, iterative decode, streaming, and memory reclamation all tied to GPU memory pressure.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "ml-systems/inference-serving.md",
+        "ml-systems/continuous-batching-and-kv-cache.md",
+        "ml-systems/inference-latency-and-tail-control.md",
+        "hardware/gpu-architecture.md"
+      ],
+      "sourceSections": [
+        "request admission",
+        "continuous batching",
+        "prefill and decode",
+        "streaming and cache release"
+      ],
+      "answerChecklist": [
+        "request traverses load balancer and vLLM front end",
+        "tokenization and admission control happen before model execution",
+        "continuous batching decides whether to join or queue work",
+        "prefill processes prompt tokens and allocates KV-cache state",
+        "decode loop reuses KV-cache with one-token steps",
+        "streaming response and cache release finish the lifecycle"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q08",
+      "topic": "cross-cutting",
+      "pageId": "compute-platforms/slurm",
+      "pagePath": "compute-platforms/slurm.md",
+      "pageTitle": "Slurm",
+      "question": "What happens when a Slurm job is submitted with `sbatch`?",
+      "answer": "The path begins on the client. `sbatch` parses the job script and command-line directives, packages the request, and sends an RPC to `slurmctld`. Authentication often depends on Munge, so identity must be established before the controller accepts the request. The controller validates account, partition, QOS, limits, and other policy constraints, then stores the job and computes scheduling priority from factors such as fairshare, age, job size, and QOS.\n\nThe job does not start immediately unless resources are available and policy allows it. The scheduler loop then evaluates the queue using FIFO, backfill, or other configured logic. It filters candidate nodes by partition membership, state, topology, GRES requirements for GPUs, and any placement constraints. When a feasible allocation is found, the controller grants resources and instructs `slurmd` on those nodes to prepare execution. Node-side prologue logic may create cgroups, set up temporary directories, bind GPUs, apply NUMA or CPU placement, and stage environment details.\n\nIf the job uses `srun` or MPI launch, additional bootstrap steps establish rank mapping and process startup through PMI or related mechanisms. The tasks then execute under Slurm supervision until completion, after which epilogue hooks run and accounting state is updated. So one `sbatch` crosses CLI parsing, authenticated controller RPC, policy validation, priority and backfill logic, topology-aware placement, node-local runtime setup, distributed task bootstrap, and final accounting.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "compute-platforms/slurm.md",
+        "compute-platforms/slurm-control-plane-and-ha.md",
+        "compute-platforms/slurm-job-launch-and-runtime.md",
+        "compute-platforms/resource-scheduling.md",
+        "compute-platforms/gpu-clusters.md"
+      ],
+      "sourceSections": [
+        "submission path",
+        "policy validation",
+        "scheduling and placement",
+        "node-side runtime and accounting"
+      ],
+      "answerChecklist": [
+        "sbatch parses the script and sends an authenticated RPC to slurmctld",
+        "controller validates account, partition, QOS, and limits",
+        "priority plus backfill or FIFO logic determine scheduling",
+        "node selection includes topology and GRES matching",
+        "slurmd prepares cgroups, bindings, and launch environment",
+        "task execution ends with epilogue and accounting updates"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q09",
+      "topic": "cross-cutting",
+      "pageId": "linux/io-subsystem",
+      "pagePath": "linux/io-subsystem.md",
+      "pageTitle": "I/O Subsystem",
+      "question": "What happens when a disk write is issued with `write()` plus `fsync()`?",
+      "answer": "The `write()` call usually completes before the data is durable. In the common buffered path, the kernel copies user bytes into the page cache, marks the page dirty, updates inode metadata as needed, and returns once the data is staged in memory. That means the application has handed the kernel responsibility for durability, but the device has not necessarily seen the bytes yet.\n\n`fsync()` is the point where the caller asks the kernel to drive those dirty pages to stable storage for that inode and to order the required metadata updates. The filesystem may batch data and metadata into a journal transaction first, for example through ext4's JBD2 path in ordered mode. From there the writeback path hands I/O to the block layer, which may apply scheduling policy, merge requests, and submit them through the NVMe or SCSI driver. The device DMA path, submission queues, controller firmware, and SSD flash translation layer then determine how logical writes are placed onto physical media. Garbage collection, wear leveling, and controller caching all sit below the filesystem's assumptions.\n\nWhen the device signals completion back through its completion queues and the kernel has satisfied the filesystem's durability requirements, `fsync()` returns. `O_DIRECT` changes the cached-data path, but it does not remove all ordering or metadata concerns. For rename-style durability, the containing directory may also need `fsync()` because the namespace update is separate from file contents. So `write()` is usually buffered intent, while `fsync()` is the expensive path that pushes that intent through filesystem, block, driver, and device durability mechanisms.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "linux/io-subsystem.md",
+        "linux/filesystem-internals.md",
+        "hardware/storage-hardware.md"
+      ],
+      "sourceSections": [
+        "page cache write path",
+        "fsync and journaling",
+        "block and device path",
+        "durability caveats"
+      ],
+      "answerChecklist": [
+        "write usually lands in page cache first and returns before media durability",
+        "fsync forces dirty data and required metadata toward stable storage",
+        "filesystem journaling may order or group writes before device submission",
+        "block layer and driver submit requests to the storage device",
+        "device internals such as FTL and completion queues affect final persistence",
+        "directory fsync can matter separately for rename or namespace durability"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "cross-cutting-q10",
+      "topic": "cross-cutting",
+      "pageId": "observability/metrics",
+      "pagePath": "observability/metrics.md",
+      "pageTitle": "Metrics",
+      "question": "What happens when Prometheus scrapes a target?",
+      "answer": "The scrape starts in Prometheus on its interval timer. The server resolves the current target set through static config or service discovery, then applies relabeling rules to decide which endpoints should actually be scraped. At scrape time it sends an HTTP request, usually to `/metrics`, to the selected target. On the target side, the client library walks its registered collectors, gathers current values, and formats the exposition text or protobuf response.\n\nPrometheus then parses the response, validates metric families, applies metric relabeling, and appends samples into the TSDB head block held in memory. For crash recovery it also writes the append path into the WAL so recent samples can be rebuilt after restart. Over time the head is compacted into persistent blocks with index structures and chunks suitable for later query execution.\n\nWhen a user or Grafana asks a PromQL question, the query engine walks those blocks and in-memory head data, uses postings or similar index structures to find matching series, iterates chunks, applies functions and aggregations, and emits the result through the API. Grafana then renders that result into a panel. So scraping is not just an HTTP GET. It is target discovery, collection, parsing, WAL-backed ingestion, block compaction, indexed query, and final visualization.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mental-model",
+        "full-path",
+        "cross-cutting"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "observability/metrics.md",
+        "observability/foundations.md",
+        "linux/io-subsystem.md"
+      ],
+      "sourceSections": [
+        "target discovery",
+        "scrape and ingestion path",
+        "WAL and compaction",
+        "query and visualization path"
+      ],
+      "answerChecklist": [
+        "Prometheus selects targets through discovery plus relabeling",
+        "target process formats current metric values through its client library",
+        "Prometheus parses and appends samples to the head block and WAL",
+        "compaction turns head data into persistent blocks",
+        "PromQL uses index structures and chunk scans to evaluate queries",
+        "Grafana renders the resulting API response"
+      ],
+      "practiceMode": "recall"
+    }
+  ]
+}

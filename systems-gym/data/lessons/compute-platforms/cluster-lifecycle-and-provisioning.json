@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-cluster-lifecycle-and-provisioning",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/cluster-lifecycle-and-provisioning",
+  "pagePath": "compute-platforms/cluster-lifecycle-and-provisioning.md",
+  "title": "Cluster Lifecycle and Provisioning",
+  "estimatedDuration": "12m",
+  "script": "A Kubernetes upgrade introduces a new GPU driver requirement. The platform team upgrades 200 nodes in place over a weekend. Monday morning, training jobs on the upgraded nodes are 12 percent slower than before. The nodes pass all health checks. nvidia-smi looks normal. It takes a week to discover that the new driver version changed the default PCIe power management behavior, and the fix was a BIOS setting that should have been applied before the upgrade. That week cost more in wasted GPU-hours than the entire upgrade project budget.\n\nProvisioning a compute cluster is not an install event. It is a lifecycle that creates, validates, upgrades, quarantines, and retires capacity while trying to preserve predictable behavior. The operational mental model is trustworthy admission: a node should only carry production work after hardware, firmware, topology, scheduler integration, and observability all match the fleet contract. If you think only in terms of boot success, you end up debugging hidden drift months later inside job failures and performance regressions.\n\nThe lifecycle has eight phases, and each one matters. Rack and network bring-up. Firmware and BIOS baseline. OS and driver image installation. Node registration with the scheduler or orchestrator. Health validation and burn-in. Admission to production partitions. Ongoing patching and configuration drift control. And finally drain, repurpose, or retire. The common mistake is treating phases 1 through 4 as the work and phases 5 through 8 as maintenance. In practice, the later phases determine long-term fleet reliability more than any initial deployment.\n\nThe timing anchors make lifecycle decisions concrete. Bare-metal provisioning plus image, driver, and basic health setup often costs 30 to 90 minutes per node. Routine driver updates commonly cost 15 to 30 minutes of downtime once drain and reboot are included. Image-based reprovisioning can often cut a known-good rebuild to 5 to 10 minutes. Those numbers turn rebuild versus upgrade into a real design decision instead of a philosophical one. If reprovisioning takes 10 minutes and an in-place upgrade with rollback takes 4 hours, the rebuild is not just faster — it is safer because the starting state is known.\n\nThe commissioning checklist before admission should include hardware inventory matching the expected BOM, validated NUMA, PCIe, NIC, and GPU topology, firmware and BIOS settings matching the cluster profile, driver stack matching the supported runtime, correct clocks and network identity, active telemetry pipeline, and a working scheduler agent and launch path. The important boundaries are immutable image versus day-two config — if image and config ownership are fuzzy, operators cannot explain drift quickly. Control-plane desired state versus node-reported actual state — they can diverge silently. And production-ready versus merely reachable — a node that boots and accepts SSH is not the same as a node that can safely run distributed training.\n\nHealth gating determines which problems keep nodes drained. Hardware error counters above threshold. Fabric path inconsistency. Incorrect topology. Missing telemetry. Failed burn-in or benchmark validation. Partial driver initialization. Each of these should block admission, not just generate a warning, because a node that enters production with any of these problems becomes a source of straggler behavior and repeated job failures that are much more expensive to debug than a brief commissioning delay.\n\nCapacity class separation is the design principle that prevents invisible performance heterogeneity. Mixed fleets should expose explicit classes: CPU generation, GPU generation, fabric capability, and memory size and bandwidth profile. Without explicit classes, scheduling hides performance differences inside one logical pool, and users blame the application instead of the fleet when jobs run 15 percent slower on some nodes. Explicit classes let users target the right hardware and let operators track performance by cohort.\n\nThe upgrade strategy decision — in-place versus rebuild — should follow clear criteria. Rebuild when the firmware or topology baseline changed substantially, when the scheduler or runtime ABI boundary changed, or when rollback of in-place upgrade is complex or risky. Upgrade in place when the ABI boundary is stable and the rollback story is real. The Monday morning scenario from the opening is the classic in-place upgrade failure: the upgrade changed something that the normal validation path did not check, and the cost showed up as silent performance regression rather than a clean failure.\n\nWhen provisioning goes wrong, the first diagnostic commands are ipmitool chassis status and ipmitool sol activate to confirm power and early boot behavior. Then check image version, config revision, topology validation, and scheduler drain reasons. If new nodes are technically healthy but jobs underperform only there, suspect a commissioning miss: BIOS power profile, PCIe topology, wrong NIC or GPU firmware, or missing fabric tuning. If one rack has more failures than the rest, treat that as a cohort or lifecycle problem — inspect rack-level power or thermal conditions, the switch or firmware batch, and the installation cohort — rather than random node noise.\n\nThe staff-level lesson is that node lifecycle quality determines long-term fleet reliability more than any single incident response. Bad commissioning leaks broken nodes into production and turns every large job into a diagnostics exercise. Good lifecycle discipline — immutable images, explicit capacity classes, gated admission, and cohort-aware validation after changes — is what keeps fleet operations from degrading into slow-motion control-plane drift.",
+  "sections": [
+    {
+      "title": "Provisioning Is A Lifecycle, Not An Install",
+      "text": "Trustworthy admission means a node matches the fleet contract across hardware, firmware, topology, scheduler, and observability — not just that it booted.",
+      "startPercent": 0
+    },
+    {
+      "title": "Timing Anchors Make Lifecycle Decisions Concrete",
+      "text": "30-90 minute provisioning, 15-30 minute updates, and 5-10 minute rebuilds turn rebuild versus upgrade into an engineering decision with measurable tradeoffs.",
+      "startPercent": 14
+    },
+    {
+      "title": "The Commissioning Checklist Before Admission",
+      "text": "BOM verification, topology validation, driver match, telemetry, and launch path health must all pass. Fuzzy ownership between image and config makes drift unexplainable.",
+      "startPercent": 28
+    },
+    {
+      "title": "Health Gates Block Admission, Not Just Warn",
+      "text": "Error counters, fabric inconsistency, wrong topology, missing telemetry, and failed benchmarks should each prevent production admission. Warnings become expensive stragglers.",
+      "startPercent": 44
+    },
+    {
+      "title": "Explicit Capacity Classes Prevent Invisible Heterogeneity",
+      "text": "Without explicit CPU, GPU, fabric, and memory classes, scheduling hides performance differences and users blame the application instead of the fleet.",
+      "startPercent": 58
+    },
+    {
+      "title": "Rebuild When The Baseline Changed",
+      "text": "Use rebuilds when firmware, topology, or ABI boundaries shifted substantially. In-place upgrades work only when rollback is real and the validation path catches what changed.",
+      "startPercent": 74
+    },
+    {
+      "title": "Lifecycle Quality Beats Incident Response",
+      "text": "Bad commissioning leaks broken nodes into production. Good lifecycle discipline — immutable images, gated admission, cohort-aware validation — prevents the slow drift that makes every job a diagnostics exercise.",
+      "startPercent": 88
+    }
+  ]
+}

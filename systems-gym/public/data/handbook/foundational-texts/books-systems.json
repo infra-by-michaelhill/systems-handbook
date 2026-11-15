@@ -1,0 +1,355 @@
+{
+  "id": "foundational-texts/books-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/books-systems",
+  "pagePath": "foundational-texts/books-systems.md",
+  "title": "Books: Systems",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Books: Systems\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Reference\n\n## Arpaci-Dusseau & Arpaci-Dusseau — Operating Systems: Three Easy Pieces\n### What It Is\nThe best first-principles operating-systems text for working engineers. It teaches virtualization, concurrency, and persistence as the three control problems that explain most kernel behavior you actually debug in production.\n\n### The Core Claim\nOperating systems are understandable once you see them as resource-management mechanisms with explicit tradeoffs in scheduling, memory, and persistence rather than as a pile of unrelated kernel features.\n\n### Key Ideas to Extract\n1. **Virtualization framing**: CPU, memory, and storage are all illusions the OS maintains with measurable cost and failure modes.\n2. **Concurrency as coordination, not syntax**: threads, locks, and scheduling decisions are about invariants and interference, not API familiarity.\n3. **Persistence as policy**: buffering, logging, and crash recovery are design choices with durability and latency consequences.\n4. **Operational implication**: OSTEP is the fastest way to build the mental model that makes Linux pages, perf traces, and incident symptoms feel coherent instead of ad hoc.\n\n### Conditions and Limits\n- OSTEP is a model-building book, not a Linux API reference.\n- It simplifies some implementation details in service of teaching; pair it with TLPI, kernel docs, or system-specific references when you need exact behavior.\n\n### Common Misreadings\n- **Misreading**: \"OSTEP is too basic for senior engineers.\"  \n  **Correction**: its value is not novelty per page; it is that it makes scheduler, VM, and persistence behavior predictable under pressure.\n\n### Where This Applies\n- [foundations.md](../linux/foundations.md)\n- [memory-management.md](../linux/memory-management.md)\n- [scheduler.md](../linux/scheduler.md)\n- [filesystem-internals.md](../linux/filesystem-internals.md)\n\n### Reading Guidance\nRead the introductory chapters plus the virtualization, concurrency, and persistence sections in sequence. If you only read fragments, keep that order; it is the book's main teaching trick.\n\n### Citation\nArpaci-Dusseau, R. H., Arpaci-Dusseau, A. C. *Operating Systems: Three Easy Pieces.*  \nBook site: https://pages.cs.wisc.edu/~remzi/OSTEP/\n\n## Stevens & Rago (3rd ed.) — Advanced Programming in the UNIX Environment\n### What It Is\nThe canonical UNIX/POSIX systems programming reference. It is not \"Linux internals\"; it is the API-level map of process, file, signal, threading, and network primitives that almost all higher-level runtime behavior ultimately depends on.\n\n### The Core Claim\nReliable systems software comes from understanding exact POSIX/UNIX process and I/O semantics, especially where return values, blocking behavior, and signal interactions violate naive assumptions.\n\n### Key Ideas to Extract\n1. **File I/O semantics are contract-level details**: short reads/writes, `EINTR`, atomicity boundaries, and `fsync` behavior matter more than \"the code compiled.\"\n2. **`O_SYNC`/durability tradeoffs**: synchronous-write flags alter latency/throughput and failure semantics; use only with explicit durability goals.\n3. **Signal behavior is control flow**: signal handlers, restart behavior (`SA_RESTART`), and interrupted syscalls determine whether production code is robust or flaky.\n4. **Thread synchronization semantics**: mutex/condvar correctness depends on invariants, not API call order.\n5. **Daemon lifecycle hygiene**: session detachment, descriptor handling, and privilege boundaries are operational reliability concerns, not style preferences.\n6. **Operational implication**: many \"random\" production bugs are direct consequences of misunderstood syscall contracts already explained in APUE.\n\n### Conditions and Limits\n- APUE prioritizes portability and standards behavior; Linux-specific extensions are not the center of the book.\n- It does not replace kernel internals references for scheduler, VM, or network stack implementation details.\n- Some examples predate modern containerized deployment assumptions and require translation to current ops environments.\n\n### Common Misreadings\n- **Misreading**: \"APUE is introductory, so I can skip it if I already write C.\"  \n  **Correction**: most senior-level incident bugs are semantic edge cases APUE covers precisely.\n- **Misreading**: \"`SA_RESTART` means signals are no longer a concern.\"  \n  **Correction**: restart behavior is syscall- and platform-dependent; you still need explicit interruption handling.\n\n### Where This Applies\n- [syscalls.md](../linux/syscalls.md)\n- [signals-and-ipc.md](../linux/signals-and-ipc.md)\n- [file-descriptors.md](../linux/file-descriptors.md)\n- [processes-and-threads.md](../linux/processes-and-threads.md)\n\n### Reading Guidance\nDo not read cover-to-cover linearly. Read Chapter 3 and Chapter 10 carefully once, then use the rest as a reference. For this handbook audience, prioritize Chapter 3 (file I/O semantics), Chapter 10 (signals), Chapters 11-12 (threads/synchronization), and Chapter 13 (daemon processes).\n\n### Citation\nStevens, W. R., Rago, S. A. *Advanced Programming in the UNIX Environment* (3rd ed.). Addison-Wesley, 2013.  \nPublisher page: https://www.pearson.com/en-us/subject-catalog/p/advanced-programming-in-the-unix-environment/P200000003190\n\n## Kerrisk (2010) — The Linux Programming Interface\n### What It Is\nThe definitive Linux userspace systems programming reference. Where APUE explains portable POSIX contracts, TLPI explains what Linux actually does, including Linux-specific syscalls and `/proc`/`sysfs` behavior.\n\n### The Core Claim\nProduction Linux systems work is fundamentally about precise kernel/userspace interface semantics, and those semantics are rich enough that \"POSIX intuition\" alone is insufficient.\n\n### Key Ideas to Extract\n1. **Process memory model and layout**: address space, stack/heap growth, mappings, and loader behavior directly affect debugging and reliability.\n2. **Threading on Linux**: `pthread` API is backed by Linux primitives with specific scheduling and synchronization behavior.\n3. **IPC mechanics**: pipes/FIFOs/message queues each encode different ordering, buffering, and failure tradeoffs.\n4. **Virtual memory APIs are operational levers**: `mmap`, shared memory, protection flags, and page-fault behavior shape performance and isolation.\n5. **Kernel object lifetime semantics**: file descriptors, namespaces, and shared memory lifecycles are often the root cause of leaks and deadlocks.\n6. **Operational implication**: TLPI turns \"Linux folklore\" into explicit kernel interface contracts you can reason about under incident pressure.\n\n### Conditions and Limits\n- TLPI is Linux-focused and intentionally less portable than APUE.\n- It is a reference-oriented text; reading straight through gives low retention.\n- Some kernel details evolve over time; pair TLPI with current man pages and kernel docs for version-specific behavior.\n\n### Common Misreadings\n- **Misreading**: \"TLPI duplicates APUE.\"  \n  **Correction**: APUE is standards-centric; TLPI is Linux-semantics-centric and complementary.\n- **Misreading**: \"If I know `pthread`, I know Linux threading behavior.\"  \n  **Correction**: real behavior depends on scheduler, futexes, and VM interactions that TLPI clarifies.\n\n### Where This Applies\n- [foundations.md](../linux/foundations.md)\n- [memory-management.md](../linux/memory-management.md)\n- [synchronization.md](../linux/synchronization.md)\n- [network-stack-internals.md](../linux/network-stack-internals.md)\n\n### Reading Guidance\nChapter 6 is required reading. Then treat Chapters 29-33, 44-46, and 50-54 as targeted references when debugging real incidents or building low-level components.\n\n### Citation\nKerrisk, M. *The Linux Programming Interface: A Linux and UNIX System Programming Handbook.* No Starch Press, 2010.  \nAuthor page: https://man7.org/tlpi/\n\n## Gregg (2020) — Systems Performance\n### What It Is\nThe canonical operational performance-debugging book for modern systems engineers. It teaches how to move from symptoms to resource evidence across CPU, memory, disk, and network without guessing.\n\n### The Core Claim\nMost performance failures are not mysterious; they become legible once you inspect the right resource class with the right method, especially the USE method (utilization, saturation, errors).\n\n### Key Ideas to Extract\n1. **USE as a universal first pass**: check utilization, saturation, and errors for every critical resource before arguing about application logic.\n2. **Latency hierarchy discipline**: nanoseconds, microseconds, and milliseconds correspond to different failure classes and should narrow your search immediately.\n3. **Kernel and hardware evidence matter**: scheduler delay, off-CPU time, queue depth, and device errors often explain \"application slowness\" better than app logs do.\n4. **Operational implication**: this is the book that teaches staff-level debugging as an evidence discipline rather than an intuition contest.\n\n### Conditions and Limits\n- It is strongest when paired with live telemetry, traces, and host tools, not read as passive theory.\n- Some tooling examples age, but the investigative method remains durable.\n\n### Common Misreadings\n- **Misreading**: \"Systems Performance is mostly a Linux commands book.\"  \n  **Correction**: the lasting value is the method and the latency/evidence discipline, not any single command invocation.\n\n### Where This Applies\n- [debugging.md](../linux/debugging.md)\n- [monitoring.md](../linux/monitoring.md)\n- [hardware-observability.md](../hardware/hardware-observability.md)\n- [network-observability.md](../networking/network-observability.md)\n\n### Reading Guidance\nRead the methodology sections first, then the CPU, memory, storage, and network chapters that map to the bottlenecks you see most often. Revisit it continuously; this is a reference you grow into.\n\n### Citation\nGregg, B. *Systems Performance: Enterprise and the Cloud* (2nd ed.). Addison-Wesley, 2020.  \nAuthor site: https://www.brendangregg.com/systems-performance-2nd-edition-book.html\n\n## Kleppmann (2017) — Designing Data-Intensive Applications\n### What It Is\nA practitioner-oriented synthesis of database internals, distributed systems, and data processing architecture. It is the best \"mental model alignment\" book for engineers making storage and replication decisions in real systems.\n\n### The Core Claim\nMost data-system failures come from misunderstood tradeoffs in storage layout, replication, consistency, and processing models; explicit model-driven design beats framework-driven defaults.\n\n### Key Ideas to Extract\n1. **Storage engine taxonomy**: log-structured versus page-oriented designs imply different amplification and latency behavior.\n2. **Replication model choices**: single-leader, multi-leader, and leaderless systems fail differently and require different conflict semantics.\n3. **Consistency demystification**: \"strong/eventual\" is too coarse; precise guarantees are what matter operationally.\n4. **Consensus context**: consensus is a tool for specific coordination problems, not a universal hammer.\n5. **Batch vs stream framing**: architecture should follow update/query shape and freshness requirements, not trends.\n6. **Dataflow and derived state**: pipelines and materialized views introduce consistency and backfill complexity that must be first-class in design.\n7. **Operational implication**: DDIA gives a common language for architecture reviews that prevents vague arguments and accidental semantic debt.\n\n### Conditions and Limits\n- It is concept-first, not implementation-specific playbooks.\n- Some ecosystem examples are period-specific; retain the mechanism, not product snapshots.\n- It complements, not replaces, source papers and current system docs.\n\n### Common Misreadings\n- **Misreading**: \"DDIA is a distributed systems textbook equivalent to formal proofs.\"  \n  **Correction**: it is a conceptual synthesis; pair it with primary papers for theorem-level guarantees.\n- **Misreading**: \"It tells me which database to pick.\"  \n  **Correction**: it equips tradeoff reasoning; it does not prescribe one stack.\n\n### Where This Applies\n- [foundations.md](../distributed-systems/foundations.md)\n- [consistency-models.md](../distributed-systems/consistency-models.md)\n- [replication.md](../distributed-systems/replication.md)\n- [distributed-transactions.md](../distributed-systems/distributed-transactions.md)\n\n### Reading Guidance\nRead Part I and Part II cover-to-cover. For teams with streaming or event-driven platforms, treat Part III as required, not optional.\n\n### Citation\nKleppmann, M. *Designing Data-Intensive Applications.* O'Reilly Media, 2017.  \nPublisher page: https://www.oreilly.com/library/view/designing-data-intensive-applications/9781491903063/\n\n## Beyer et al. (2016) — Site Reliability Engineering\n### What It Is\nGoogle's SRE framing text. It is not a checklist manual; it is a systems-operations governance model that ties risk, reliability targets, and engineering investment into one control loop.\n\n### The Core Claim\nReliability should be managed as an explicit risk budget (SLOs and error budgets), where operational decisions are constrained by measurable service objectives rather than ad hoc urgency.\n\n### Key Ideas to Extract\n1. **Error budgets as control policy**: they convert abstract reliability goals into concrete release/operational constraints.\n2. **SLO-first operations**: paging, escalation, and toil decisions should be coupled to user-facing objectives, not raw infrastructure metrics.\n3. **Monitoring as decision support**: observability exists to drive action, not to maximize dashboard count.\n4. **Incident response mechanics**: structured response and escalation reduce mean time to mitigate and reduce recurrent failure impact.\n5. **Reliability testing**: resilience must be exercised deliberately; absence of recent failure does not prove readiness.\n6. **Operational implication**: SRE's biggest value is organizational feedback control, not any specific tooling recommendation.\n\n### Conditions and Limits\n- Written from Google's context; team topology and infrastructure assumptions may not transfer directly.\n- Some operational advice needs adaptation for regulated, on-prem, or hardware-constrained environments.\n- It focuses on service reliability governance, not low-level systems internals.\n\n### Common Misreadings\n- **Misreading**: \"SRE is mostly incident response and on-call.\"  \n  **Correction**: the core is risk management through SLOs/error budgets and automation priorities.\n- **Misreading**: \"Error budget burn means stop all change immediately.\"  \n  **Correction**: error budgets are policy inputs; response should be calibrated to burn rate and business context.\n\n### Where This Applies\n- [monitoring.md](../linux/monitoring.md)\n- [debugging.md](../linux/debugging.md)\n- [network-observability.md](../networking/network-observability.md)\n- [hardware-observability.md](../hardware/hardware-observability.md)\n\n### Reading Guidance\nRead Chapters 3 and 4 carefully first. Then read Chapters 6, 13, 14, and 17 selectively based on your role in monitoring ownership, incident command, and reliability testing.\n\n### Citation\nBeyer, B., Jones, C., Petoff, J., Murphy, N. R. (eds.). *Site Reliability Engineering: How Google Runs Production Systems.* O'Reilly Media, 2016.  \nBook site: https://sre.google/sre-book/table-of-contents/\n\n## Bryant & O'Hallaron (3rd ed.) — Computer Systems: A Programmer's Perspective\n### What It Is\nThe most practically useful systems fundamentals textbook for engineers who need to reason from machine-level behavior up to process, memory, and concurrency behavior in production.\n\n### The Core Claim\nPerformance and correctness bugs in production software are usually consequences of machine-level realities (memory hierarchy, linking, process model, virtual memory, concurrency), and those realities can be reasoned about systematically.\n\n### Key Ideas to Extract\n1. **Memory hierarchy economics**: locality and cache behavior dominate observed performance far more often than instruction-level arithmetic cost.\n2. **Linking and loading mechanics**: symbol resolution, relocation, and dynamic linking explain many deployment/runtime surprises.\n3. **Exceptional control flow model**: interrupts/exceptions/signals/process control shape real execution flow and fault behavior.\n4. **Virtual memory mechanics**: paging, TLB behavior, and page-fault patterns are core to latency and throughput diagnostics.\n5. **Concurrency foundations**: races, synchronization costs, and memory visibility are systems invariants, not language trivia.\n6. **Operational implication**: CS:APP gives engineers the lowest-level model needed to avoid \"black box\" debugging when systems fail under load.\n\n### Conditions and Limits\n- It is broad and pedagogical; not every chapter is equally relevant for infrastructure engineers.\n- Hardware details are abstracted for teaching; combine with modern architecture docs for microarchitectural tuning.\n- It is not a Linux API reference (pair with APUE/TLPI).\n\n### Common Misreadings\n- **Misreading**: \"CS:APP is only for students/interviews.\"  \n  **Correction**: Chapter 6/9-level understanding is directly useful in production incident analysis.\n- **Misreading**: \"High-level languages make linking and VM details irrelevant.\"  \n  **Correction**: runtime and performance behavior still depends on these mechanisms.\n\n### Where This Applies\n- [memory-architecture.md](../hardware/memory-architecture.md)\n- [cpu-architecture.md](../hardware/cpu-architecture.md)\n- [memory-management.md](../linux/memory-management.md)\n- [signals-and-ipc.md](../linux/signals-and-ipc.md)\n\n### Reading Guidance\nFor this audience, prioritize Chapters 6, 7, 8, 9, and 12. Treat Chapters 6 and 9 as mandatory foundational reading, then use the rest to fill concrete gaps discovered in debugging and performance work.\n\n### Citation\nBryant, R. E., O'Hallaron, D. R. *Computer Systems: A Programmer's Perspective* (3rd ed.). Pearson, 2015.  \nCompanion site: https://csapp.cs.cmu.edu/\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "arpaci-dusseau-arpaci-dusseau-operating-systems-three-easy-pieces",
+      "title": "Arpaci-Dusseau & Arpaci-Dusseau — Operating Systems: Three Easy Pieces",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "stevens-rago-3rd-ed-advanced-programming-in-the-unix-environment",
+      "title": "Stevens & Rago (3rd ed.) — Advanced Programming in the UNIX Environment",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "kerrisk-2010-the-linux-programming-interface",
+      "title": "Kerrisk (2010) — The Linux Programming Interface",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "gregg-2020-systems-performance",
+      "title": "Gregg (2020) — Systems Performance",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "kleppmann-2017-designing-data-intensive-applications",
+      "title": "Kleppmann (2017) — Designing Data-Intensive Applications",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "beyer-et-al-2016-site-reliability-engineering",
+      "title": "Beyer et al. (2016) — Site Reliability Engineering",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "bryant-ohallaron-3rd-ed-computer-systems-a-programmers-perspective",
+      "title": "Bryant & O'Hallaron (3rd ed.) — Computer Systems: A Programmer's Perspective",
+      "level": 2
+    },
+    {
+      "id": "what-it-is",
+      "title": "What It Is",
+      "level": 3
+    },
+    {
+      "id": "the-core-claim",
+      "title": "The Core Claim",
+      "level": 3
+    },
+    {
+      "id": "key-ideas-to-extract",
+      "title": "Key Ideas to Extract",
+      "level": 3
+    },
+    {
+      "id": "conditions-and-limits",
+      "title": "Conditions and Limits",
+      "level": 3
+    },
+    {
+      "id": "common-misreadings",
+      "title": "Common Misreadings",
+      "level": 3
+    },
+    {
+      "id": "where-this-applies",
+      "title": "Where This Applies",
+      "level": 3
+    },
+    {
+      "id": "reading-guidance",
+      "title": "Reading Guidance",
+      "level": 3
+    },
+    {
+      "id": "citation",
+      "title": "Citation",
+      "level": 3
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

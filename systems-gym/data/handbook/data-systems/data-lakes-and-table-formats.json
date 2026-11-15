@@ -1,0 +1,127 @@
+{
+  "id": "data-systems/data-lakes-and-table-formats",
+  "topic": "data-systems",
+  "pageId": "data-systems/data-lakes-and-table-formats",
+  "pagePath": "data-systems/data-lakes-and-table-formats.md",
+  "title": "data-lakes-and-table-formats",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/object-storage.md",
+    "data-systems/batch-and-stream-processing.md"
+  ],
+  "keyQuestions": [
+    "Why is a directory of Parquet files not enough to behave like a real table at scale?",
+    "What operational problem do table formats like Iceberg and Delta Lake solve on top of object storage?",
+    "Why do small files and manifest growth become control-plane problems before they become storage-capacity problems?",
+    "What is the difference between partition layout and partition evolution?",
+    "Why are metadata checkpoints or snapshots critical for large tables?",
+    "How can compaction improve one workload while hurting another?",
+    "What goes wrong when streaming and batch writers share a table without clear commit expectations?",
+    "When should a platform choose immutable files plus metadata instead of a mutable database?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Why is a directory of Parquet files not enough to behave like a real table at scale?\n2. What operational problem do table formats like Iceberg and Delta Lake solve on top of object storage?\n3. Why do small files and manifest growth become control-plane problems before they become storage-capacity problems?\n4. What is the difference between partition layout and partition evolution?\n5. Why are metadata checkpoints or snapshots critical for large tables?\n6. How can compaction improve one workload while hurting another?\n7. What goes wrong when streaming and batch writers share a table without clear commit expectations?\n8. When should a platform choose immutable files plus metadata instead of a mutable database?\n\n## Mental Model\nData lakes are really two systems:\n\n- immutable data files, often Parquet\n- metadata that turns files into a table\n\nWithout robust metadata, operators inherit:\n\n- expensive discovery\n- fragile schema changes\n- hard-to-validate snapshots\n- painful concurrent writes\n\nLakehouse table formats exist to make object storage feel like a table system without pretending the underlying files are mutable.\n\n## Control Flow / Architecture\n### Generic lakehouse write path\n1. A writer produces one or more data files.\n2. Metadata for those files is assembled.\n3. A snapshot or transaction-log entry is committed.\n4. Readers discover the new snapshot and plan scans from metadata rather than bucket listing.\n\n### Generic read path\n1. Reader loads table metadata.\n2. Snapshot selection decides visible files.\n3. Partition and file-level pruning reduce scan scope.\n4. Engine reads the chosen Parquet files.\n\n## Internal Mechanics\n### Parquet layout\nParquet stores columns in row groups with file metadata at the end of the file.\n\nOperational implications:\n\n- file size and row-group sizing affect scan efficiency\n- predicate pushdown depends on useful metadata and layout\n- too many tiny files destroy planning efficiency before raw storage cost becomes the issue\n\n### What table formats add\nTable formats such as Iceberg and Delta Lake add:\n\n- table snapshots or transaction logs\n- schema evolution\n- partition evolution or layout management\n- metadata pruning\n- controlled concurrent write semantics\n\nThis moves table discovery from bucket LIST behavior to a metadata plane with stronger rules.\n\n### Small-file pathologies\nMany small files create:\n\n- excessive planning overhead\n- metastore or catalog pressure\n- higher request count against object storage\n- poor scan efficiency\n\nCompaction helps, but it is a rewrite event with cost, concurrency, and correctness implications.\n\n### Partition evolution and metadata scaling\nGood table formats let partition strategy change over time without rewriting all historic data immediately. That matters when:\n\n- data volume shifts\n- query patterns change\n- one partition key becomes too coarse or too fine\n\nMetadata itself can become the bottleneck. Snapshot, manifest, or transaction-log growth must be managed just like data growth.\n\n### Streaming on table formats\nStreaming writes are operationally safe only when:\n\n- checkpoint state and table commit semantics agree\n- readers know whether maintenance operations create visible data changes\n- metadata cleanup does not break active readers\n\nThis is where many \"exactly once\" assumptions quietly fail.\n\n## Operational Relevance\n- File layout is a performance and operability choice, not just a storage detail.\n- Table metadata is a control plane and must be observed like one.\n- Compaction, vacuum, snapshot expiration, and checkpoint cleanup are recurring operations, not occasional chores.\n\n## Debugging / Failure Scenarios\n### Scenario: query latency grows while raw bytes stay flat\nCheck:\n\n- small-file growth\n- manifest or log growth\n- poor partition pruning\n- metadata service or catalog latency\n\n### Scenario: stream reader sees duplicates after maintenance\nCheck whether optimize, restore, or table maintenance operations appear as data changes to downstream readers.\n\n### Scenario: historic queries become expensive after schema/layout evolution\nCheck whether the new partition scheme only helps new data while old files remain poorly organized.\n\n## Observability\n- file count per partition or table\n- average and p95 file size\n- row-group or file-pruning effectiveness\n- snapshot count, manifest count, transaction-log growth\n- compaction duration and bytes rewritten\n- metadata-planning latency versus actual scan latency\n\n## References\n- Parquet file format docs: https://parquet.apache.org/docs/file-format/\n- Parquet page index docs: https://parquet.apache.org/docs/file-format/pageindex/\n- Apache Iceberg introduction: https://apache.github.io/iceberg/docs/1.4.2/\n- Apache Iceberg partition evolution docs: https://apache.github.io/iceberg/docs/1.4.0/evolution/\n- Delta Lake utility commands: https://docs.delta.io/latest/delta-utility.html\n- Delta Lake optimization docs: https://docs.delta.io/latest/optimizations-oss.html\n\n## Labs\n- [Parquet Layout and Small Files](./labs/parquet-layout-small-files-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "generic-lakehouse-write-path",
+      "title": "Generic lakehouse write path",
+      "level": 3
+    },
+    {
+      "id": "generic-read-path",
+      "title": "Generic read path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "parquet-layout",
+      "title": "Parquet layout",
+      "level": 3
+    },
+    {
+      "id": "what-table-formats-add",
+      "title": "What table formats add",
+      "level": 3
+    },
+    {
+      "id": "small-file-pathologies",
+      "title": "Small-file pathologies",
+      "level": 3
+    },
+    {
+      "id": "partition-evolution-and-metadata-scaling",
+      "title": "Partition evolution and metadata scaling",
+      "level": 3
+    },
+    {
+      "id": "streaming-on-table-formats",
+      "title": "Streaming on table formats",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-query-latency-grows-while-raw-bytes-stay-flat",
+      "title": "Scenario: query latency grows while raw bytes stay flat",
+      "level": 3
+    },
+    {
+      "id": "scenario-stream-reader-sees-duplicates-after-maintenance",
+      "title": "Scenario: stream reader sees duplicates after maintenance",
+      "level": 3
+    },
+    {
+      "id": "scenario-historic-queries-become-expensive-after-schemalayout-evolution",
+      "title": "Scenario: historic queries become expensive after schema/layout evolution",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

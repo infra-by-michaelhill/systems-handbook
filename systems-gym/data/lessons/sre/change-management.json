@@ -1,0 +1,26 @@
+{
+  "id": "sre-change-management",
+  "topic": "sre",
+  "pageId": "sre/change-management",
+  "pagePath": "sre/change-management.md",
+  "title": "Change Management",
+  "estimatedDuration": "8m",
+  "script": "Every production change is a risk event. Change management is the discipline of sizing that risk to the confidence you have and making the impact reversible wherever possible. The two important axes are blast radius and reversibility. A change can affect many users but be easy to undo, or affect very few but be effectively irreversible.\n\nThat distinction explains why progressive delivery, canaries, feature flags, and phased migrations exist. They are not ritual. They are mechanisms for separating exposure size from rollback cost. Smaller, more frequent changes are usually safer because they are easier to attribute and easier to reverse, but only if the rollout path and stop signals are real.\n\nThe practical move is to reason about risk mechanically. What is the blast radius of this wave? What evidence tells you to stop? What parts of the change can be reversed quickly, and which require forward-fix logic instead? Good change management turns production motion into controlled experiments rather than hopeful pushes.",
+  "sections": [
+    {
+      "title": "Blast Radius And Reversibility",
+      "text": "Change risk is best understood as the combination of how many things a change can hurt and how hard it is to undo.",
+      "startPercent": 0
+    },
+    {
+      "title": "Progressive Exposure Is A Control Mechanism",
+      "text": "Canaries, phased rollout, and flags exist to limit impact while confidence is still being earned.",
+      "startPercent": 37
+    },
+    {
+      "title": "Stop Signals Must Be Real",
+      "text": "A safe rollout depends on explicit evidence for when to continue, when to pause, and when only a forward fix remains possible.",
+      "startPercent": 73
+    }
+  ]
+}

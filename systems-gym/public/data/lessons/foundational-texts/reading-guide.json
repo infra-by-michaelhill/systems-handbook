@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-reading-guide",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/reading-guide",
+  "pagePath": "foundational-texts/reading-guide.md",
+  "title": "Reading Guide",
+  "estimatedDuration": "7m",
+  "script": "The reading guide exists to prevent random consumption of good material. Systems reading compounds when the order is right and wastes time when the order is arbitrary.\n\nThe core rule is dependency first. Start with papers and books that give you vocabulary and baseline models. Lamport on clocks and causality, CAP with its later clarification, Paxos and Raft, Dynamo, DDIA, and an evidence-driven performance text form the minimum operating language. If you skip that layer, later reading turns into memorized names without a framework.\n\nAfter that, use the tiering aggressively. Tier one is non-negotiable because it closes common holes in staff-level reasoning. Tier two is where you read the central sections of key papers but avoid drowning in appendices too early. Tier three is reference material you should know exists and consult when a live design or incident requires it.\n\nThe practical advice is simple: do not read for completeness, read for leverage. Read the assumptions, the mechanism, and the operational implication. Skip details that do not support your current question, but do not skip the foundational works that define the language of the field. The purpose of this guide is not prestige. It is to make future design and incident work faster and less error-prone.",
+  "sections": [
+    {
+      "title": "Order Matters",
+      "text": "Foundational systems reading compounds when you learn vocabulary and core models before diving into narrower references.",
+      "startPercent": 0
+    },
+    {
+      "title": "Use The Tiers",
+      "text": "Tier one closes major reasoning gaps, tier two adds depth selectively, and tier three should be consulted on demand rather than consumed blindly.",
+      "startPercent": 36
+    },
+    {
+      "title": "Read For Leverage",
+      "text": "The point of the guide is to improve design and debugging judgment, not to maximize page count or prestige reading.",
+      "startPercent": 72
+    }
+  ]
+}

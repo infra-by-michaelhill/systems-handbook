@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-ucx-gpudirect-and-userspace-comms",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+  "pagePath": "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+  "title": "UCX, GPUDirect, and Userspace Communications",
+  "estimatedDuration": "9m",
+  "script": "UCX and GPUDirect live in the middle of the stack, which is exactly why they create so much confusion. Application teams see distributed jobs slow down or hang. Hardware teams see healthy links. Platform teams see no obvious crash. The missing mental model is that this layer decides how memory and messages actually move, and small changes here can rewrite performance for many workloads at once.\n\nTreat UCX as a transport-selection policy engine, not just a communications library. It evaluates available devices, memory types, locality, and protocol options, then chooses how traffic should move between processes, host memory, GPU memory, shared memory, and RDMA-capable networks. That flexibility is powerful, but it also means the stack can be alive while using a path you never intended. Correctness may survive while efficiency collapses.\n\nGPUDirect RDMA is the clearest example. People often talk about it as if it were a binary feature: enabled or not. Operationally, it is a conditional fast path. It helps only when GPU, NIC, PCIe topology, kernel settings, firmware, drivers, and runtime policy all line up. If the topology crosses poor PCIe roots, if ACS or IOMMU behavior blocks the expected peer path, or if the container image changed library capability, UCX may fall back quietly. The job still runs. It just pays for extra host staging, registration cost, or jitter that was never part of the design assumption.\n\nThat is why message-size cliffs are so common in this layer. UCX uses different protocols for different transfer sizes. Eager paths favor low latency for small messages. Rendezvous paths avoid waste for large transfers. A workload change that pushes message sizes across those thresholds can expose registration overhead, NUMA mismatch, or a weak direct-memory path without any hardware failure at all. To the user, one batch size works and the next one regresses mysteriously. To the operator, the real change is which protocol path got selected.\n\nMulti-rail behavior makes the same point. More rails are not automatically better. If striping ignores locality, if different NICs have asymmetric paths to the GPUs, or if the runtime distributes traffic across links with different congestion conditions, you can increase complexity faster than throughput. The design question is not how many links exist. It is whether the chosen striping pattern matches the physical topology and the traffic shape.\n\nSo the practical habit is to verify the chosen substrate before tuning anything above it. What transports did UCX actually enable? Which devices did it select? Was GPUDirect actually used or only theoretically available? Where are the GPU and NIC relative to NUMA and PCIe roots? Until those answers are visible, teams often waste time changing framework settings to compensate for a path they never proved.\n\nThe staff-level lesson is that this layer explains broad regressions after a single image, driver, or topology change. When many distributed jobs get worse at once, suspect the shared communication substrate. Make the real path visible, and the higher-level symptoms usually become much easier to explain.",
+  "sections": [
+    {
+      "title": "UCX Is A Transport Selection Policy",
+      "text": "UCX decides what communication path is actually used, which makes transport choice part of both performance and failure behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Fast Paths Must Be Verified Not Assumed",
+      "text": "GPUDirect helps only when hardware topology, policy, and software support all line up well enough for direct movement to be real.",
+      "startPercent": 30
+    },
+    {
+      "title": "Fallbacks And Thresholds Change Behavior Quietly",
+      "text": "Rendezvous boundaries, registration cost, NUMA mismatch, and fallback transports can create throughput cliffs without obvious hard failure.",
+      "startPercent": 60
+    },
+    {
+      "title": "Validate The Substrate Before Tuning Above It",
+      "text": "When many distributed jobs regress together, prove the chosen transport and locality path before changing framework or model behavior.",
+      "startPercent": 84
+    }
+  ]
+}

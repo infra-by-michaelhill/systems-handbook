@@ -1,0 +1,26 @@
+{
+  "id": "sre-postmortems",
+  "topic": "sre",
+  "pageId": "sre/postmortems",
+  "pagePath": "sre/postmortems.md",
+  "title": "Postmortems",
+  "estimatedDuration": "8m",
+  "script": "A postmortem is a structured learning mechanism, not a blame ritual. The point is to make the system more reliable by identifying structural causes and by completing action items that reduce recurrence. A beautiful document with no follow-through has little value.\n\nThe most common failure is stopping at human error. That framing is attractive because it feels specific, but it produces only one weak action item: tell people to be more careful. Useful postmortems instead ask what system condition allowed an ordinary human mistake to matter. Better tooling, clearer confirmation, stronger guardrails, and more legible environments are the kinds of changes that actually shift incident frequency.\n\nThe practical discipline is to build a clear timeline, identify the true technical cause, separate contributing factors from root cause, and assign actions with owners and due dates that are likely to be completed. Reliability improves only when learning turns into finished work.",
+  "sections": [
+    {
+      "title": "Learning Rather Than Blame",
+      "text": "The purpose of a postmortem is to change the system, not simply to record who touched it last.",
+      "startPercent": 0
+    },
+    {
+      "title": "Human Error Is Usually The Wrong Endpoint",
+      "text": "Useful analysis asks what system condition failed to catch or contain the mistake before it became user-visible impact.",
+      "startPercent": 37
+    },
+    {
+      "title": "Action Items Are The Real Outcome",
+      "text": "A postmortem matters only if ownership, due dates, and structural improvements actually translate into completed work.",
+      "startPercent": 73
+    }
+  ]
+}

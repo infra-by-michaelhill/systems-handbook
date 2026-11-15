@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-foundations",
+  "topic": "orchestration",
+  "pageId": "orchestration/foundations",
+  "pagePath": "orchestration/foundations.md",
+  "title": "Orchestration Foundations",
+  "estimatedDuration": "8m",
+  "script": "This lesson is the baseline for thinking clearly about Kubernetes. The right mental model is not a cluster of containers. It is a distributed control system. Desired state lives in the API server and etcd. Controllers, the scheduler, and kubelet each observe that state and keep reconciling actual behavior toward it.\n\nThat matters because there is no single transaction from apply to running process. A Deployment becomes a ReplicaSet. The ReplicaSet creates Pods. The scheduler binds a Pod to a node. Kubelet asks the runtime to create a sandbox and containers. CNI wires networking. CSI mounts storage. If a Pod is stuck, the only useful question is which stage stopped making forward progress.\n\nThe second foundation is that Pods are the unit of scheduling and failure handling. Containers in one Pod share network and lifecycle semantics. They do not get VM-grade isolation. They share a kernel boundary, which means container hardening and node trust still matter. Good Kubernetes operators think in reconcile loops, shared failure boundaries, and handoff points between control plane and node plane.",
+  "sections": [
+    {
+      "title": "Kubernetes As A Control System",
+      "text": "Treat Kubernetes as a chain of reconcilers over desired state, not as a single scheduler or a container launcher.",
+      "startPercent": 0
+    },
+    {
+      "title": "Apply To Running",
+      "text": "From API write to scheduler bind to kubelet and runtime execution, each stage can stall independently and needs separate evidence.",
+      "startPercent": 36
+    },
+    {
+      "title": "Pod And Isolation Boundaries",
+      "text": "Pods are the unit of placement and failure handling, while containers still share a kernel and inherit the risks of that shared boundary.",
+      "startPercent": 71
+    }
+  ]
+}

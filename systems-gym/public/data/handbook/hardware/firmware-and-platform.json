@@ -1,0 +1,142 @@
+{
+  "id": "hardware/firmware-and-platform",
+  "topic": "hardware",
+  "pageId": "hardware/firmware-and-platform",
+  "pagePath": "hardware/firmware-and-platform.md",
+  "title": "Firmware and Platform",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "A server is unreachable after a BIOS update. What can you still do through BMC/IPMI/Redfish, and in what order?",
+    "Linux reports an unexpected NUMA layout. How do you validate SRAT/SLIT correctness against physical topology?",
+    "Why can a firmware setting change (C-states, NUMA mode, PCIe generation, SR-IOV, IOMMU) alter throughput by double-digit percentages?",
+    "What exactly is the Secure Boot chain of trust from firmware to kernel modules, and where can it break?",
+    "How do you distinguish host OS failure from BMC failure when a node appears \"dead\"?",
+    "When should you automate platform management with Redfish instead of IPMI, and what implementation gaps should you expect?",
+    "How do EFI variables control boot order and boot targets, and how do you recover a broken boot entry remotely?",
+    "What does measured boot add beyond verified boot, and how do PCR values support remote attestation?",
+    "How do ACPI table bugs manifest in production (boot hangs, missing CPUs, bad power behavior), and how do you prove root cause?",
+    "What rollout strategy minimizes blast radius for firmware updates across large AI/HPC fleets?"
+  ],
+  "rawMarkdown": "# Firmware and Platform\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A server is unreachable after a BIOS update. What can you still do through BMC/IPMI/Redfish, and in what order?\n2. Linux reports an unexpected NUMA layout. How do you validate SRAT/SLIT correctness against physical topology?\n3. Why can a firmware setting change (C-states, NUMA mode, PCIe generation, SR-IOV, IOMMU) alter throughput by double-digit percentages?\n4. What exactly is the Secure Boot chain of trust from firmware to kernel modules, and where can it break?\n5. How do you distinguish host OS failure from BMC failure when a node appears \"dead\"?\n6. When should you automate platform management with Redfish instead of IPMI, and what implementation gaps should you expect?\n7. How do EFI variables control boot order and boot targets, and how do you recover a broken boot entry remotely?\n8. What does measured boot add beyond verified boot, and how do PCR values support remote attestation?\n9. How do ACPI table bugs manifest in production (boot hangs, missing CPUs, bad power behavior), and how do you prove root cause?\n10. What rollout strategy minimizes blast radius for firmware updates across large AI/HPC fleets?\n\n## Mental Model\nPlatform firmware is the control plane below the OS.\n\n1. UEFI/ACPI describe hardware and boot policy.\n2. BMC provides out-of-band control and telemetry even when host OS is down.\n3. Secure Boot and measured boot establish trust in what is running.\n4. Firmware lifecycle operations (updates, rollback, key management) directly impact availability and performance.\n\nIf this layer is misconfigured or stale, higher layers can appear broken even when application code is correct.\n\n## Control Flow / Architecture\nHigh-level platform lifecycle:\n\n1. Power applied -> BMC starts independently.\n2. Host firmware (UEFI) performs POST and hardware init.\n3. UEFI Boot Manager reads EFI variables from NVRAM.\n4. Firmware loads EFI application from ESP (`FAT32`) and transfers control.\n5. Bootloader loads kernel/initramfs and OS comes up.\n6. OS reads ACPI tables (MADT/SRAT/SLIT/DSDT/SSDT/MCFG) to build topology, interrupt, and power model.\n7. Ongoing operations use BMC/IPMI/Redfish for power, telemetry, console, and updates.\n\nSecurity/trust overlay:\n\n1. Secure Boot verifies signed components before execution.\n2. Measured boot extends TPM PCRs with component hashes.\n3. Remote attestation compares measured state to approved baselines.\n\n## Internal Mechanics\n### 1) UEFI and BIOS\nLegacy BIOS:\n\n- 16-bit real-mode legacy interface.\n- traditionally tied to MBR boot assumptions and 2 TiB-class disk layout limits.\n- simpler, largely single-stage POST/boot path.\n\nUEFI:\n\n- modern 64-bit firmware model.\n- supports GPT and large disks, EFI System Partition (ESP, usually FAT32), PXE/network boot, Secure Boot, and persistent EFI variables.\n\nUEFI boot sequence:\n\n1. Firmware POST and device init.\n2. Boot Manager reads boot entries/order from EFI variables in NVRAM.\n3. Selected EFI executable is loaded from ESP (bootloader/OS loader).\n4. Control is handed off to loader/kernel path.\n\nEFI variables:\n\n- persistent key-value store in NVRAM.\n- used for boot entries/order, Secure Boot key databases, and firmware policy.\n\nTools:\n\n```bash\nefibootmgr -v\nefivar -l\nls /sys/firmware/efi/efivars\n```\n\nPerformance relevance of firmware setup:\n\n- NUMA/NPS mode\n- memory frequency/timings/training policy\n- PCIe generation/ACS settings\n- CPU C-state/Turbo policy\n- SR-IOV and IOMMU enablement\n\nThese settings can materially change OS-observed topology and runtime performance ceilings.\n\n### 2) ACPI (Advanced Configuration and Power Interface)\nACPI provides firmware-authored tables consumed by the OS.\n\nKey tables:\n\n- MADT: APIC/interrupt controller and CPU topology enumeration.\n- SRAT: NUMA node membership for CPUs/memory ranges.\n- SLIT: NUMA distance matrix.\n- DSDT/SSDT: device objects and power methods (AML interpreted by OS).\n- MCFG: PCIe MMCONFIG base/segment mapping for config space access.\n\nOperational impact:\n\n- bad ACPI can cause boot failures, missing CPUs, wrong NUMA layout, PCIe enumeration issues, or broken power management.\n- fixing often requires firmware update, not OS package changes.\n\nInspection:\n\n```bash\nacpidump > acpi.dat\nnumactl --hardware\nlscpu\ndmesg | grep -i acpi\n```\n\n### 3) BMC (Baseboard Management Controller)\nBMC is an independent management microcontroller on server platforms.\n\nProperties:\n\n- separate power domain from host CPU\n- independent network/control channel\n- independent firmware storage/flash\n- remains accessible when host OS is off, crashed, or unbootable\n\nFunctions:\n\n- remote power control (on/off/reset/cycle)\n- Serial-over-LAN/remote console\n- sensor telemetry (temp/fans/voltage/power)\n- system event log (SEL)\n- inventory and firmware management\n\nCommon vendor ecosystems:\n\n- Dell iDRAC\n- HPE iLO\n- Lenovo iMM/XClarity controller\n- Supermicro and other generic BMC implementations\n\n### 4) IPMI and out-of-band management\nIPMI is the legacy-but-common command protocol for BMC control.\n\nAccess modes:\n\n- out-of-band: dedicated BMC NIC (preferred for recovery and automation isolation)\n- in-band: via host OS IPMI drivers/tooling\n\nCore workflow with `ipmitool`:\n\n```bash\nipmitool power status\nipmitool power on\nipmitool power off\nipmitool power reset\nipmitool power cycle\nipmitool sol activate\nipmitool sdr list\nipmitool sdr type Temperature\nipmitool sdr type Power Supply\nipmitool sel list\nipmitool sel elist\nipmitool sel clear\nipmitool chassis status\nipmitool fru print\nipmitool mc info\n```\n\nOperational note:\n\n- treat `sel clear` as destructive log cleanup; export logs before clearing.\n\n### 5) Redfish API\nRedfish is the HTTPS/JSON management standard from DMTF and the modern successor to many IPMI automation patterns.\n\nCapabilities:\n\n- structured resource model\n- role-based auth and stronger security model than plaintext/legacy flows\n- inventory, power, health, event subscriptions\n- firmware update workflows (`UpdateService`)\n\nCore resources:\n\n- `/redfish/v1/Systems`\n- `/redfish/v1/Chassis`\n- `/redfish/v1/Managers` (BMC)\n\nReality in production:\n\n- base schema is standardized, but OEM extensions vary.\n- robust automation needs vendor-profile testing.\n- for new automation, prefer Redfish over raw IPMI where platform support is mature.\n\nExample read:\n\n```bash\ncurl -k -u user:pass https://<bmc>/redfish/v1/Systems\n```\n\n### 6) Secure Boot\nSecure Boot is UEFI signature enforcement for pre-OS/early-OS chain elements.\n\nKey stores:\n\n- `PK` (Platform Key): root authority for platform Secure Boot configuration.\n- `KEK` (Key Exchange Key): can update allowed/revoked databases.\n- `db`: allowed signatures/hashes.\n- `dbx`: revoked signatures/hashes.\n\nTypical Linux chain:\n\n1. firmware verifies signed shim/bootloader\n2. shim verifies GRUB (or direct kernel path)\n3. GRUB verifies kernel\n4. kernel may enforce module signatures depending on policy\n\nTooling:\n\n```bash\nmokutil --sb-state\nefibootmgr -v\nls /sys/firmware/efi/efivars\n```\n\nAdditional note:\n\n- many distributions ship `secureboot-db` packages/databases for `db`/`dbx` update workflows.\n\nCloud/container relevance:\n\n- Secure Boot + measured boot + TPM attestation gives verifiable host state for confidential/regulated deployments.\n- some platforms also bind early firmware trust decisions to TPM/HSM-backed roots of trust.\n\n### 7) Hardware attestation and root of trust\nRoot of trust:\n\n- hardware anchor (TPM/HSM/secure enclave) assumed to start from trustworthy state.\n\nTPM-backed measured boot:\n\n- firmware measures boot components into PCRs before executing them.\n- creates tamper-evident measurement chain.\n\nRemote attestation:\n\n- verifier requests TPM quote (signed PCR state + nonce).\n- host is accepted only if PCRs match approved policy/baseline.\n\nUsage:\n\n- fleet integrity checks\n- confidential computing posture (for example AMD SEV / Intel TDX host trust workflows)\n\nBMC attestation:\n\n- modern platforms may include BMC-specific roots of trust (for example Cerberus/OpenTitan-family designs).\n- goal is to ensure BMC firmware integrity before granting management-plane trust.\n\nFor TPM/LUKS details, see [disk-encryption.md](../linux/disk-encryption.md).\n\n### 8) Firmware update operations\nRisk profile:\n\n- firmware updates are high-risk maintenance actions; failure can render host unbootable or unreachable without physical intervention.\n\nUpdate channels:\n\n- vendor tools (iDRAC/iLO UI/CLI like `racadm`, `hponcfg`, vendor APIs)\n- Redfish `UpdateService`\n- Linux `fwupd`/LVFS where supported\n- PXE/iPXE or provisioning-pipeline driven rollout\n\nRollout discipline:\n\n1. separate BMC and BIOS updates (do not batch blindly).\n2. canary a small node set first.\n3. verify post-update defaults did not reset critical settings.\n4. confirm rollback path exists and is tested.\n5. verify vendor-documented BIOS rollback support before production rollout.\n\nPost-update checklist:\n\n- boot mode/order and EFI entries\n- Secure Boot state and key enrollment\n- NUMA/NPS, memory speed, PCIe generation settings\n- SR-IOV/IOMMU toggles\n- power management policy (C-states, Turbo, power limits)\n\n## Operational Relevance\n- Firmware defaults can silently undo cluster performance tuning after upgrades.\n- Incorrect ACPI tables can invalidate scheduler/NUMA assumptions and degrade distributed workload efficiency.\n- BMC/Redfish automation quality determines incident recovery speed when hosts fail to boot.\n- Secure/Measured boot and attestation are now part of production trust and compliance posture, not optional security extras.\n- Firmware lifecycle strategy (staging, rollback, canaries) is a reliability primitive for large fleets.\n\n## Debugging / Failure Scenarios\n### 1) Node unreachable after BIOS update\n1. Verify BMC reachability (`ipmitool mc info` or Redfish manager endpoint).\n2. Check power/chassis state and SEL events.\n3. Use SOL/virtual console for POST code or boot failure output.\n4. Attempt known-good boot entry or rollback image through BMC/Redfish tools.\n5. Validate BIOS settings reset (boot mode, storage mode, Secure Boot, NUMA, PCIe, SR-IOV).\n\n### 2) OS NUMA topology suddenly wrong\n1. Compare `numactl --hardware`, `lscpu`, and `/sys/devices/system/node`.\n2. Inspect ACPI parsing warnings/errors in `dmesg`.\n3. Dump and compare SRAT/SLIT/MADT against known-good firmware version.\n4. If mismatch is firmware-induced, pin workload placement conservatively until patched firmware is deployed.\n\n### 3) Secure Boot-enabled hosts fail module load\n1. Confirm Secure Boot state and key enrollment (`mokutil --sb-state`).\n2. Inspect kernel logs for signature rejection.\n3. Verify module signing policy and keys (MOK/db path).\n4. Re-sign/re-enroll keys or adjust trusted key chain via approved process.\n\n### 4) Redfish automation works on one vendor, fails on another\n1. Compare baseline schema and OEM extension usage.\n2. Validate auth/session semantics and action targets per vendor docs.\n3. Add compatibility abstraction and contract tests per platform generation.\n\n### 5) Random performance regression after firmware rollout\n1. Diff BIOS settings against pre-rollout baseline.\n2. Check memory speed training result, NUMA mode, PCIe downtraining, C-state/Turbo policy.\n3. Validate SR-IOV/IOMMU and ACPI-exposed topology did not change unexpectedly.\n\n## Observability\nHigh-signal platform checks:\n\n```bash\n# UEFI / boot configuration\nefibootmgr -v\nls /sys/firmware/efi/efivars\n\n# ACPI / topology sanity\nacpidump > acpi.dat\nlscpu\nnumactl --hardware\ndmesg | grep -i -E 'acpi|efi'\n\n# IPMI / BMC health\nipmitool mc info\nipmitool chassis status\nipmitool sdr list\nipmitool sel elist\n\n# Firmware inventory/update state\nfwupdmgr get-devices\nfwupdmgr get-updates\n```\n\nRedfish probes:\n\n```bash\ncurl -k -u user:pass https://<bmc>/redfish/v1/Managers\ncurl -k -u user:pass https://<bmc>/redfish/v1/Systems\ncurl -k -u user:pass https://<bmc>/redfish/v1/UpdateService\n```\n\nInterpretation notes:\n\n- always correlate host logs with BMC SEL for full failure timeline.\n- a \"healthy\" host OS view can hide underlying BMC or firmware degradation.\n\n## References\n- UEFI and ACPI specifications (UEFI Forum): https://uefi.org/specifications\n- DMTF Redfish standards portal: https://www.dmtf.org/standards/redfish\n- IPMI v2.0 specification (Intel-hosted copy): https://www.intel.com/content/www/us/en/products/docs/servers/ipmi/ipmi-second-gen-interface-spec-v2-rev1-1.html\n- `ipmitool` project/documentation: https://github.com/ipmitool/ipmitool\n- Linux UEFI EFI-stub documentation: https://docs.kernel.org/admin-guide/efi-stub.html\n- `fwupd` / LVFS project: https://fwupd.org/\n- Trusted Computing Group specifications portal: https://trustedcomputinggroup.org/\n- `efibootmgr` project and usage reference: https://github.com/rhboot/efibootmgr and https://www.mankier.com/8/efibootmgr\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Firmware and Platform on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Firmware and Platform is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Firmware and Platform is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-uefi-and-bios",
+      "title": "1) UEFI and BIOS",
+      "level": 3
+    },
+    {
+      "id": "2-acpi-advanced-configuration-and-power-interface",
+      "title": "2) ACPI (Advanced Configuration and Power Interface)",
+      "level": 3
+    },
+    {
+      "id": "3-bmc-baseboard-management-controller",
+      "title": "3) BMC (Baseboard Management Controller)",
+      "level": 3
+    },
+    {
+      "id": "4-ipmi-and-out-of-band-management",
+      "title": "4) IPMI and out-of-band management",
+      "level": 3
+    },
+    {
+      "id": "5-redfish-api",
+      "title": "5) Redfish API",
+      "level": 3
+    },
+    {
+      "id": "6-secure-boot",
+      "title": "6) Secure Boot",
+      "level": 3
+    },
+    {
+      "id": "7-hardware-attestation-and-root-of-trust",
+      "title": "7) Hardware attestation and root of trust",
+      "level": 3
+    },
+    {
+      "id": "8-firmware-update-operations",
+      "title": "8) Firmware update operations",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-node-unreachable-after-bios-update",
+      "title": "1) Node unreachable after BIOS update",
+      "level": 3
+    },
+    {
+      "id": "2-os-numa-topology-suddenly-wrong",
+      "title": "2) OS NUMA topology suddenly wrong",
+      "level": 3
+    },
+    {
+      "id": "3-secure-boot-enabled-hosts-fail-module-load",
+      "title": "3) Secure Boot-enabled hosts fail module load",
+      "level": 3
+    },
+    {
+      "id": "4-redfish-automation-works-on-one-vendor-fails-on-another",
+      "title": "4) Redfish automation works on one vendor, fails on another",
+      "level": 3
+    },
+    {
+      "id": "5-random-performance-regression-after-firmware-rollout",
+      "title": "5) Random performance regression after firmware rollout",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

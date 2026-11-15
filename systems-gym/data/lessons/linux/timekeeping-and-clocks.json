@@ -1,0 +1,41 @@
+{
+  "id": "linux-timekeeping-and-clocks",
+  "topic": "linux",
+  "pageId": "linux/timekeeping-and-clocks",
+  "pagePath": "linux/timekeeping-and-clocks.md",
+  "title": "Timekeeping and Clocks",
+  "estimatedDuration": "9m",
+  "script": "Here is something that trips up even experienced engineers: you write a timeout, set it for 30 seconds, test it, it works perfectly. Then one night in production, a lease expires 200 milliseconds early, a distributed lock breaks, two writers collide, and you lose data. Or a benchmark that was rock-solid on your dev box produces wildly inconsistent numbers on a production host. Both bugs have the same root cause. It is not networking, not scheduling, not application logic. It is clock selection. The engineer picked the wrong clock.\n\nLinux exposes several clocks because the word time means different things depending on what question you are asking. There are really two fundamental questions. First: what time is it right now, in a way that humans and other systems agree on? That is wall-clock time. Second: how much time has elapsed since some reference point? That is monotonic time. They sound similar, but the difference comes down to one thing: what happens when someone adjusts the clock.\n\nWall-clock time, CLOCK_REALTIME, is the clock your NTP or PTP daemon constantly disciplines. It gets nudged, slewed, and sometimes stepped to stay aligned with a reference source. That means it can jump forward or backward while your code is in the middle of measuring an interval. Imagine you grab CLOCK_REALTIME as start, do some work, grab it again as end, and subtract. If NTP stepped the clock backward by one second during your work, your elapsed time comes out negative. If it stepped forward, your elapsed time includes a phantom second that had nothing to do with your application. For log timestamps, this is fine. For a timeout, a lease, or a benchmark, it is a bug waiting to happen.\n\nCLOCK_MONOTONIC solves this. It only moves forward. It is not affected by NTP steps or admin clock changes. When you need to measure how long something took or fire a timeout after exactly 30 seconds, monotonic is correct. There is also CLOCK_MONOTONIC_RAW, which ignores even the gradual frequency adjustments NTP applies, useful for hardware-level benchmarking. But for general application use, plain CLOCK_MONOTONIC is what you want.\n\nSo here is the rule. Wall time for timestamps that need to agree with the outside world. Monotonic time for durations, deadlines, and timeouts. If you remember nothing else, remember that rule, because violating it is the single most common timekeeping bug in production systems.\n\nNow let us go deeper, because the clock you choose is only half the story. The other half is where that clock comes from in hardware and how expensive it is to read.\n\nEvery clock_gettime call consults a hardware counter. On modern x86 systems, the preferred source is the TSC, the Time Stamp Counter. On modern processors the TSC is invariant, ticking at the same rate regardless of CPU frequency scaling. When the kernel trusts the TSC, it serves clock_gettime through the vDSO, a small page of kernel code mapped into every process. The C library calls into the vDSO, reads the TSC directly in userspace, and returns. No syscall, no context switch. Cost: roughly 20 to 40 nanoseconds.\n\nBut if the kernel does not trust the TSC, maybe because you are on older hardware or in a VM with imperfect TSC virtualization, it falls back to HPET or the ACPI PM timer. These use memory-mapped IO, meaning every read is a real trip to the hardware. A single HPET read costs 500 nanoseconds to over a microsecond. That is 25 to 50 times slower.\n\nThis matters enormously for benchmarking. If you are running a microbenchmark that timestamps in a tight loop on a host using HPET, your timing overhead may exceed the thing you are measuring. You will see noise that looks like application variance but is actually clock-read cost. Check your clocksource at /sys/devices/system/clocksource/clocksource0/current_clocksource. If it does not say tsc, investigate.\n\nThe last piece is what happens when time sync actively adjusts the clock while your application runs. Slewing gradually speeds up or slows down the clock rate to close a gap. The clock never jumps, just runs slightly fast or slow. Most applications never notice. Stepping makes an immediate jump, and stepping is violent. A step can make CLOCK_REALTIME jump by hundreds of milliseconds or seconds.\n\nThis brings us back to the scenario from the start. A distributed lock with a 30-second lease measured against wall time. NTP steps the clock forward by 200 milliseconds. The lease appears to have 200 milliseconds less remaining than it actually does. The holder releases early. Another node acquires. Now two nodes believe they hold the lock and your mutual exclusion guarantee is gone. The fix: monotonic time. It is immune to steps because it tracks elapsed time from an arbitrary point, not wall time.\n\nLet me leave you with a diagnostic checklist. When timing or distributed coordination looks wrong, check three things. First, which clock ID is the application using? If it is CLOCK_REALTIME for durations, that is your bug. Second, what clocksource is the host using? If it is not TSC, timing reads may distort measurements. Third, is the time sync daemon stepping? Check NTP or PTP logs for step events that coincide with the anomaly. Those three checks resolve most timekeeping incidents before you ever look at network traces or scheduler latency.",
+  "sections": [
+    {
+      "title": "The Clock Selection Bug",
+      "text": "Lease expiration, data loss, inconsistent benchmarks. These look like networking or application bugs but trace back to picking the wrong Linux clock. Understanding what time actually means is the first step.",
+      "startPercent": 0
+    },
+    {
+      "title": "Wall Time Versus Monotonic Time",
+      "text": "CLOCK_REALTIME answers what time is it and can jump under NTP discipline. CLOCK_MONOTONIC answers how long has it been and only moves forward. Wall time for timestamps, monotonic for durations. That is the rule.",
+      "startPercent": 12
+    },
+    {
+      "title": "The Rule To Remember",
+      "text": "Wall time for timestamps that agree with the outside world. Monotonic time for durations, deadlines, and timeouts. Violating this is the single most common timekeeping bug in production.",
+      "startPercent": 28
+    },
+    {
+      "title": "Clocksources And The Cost Of Reading Time",
+      "text": "TSC reads via vDSO cost 20 to 40 nanoseconds with no syscall. HPET fallback costs 500 nanoseconds or more. A 25x difference that can make your benchmark measure clock overhead instead of application performance.",
+      "startPercent": 40
+    },
+    {
+      "title": "Slew Versus Step And Why Steps Break Things",
+      "text": "Slewing gently adjusts clock rate. Stepping jumps instantly. A 200 millisecond step can make a 30-second lease expire early, breaking distributed locks. Monotonic time is immune because it does not track wall time.",
+      "startPercent": 62
+    },
+    {
+      "title": "The Diagnostic Checklist",
+      "text": "When timing looks wrong, check three things: which clock ID the application uses, what clocksource the host reports, and whether the time sync daemon is stepping. These three checks resolve most timekeeping incidents.",
+      "startPercent": 82
+    }
+  ]
+}

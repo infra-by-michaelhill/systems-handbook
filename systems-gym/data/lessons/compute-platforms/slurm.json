@@ -1,0 +1,51 @@
+{
+  "id": "compute-platforms-slurm",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm",
+  "pagePath": "compute-platforms/slurm.md",
+  "title": "Slurm",
+  "estimatedDuration": "16m",
+  "script": "A researcher messages you: their 256-GPU job has been pending for six hours, sinfo shows free GPUs, and they want to know why the scheduler is broken. That question is going to come up more than almost any other question in your career on a GPU cluster, and the answer is almost never that the scheduler is broken. The answer lives in the gap between what the user sees — aggregate free resources — and what the scheduler sees — shape, policy, priority, topology, and node health interacting simultaneously. Slurm is the system that manages that gap, and understanding it as a control-plane coordinator rather than a job queue is the first and most important shift.\n\nSlurm has four components, and they fail in different ways that matter operationally. slurmctld is the controller. It maintains cluster, job, and node state, runs scheduling and backfill logic, and handles submission and placement RPCs. It is the brain. slurmd runs on each compute node — it starts and stops job steps, reports node and job state, and enforces local execution policy including cgroup integration. slurmstepd is created for each job step and manages the process tree, I/O forwarding, signal handling, and cleanup. slurmdbd is the accounting daemon — it writes historical usage, associations, and fairshare inputs to a database. Here is the key operational insight: slurmdbd can fail without immediately stopping running jobs, because it is not in the immediate scheduling critical path. slurmctld failure blocks new scheduling decisions but running jobs usually continue on their nodes. That separation means a cluster can look half alive during a controller event — existing work proceeds, but the expensive capability, correct admission of new work, is degraded.\n\nThe submission and execution path tells you where to look when things go wrong. sbatch submits a script and metadata. slurmctld assigns a job ID and transitions it to PENDING with a reason code. The scheduler loop picks runnable jobs by priority and fit. When an allocation is granted, prolog hooks run on the target nodes. slurmd starts the job script. srun steps launch slurmstepd to manage tasks. On completion, epilog hooks run, resources are released, and accounting updates are written. Every stage in that chain is a potential failure boundary, and the pending reason code is the fastest clue about which stage is saying no.\n\nPending reasons are the Rosetta Stone of Slurm debugging. Resources means no valid fit exists for the requested shape right now — check node-level availability, not aggregate free count. Priority means other jobs are ahead in the queue — use sprio to see which priority terms dominate and sshare to see fairshare position. Dependency means the job is blocked by upstream job completion. QOSMaxJobsPerUser or account caps mean governance policy is the limiter. ReqNodeNotAvail means required nodes are down, drained, reserved, or filtered. Each reason points to a completely different subsystem. Treating them all as generic scheduling failure is the most common diagnostic mistake.\n\nThe scheduling mechanics themselves are a layered policy engine. Multifactor priority combines weighted terms — age, fairshare, QOS, partition, and job size. The practical outcome depends on the weights and normalization, not just raw values. Fairshare tracks historical consumption relative to entitlement and applies decay over a configured horizon, preventing any single user or account from monopolizing capacity long-term. Backfill reserves resources for high-priority blocked jobs and allows lower-priority jobs that can finish before the reservation window opens. But backfill is acutely sensitive to walltime accuracy. When users request 48 hours for 2-hour jobs, the scheduler cannot identify safe backfill windows because it believes those slots will be occupied for two days.\n\nPartitions, QOS, and reservations layer additional policy on top. A partition is a node set plus policy boundary. QOS adds layered constraints and priority controls. Reservations are time-bounded dedicated resource carve-outs. Common hidden blockers include partition MaxNodes and MaxTime limits, QOS caps per user or account, and nodes that appear idle but are reserved for future windows. When a user says nodes are free and their job is not running, the scheduler may be seeing a completely different picture because of these policy layers.\n\nFor GPU-distributed training, Slurm intersects with MPI and NCCL in ways that create specific operational challenges. srun can serve as the MPI launcher with PMI or PMIx integration. Environment selection influences the communication path — variables like NCCL_IB_HCA, NCCL_SOCKET_IFNAME, and NCCL_DEBUG. Node loss during a tightly coupled run usually terminates the entire step or job because MPI semantics are all-or-nothing.\n\nProlog and epilog hooks are high-leverage extension points that frequently become hidden failure sources. They handle GPU reset or validation, scratch setup and cleanup, quota and policy checks. HealthCheckProgram can automatically drain unhealthy nodes. But misbehaving hooks — a prolog that times out, an epilog that fails to clean up GPU state, a health check that is too aggressive — are a common source of start delays and false job failures. When jobs have allocations but nothing progresses, the prolog is one of the first places to inspect.\n\nThe on-call triage pattern for Slurm is built around reading the pending reason first, then using the right command for the right state plane. squeue shows live queue state. sacct shows historical accounting. sprio shows priority composition. sshare shows fairshare position. scontrol shows the raw controller view of jobs, nodes, reservations, and partitions. sinfo shows node state. The common mistake is using squeue for everything, which is like using only one dashboard to diagnose a multi-layer system. Each command reveals a different subsystem, and choosing the right one is part of the diagnostic skill.\n\nThe 256-GPU job from the opening? Check the requested shape — gpus-per-node, memory, constraints — against node-level availability, not aggregate free count. Check reservations and drained nodes reducing the effective pool. Validate topology and feature constraints. Check sprio for priority position and sshare for fairshare debt. One of those will explain why the scheduler is not broken — it is doing exactly what its policy configuration tells it to do.",
+  "sections": [
+    {
+      "title": "Slurm Is A Control-Plane Coordinator",
+      "text": "Slurm manages the gap between aggregate free resources and actual schedulable capacity. Understanding it as a policy engine, not a job queue, is the first shift.",
+      "startPercent": 0
+    },
+    {
+      "title": "Four Components That Fail Differently",
+      "text": "slurmctld, slurmd, slurmstepd, and slurmdbd have different failure impacts. The controller can fail while running jobs continue, creating a half-alive cluster.",
+      "startPercent": 10
+    },
+    {
+      "title": "The Submission And Execution Chain",
+      "text": "From sbatch to prolog to slurmstepd to epilog, every stage is a potential failure boundary. The pending reason code is the fastest clue about which stage said no.",
+      "startPercent": 22
+    },
+    {
+      "title": "Pending Reasons Are The Rosetta Stone",
+      "text": "Resources, Priority, Dependency, QOS caps, and ReqNodeNotAvail each point to a different subsystem. Treating them as generic failure is the most common diagnostic mistake.",
+      "startPercent": 34
+    },
+    {
+      "title": "Layered Policy: Priority, Fairshare, Backfill",
+      "text": "Multifactor priority, fairshare with decay, and walltime-sensitive backfill create a scheduling engine where small policy changes shift cluster behavior dramatically.",
+      "startPercent": 48
+    },
+    {
+      "title": "Partitions, QOS, And Hidden Blockers",
+      "text": "Partition limits, QOS caps, and reservations create a different schedulable picture than sinfo shows. Idle-looking nodes may be reserved or policy-excluded.",
+      "startPercent": 62
+    },
+    {
+      "title": "Hooks As Hidden Failure Sources",
+      "text": "Prolog, epilog, and health check scripts are high-leverage extension points that frequently become hidden causes of start delays and false job failures.",
+      "startPercent": 76
+    },
+    {
+      "title": "Triage By Command, Not By Guessing",
+      "text": "squeue, sacct, sprio, sshare, scontrol, and sinfo each reveal different state planes. Choosing the right command for the question is part of the diagnostic skill.",
+      "startPercent": 88
+    }
+  ]
+}

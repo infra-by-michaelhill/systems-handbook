@@ -1,0 +1,26 @@
+{
+  "id": "linux-processes-and-threads",
+  "topic": "linux",
+  "pageId": "linux/processes-and-threads",
+  "pagePath": "linux/processes-and-threads.md",
+  "title": "Processes and Threads",
+  "estimatedDuration": "7m",
+  "script": "Processes and threads are different ways of structuring execution and ownership in Linux. A process gives you an address space and a resource container. Threads give you multiple execution contexts inside that same address space.\n\nThat difference matters because failures and resource behavior follow it. Memory corruption inside one process can affect all threads. Descriptor tables, signal delivery, and scheduling behavior all reflect whether you are reasoning at process scope or thread scope. Fork, clone, and exec then become the major lifecycle transitions that change what is shared and what is replaced.\n\nOperationally, thread-heavy systems create different debugging shapes than process-heavy systems. Lock contention, scheduler delay, runaway thread count, and poor affinity become common issues. Process models bring clearer isolation but higher coordination and startup cost.\n\nThe practical lesson is to understand what is shared, what is private, and what the kernel schedules. That turns process trees, thread dumps, and lifecycle bugs into something concrete instead of something mystical.",
+  "sections": [
+    {
+      "title": "Address Space Versus Execution Context",
+      "text": "Processes define ownership and isolation boundaries, while threads define parallel execution within those boundaries.",
+      "startPercent": 0
+    },
+    {
+      "title": "Sharing Drives Failure Shape",
+      "text": "Descriptors, memory, signals, and synchronization all behave differently once multiple threads share one process image.",
+      "startPercent": 36
+    },
+    {
+      "title": "Reason About What The Kernel Schedules",
+      "text": "Production debugging becomes easier when you know exactly what is shared, what is private, and what unit the scheduler is actually running.",
+      "startPercent": 72
+    }
+  ]
+}

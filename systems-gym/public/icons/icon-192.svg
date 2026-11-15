@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-labelledby="title desc">
+  <title id="title">SysGym icon</title>
+  <desc id="desc">Dark square icon with the letters SG.</desc>
+  <rect width="192" height="192" rx="36" fill="#020617" />
+  <rect x="18" y="18" width="156" height="156" rx="28" fill="#0f172a" stroke="#38bdf8" stroke-width="4" />
+  <text x="96" y="112" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="64" font-weight="700" fill="#f8fafc">SG</text>
+</svg>

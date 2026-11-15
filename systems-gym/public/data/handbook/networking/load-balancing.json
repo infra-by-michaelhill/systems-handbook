@@ -1,0 +1,148 @@
+{
+  "id": "networking/load-balancing",
+  "topic": "networking",
+  "pageId": "networking/load-balancing",
+  "pagePath": "networking/load-balancing.md",
+  "title": "Load Balancing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "gRPC load is concentrated on two of 20 pods behind ECMP. Why does this happen, and how do you fix it without changing application code?",
+    "When is L4 load balancing objectively better than L7, even if it gives you less routing flexibility?",
+    "Why can DSR dramatically improve throughput for response-heavy workloads, and what hidden operational constraints come with it?",
+    "How do you choose between consistent hashing ring, rendezvous hashing, and Maglev for minimizing disruption during backend churn?",
+    "Why do healthy probes pass while user latency explodes, and which outlier signals should remove a backend early?",
+    "What is the safe drain sequence for Kubernetes pods behind multiple proxy layers to avoid reset storms?",
+    "How do sticky sessions interact with autoscaling and failure domains, and when should you remove affinity entirely?",
+    "Why can anycast load balancers improve global availability but still break long-lived TCP sessions during routing shifts?",
+    "A single L7 proxy tier is saturating before backends. Which measurements prove LB saturation versus backend saturation?",
+    "TLS offload CPU is your bottleneck at peak connection rate. Which architectural changes provide the highest leverage?"
+  ],
+  "rawMarkdown": "# Load Balancing\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. gRPC load is concentrated on two of 20 pods behind ECMP. Why does this happen, and how do you fix it without changing application code?\n2. When is L4 load balancing objectively better than L7, even if it gives you less routing flexibility?\n3. Why can DSR dramatically improve throughput for response-heavy workloads, and what hidden operational constraints come with it?\n4. How do you choose between consistent hashing ring, rendezvous hashing, and Maglev for minimizing disruption during backend churn?\n5. Why do healthy probes pass while user latency explodes, and which outlier signals should remove a backend early?\n6. What is the safe drain sequence for Kubernetes pods behind multiple proxy layers to avoid reset storms?\n7. How do sticky sessions interact with autoscaling and failure domains, and when should you remove affinity entirely?\n8. Why can anycast load balancers improve global availability but still break long-lived TCP sessions during routing shifts?\n9. A single L7 proxy tier is saturating before backends. Which measurements prove LB saturation versus backend saturation?\n10. TLS offload CPU is your bottleneck at peak connection rate. Which architectural changes provide the highest leverage?\n\n## Mental Model\nLoad balancing is placement plus state management.\n\n1. Placement chooses which backend handles a request/connection.\n2. State management decides where connection/session/protocol state lives.\n3. Failure handling determines how quickly traffic shifts when a backend degrades.\n\nThe key tradeoff:\n\n- L4 gives lower overhead and high throughput but little application awareness.\n- L7 gives rich routing and protocol control but adds hop cost, state, and operational complexity.\n\n## Control Flow / Architecture\nCommon traffic path patterns:\n\n1. L4/NAT proxy path: client -> LB (DNAT/SNAT/conntrack) -> backend -> LB -> client.\n2. DSR path: client -> LB (inbound only) -> backend -> client (direct return).\n3. L7 proxy path: client TCP/TLS terminates on LB; LB opens separate upstream connection(s) to backend pool.\n4. Anycast/GSLB path: global steering picks region/edge first, regional LB then picks backend.\n\nState placement:\n\n- Per-flow state can live in conntrack tables (L4 NAT) or in proxy process memory (L7).\n- Session/state affinity decisions determine failure blast radius and rebalance behavior.\n\n## Internal Mechanics\n### 1) Load balancing layers\nL3/L4 load balancing:\n\n- routes/forwards using IP and port tuples.\n- no payload/header semantics beyond transport fields.\n- very fast data plane; can be mostly stateless depending mode.\n- common targets are `10^5-10^6+` concurrent connections with added hop cost in the low-microsecond class when the dataplane stays simple.\n\nL7 load balancing:\n\n- terminates transport session, parses protocol metadata (HTTP headers, gRPC method, URL path, cookies).\n- routes per request/stream rather than per TCP connection.\n- higher flexibility with higher CPU/memory overhead.\n- practical costs are often `~100 us` to low-`ms` class added latency plus lower concurrent-connection scale than a comparable L4 dataplane.\n\nWhen each is appropriate:\n\n- L4: cache/database clusters, high-throughput low-latency service meshes with uniform backend behavior.\n- L7: HTTP APIs, gRPC, WebSocket, canary/A-B routing, header-based policy.\n\n### 2) L4 load balancing approaches\nDNAT (stateful NAT LB):\n\n- destination IP/port rewritten to selected backend.\n- reply path often requires SNAT/conntrack symmetry.\n- practical scaling is constrained by conntrack capacity and per-flow state.\n\nDSR (Direct Server Return):\n\n- LB handles inbound selection only.\n- backend returns response directly to client, bypassing LB on egress.\n- excellent for asymmetric workloads (large responses) because outbound does not consume LB bandwidth.\n- backend typically needs VIP ownership/acceptance on loopback/secondary interface, with no source NAT on return path.\n\nIP-in-IP / GRE for DSR:\n\n- LB encapsulates packet to real server.\n- server decapsulates and emits direct response to client.\n- avoids strict shared-L2 requirements and can cross routed domains.\n\nECMP + stateless LB:\n\n- route hash determines backend/next-hop.\n- works best when backend tier is stateless or independently stateful per node.\n- Maglev-style table mapping can preserve affinity while reducing remap on pool changes.\n\n### 3) Consistent hashing\nWhy modulo hashing fails:\n\n- `hash(key) % N` remaps most keys whenever `N` changes.\n- pool scale events or failures break affinity and cause cache/session churn.\n\nConsistent hashing ring:\n\n- map backends to positions on a ring.\n- key maps to first backend clockwise.\n- adding/removing one backend remaps roughly `1/N` keyspace instead of near-total remap.\n\nRendezvous (HRW) hashing:\n\n- compute score for each backend per key; pick highest score.\n- deterministic and low-disruption on membership change.\n- simple to implement without maintaining ring structures.\n\nMaglev hashing:\n\n- permutation/table-based mapping built for high-speed L4 load balancers.\n- produces near-uniform spread and low churn under backend failures.\n- commonly paired with ECMP/anycast frontend designs.\n\nVirtual nodes:\n\n- multiple points per backend improve balance when backend weights/capacities are non-uniform.\n\n### 4) L7 load balancing\nConnection lifecycle:\n\n- LB terminates downstream client connection.\n- LB opens/maintains separate upstream connections to backends.\n- effectively two independent transport sessions per proxied flow.\n\nConnection pooling:\n\n- proxy reuses persistent upstream connections.\n- critical for reducing handshake overhead and for HTTP/2 multiplexing efficiency.\n\nProtocol-specific behavior:\n\n- HTTP/1.1: balancing often appears connection/request coupled.\n- HTTP/2 and gRPC: many streams multiplex over one TCP connection; connection-level balancing is insufficient.\n- L7 termination is required to rebalance at request/stream level for gRPC/H2.\n\nHeader/method routing:\n\n- host/path/header/gRPC method based policy supports canaries, version routing, tenancy, and targeted failover.\n\n### 5) Health checking\nPassive checks:\n\n- infer backend health from observed real traffic errors/timeouts.\n- low extra load, but detection can lag under sparse traffic.\n\nActive checks:\n\n- independent probes per backend.\n- common forms: TCP connect, HTTP status/path, gRPC health protocol.\n\nKey parameters:\n\n- interval\n- timeout\n- healthy threshold (consecutive passes)\n- unhealthy threshold (consecutive failures)\n\nWhat checks miss:\n\n- backend reachable but degraded (high latency, dependency failure, disk-full, partial threadpool starvation).\n- add outlier detection (latency/error-rate based ejection) to complement binary health.\n\nCascading failure pattern:\n\n- failed backend removed -> extra load on survivors -> survivors degrade/fail -> repeated eviction.\n- mitigations: circuit breakers, concurrency limits, slow-start reintroduction, load-shedding.\n\n### 6) Session affinity (sticky sessions)\nWhy affinity exists:\n\n- application stores user/session state locally.\n- repeat requests must hit same backend for correctness/performance.\n\nCookie affinity:\n\n- LB injects backend identity token.\n- subsequent requests route by cookie key.\n\nIP-hash affinity:\n\n- backend chosen from client IP hash.\n- breaks under CGNAT/proxies where many users share one source IP.\n\nOperational risk:\n\n- backend loss invalidates many sticky sessions at once.\n- choose between session migration, graceful drain, or redesign toward externalized/shared session state.\n\n### 7) Connection draining\nPurpose:\n\n- remove backend without breaking in-flight work.\n\nDrain lifecycle:\n\n1. Mark backend as draining.\n2. Stop assigning new connections/requests.\n3. Let active sessions complete within timeout.\n4. Force close remaining long-tail connections after deadline.\n5. Remove backend from pool.\n\nDrain timeout:\n\n- must exceed longest expected request/stream lifetime or you convert graceful drain into hard reset.\n- common drain windows are `30-300s`, but long-lived gRPC streams, WebSockets, and uploads often need materially longer values.\n\nKubernetes specifics:\n\n- `preStop` hook plus `terminationGracePeriodSeconds` define app-side drain window.\n- endpoint removal propagation through kube-proxy/Envoy is not instantaneous.\n- race: pod exits before all data planes stop sending traffic.\n- mitigation: fail readiness first, delay process exit, and keep grace window > propagation delay + max request time.\n\n### 8) Anycast and global load balancing\nAnycast LB:\n\n- many LB nodes advertise one VIP.\n- clients reach nearest healthy site, avoiding central choke points.\n\nGeoDNS:\n\n- DNS answer varies by resolver geography/policy.\n- coarse steering compared to anycast, but can fail over quickly with low TTL.\n\nGSLB:\n\n- combines DNS steering with health and latency signals across regions.\n- typical for active-active multi-region services.\n- policy can optimize for latency, capacity, regulatory boundaries, or failover posture.\n\n### 9) Common load-balancing failure patterns\n- Thundering herd after backend restart: all instances cold, cache miss storms; mitigate with slow-start and staged re-entry.\n- Asymmetric load under ECMP: hash imbalance and elephant connections; mitigate with weighted ECMP or L7 request balancing.\n- Health checks pass but user path degraded: add latency-sensitive outlier ejection.\n- LB bottleneck: proxy tier saturates CPU, file descriptors, or NIC queues before backend tier.\n- TLS offload bottleneck: handshake-heavy traffic dominates CPU; mitigate with session resumption, connection reuse, and hardware acceleration.\n\n## Operational Relevance\n- Load balancing policy directly determines p99 latency, failure blast radius, and recovery behavior.\n- Wrong state placement (conntrack/proxy/session) turns routine node churn into user-visible outages.\n- For multiplexed protocols (H2/gRPC), request-level balancing and outlier handling matter more than raw connection count.\n- Global availability depends on coordinated regional steering (anycast/GSLB) and local drain discipline.\n\n## Debugging / Failure Scenarios\n### 1) gRPC load concentrated on a few pods\n1. Verify balancing mode is connection-level versus request/stream-level.\n2. Check whether H2 long-lived connections pin many streams to few backends.\n3. Enable/validate L7 stream-aware LB policy and upstream connection pool settings.\n4. Add outlier ejection and slow-start for rejoining endpoints.\n\n### 2) Frequent resets during deployment rollouts\n1. Confirm backend drain sequence and timeout versus max in-flight request duration.\n2. Check Kubernetes endpoint propagation delay versus pod termination timing.\n3. Verify readiness transitions occur before process shutdown.\n4. Correlate reset spikes with backend removal/addition timestamps.\n\n### 3) Healthy probes, bad user latency\n1. Compare active probe latency to real request latency percentile.\n2. Inspect backend dependency health (DB/cache) and saturation.\n3. Enable passive failure/outlier detection with latency thresholds.\n4. Check queue depth and upstream connection reuse behavior.\n\n### 4) L4 NAT LB dropping new connections\n1. Check conntrack occupancy and insertion failure counters.\n2. Inspect SNAT port exhaustion and timeout tuning.\n3. Verify return-path symmetry to preserve conntrack state ownership.\n4. Scale horizontally or shard flows by source prefix/mark.\n\n### 5) Anycast regional failover instability\n1. Validate route announcements/withdrawals and BGP convergence timing.\n2. Compare per-region LB load and error rate after failover.\n3. Ensure session-affinity and retry policy are region-aware.\n4. Confirm long-lived TCP traffic is not assumed anycast-stable across path shifts.\n\n## Observability\nHigh-signal checks:\n\n```bash\n# Socket and queue pressure on LB nodes\nss -s\nss -tnp state established '( sport = :443 or sport = :80 )'\n\n# NIC and packet/drop counters\nip -s link\nethtool -S <iface>\n\n# Conntrack/NAT state (L4 NAT mode)\nconntrack -S\ncat /proc/sys/net/netfilter/nf_conntrack_count\ncat /proc/sys/net/netfilter/nf_conntrack_max\nipvsadm -L --stats\n\n# Kubernetes endpoint/drain visibility\nkubectl get endpoints,endpointslices -n <ns> <service>\nkubectl describe pod <pod> -n <ns>\n\n# Envoy / HAProxy examples\ncurl -s http://127.0.0.1:9901/clusters\ncurl -s http://127.0.0.1:9901/stats | grep -E 'upstream_rq_(5xx|timeout)|outlier|cx_'\necho \"show stat\" | socat - /run/haproxy/admin.sock\n```\n\nMetrics to alert on:\n\n1. Backend skew (requests/connections per backend distribution).\n2. LB saturation (CPU, listener backlog, open connections, upstream queue depth).\n3. Health-state churn rate (flap frequency).\n4. Drain-related reset/error spikes during rollouts.\n5. TLS handshake rate and handshake failure/latency.\n\n## References\n- Maglev paper (Google, 2016): https://research.google/pubs/pub44824/\n- HAProxy documentation: https://www.haproxy.org/#docs\n- Envoy load balancing architecture: https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancing\n- NGINX load balancing documentation: https://nginx.org/en/docs/http/load_balancing.html\n- RFC 2992 (ECMP analysis): https://www.rfc-editor.org/rfc/rfc2992\n- Consistent Hashing (Karger et al., 1997): https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf\n- Rendezvous hashing (HRW overview): https://en.wikipedia.org/wiki/Rendezvous_hashing\n- Kubernetes Services documentation: https://kubernetes.io/docs/concepts/services-networking/service/\n- Kubernetes EndpointSlice documentation: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/\n- Google SRE book, load balancing chapter: https://sre.google/sre-book/load-balancing-frontend/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Load Balancing on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Load Balancing is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Load Balancing is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-load-balancing-layers",
+      "title": "1) Load balancing layers",
+      "level": 3
+    },
+    {
+      "id": "2-l4-load-balancing-approaches",
+      "title": "2) L4 load balancing approaches",
+      "level": 3
+    },
+    {
+      "id": "3-consistent-hashing",
+      "title": "3) Consistent hashing",
+      "level": 3
+    },
+    {
+      "id": "4-l7-load-balancing",
+      "title": "4) L7 load balancing",
+      "level": 3
+    },
+    {
+      "id": "5-health-checking",
+      "title": "5) Health checking",
+      "level": 3
+    },
+    {
+      "id": "6-session-affinity-sticky-sessions",
+      "title": "6) Session affinity (sticky sessions)",
+      "level": 3
+    },
+    {
+      "id": "7-connection-draining",
+      "title": "7) Connection draining",
+      "level": 3
+    },
+    {
+      "id": "8-anycast-and-global-load-balancing",
+      "title": "8) Anycast and global load balancing",
+      "level": 3
+    },
+    {
+      "id": "9-common-load-balancing-failure-patterns",
+      "title": "9) Common load-balancing failure patterns",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-grpc-load-concentrated-on-a-few-pods",
+      "title": "1) gRPC load concentrated on a few pods",
+      "level": 3
+    },
+    {
+      "id": "2-frequent-resets-during-deployment-rollouts",
+      "title": "2) Frequent resets during deployment rollouts",
+      "level": 3
+    },
+    {
+      "id": "3-healthy-probes-bad-user-latency",
+      "title": "3) Healthy probes, bad user latency",
+      "level": 3
+    },
+    {
+      "id": "4-l4-nat-lb-dropping-new-connections",
+      "title": "4) L4 NAT LB dropping new connections",
+      "level": 3
+    },
+    {
+      "id": "5-anycast-regional-failover-instability",
+      "title": "5) Anycast regional failover instability",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

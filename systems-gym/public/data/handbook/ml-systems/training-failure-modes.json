@@ -1,0 +1,126 @@
+{
+  "id": "ml-systems/training-failure-modes",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/training-failure-modes",
+  "pagePath": "ml-systems/training-failure-modes.md",
+  "title": "Training Failure Modes",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/foundations.md",
+    "ml-systems/training-at-scale.md"
+  ],
+  "keyQuestions": [
+    "How do you distinguish numerical divergence from infrastructure failure in the first ten minutes of an incident?",
+    "Why do distributed training jobs often fail by hanging instead of exiting?",
+    "Which failures should trigger restart from checkpoint, and which indicate the run itself is invalid?",
+    "How do data pipeline, checkpoint store, and collective fabric failures present differently?",
+    "Why can a single flaky node waste days of aggregate compute across repeated restarts?",
+    "What is the operational meaning of NaNs, XID errors, stragglers, and checkpoint corruption?",
+    "How do you decide whether to continue, rollback, or abandon a run after partial failure?",
+    "Which signals best predict expensive late-stage training failures?"
+  ],
+  "rawMarkdown": "# Training Failure Modes\n\n## Key Questions\n1. How do you distinguish numerical divergence from infrastructure failure in the first ten minutes of an incident?\n2. Why do distributed training jobs often fail by hanging instead of exiting?\n3. Which failures should trigger restart from checkpoint, and which indicate the run itself is invalid?\n4. How do data pipeline, checkpoint store, and collective fabric failures present differently?\n5. Why can a single flaky node waste days of aggregate compute across repeated restarts?\n6. What is the operational meaning of NaNs, XID errors, stragglers, and checkpoint corruption?\n7. How do you decide whether to continue, rollback, or abandon a run after partial failure?\n8. Which signals best predict expensive late-stage training failures?\n\n## Mental Model\nTraining failures split into four classes: numerical, infrastructure, orchestration, and state-management failures. The hard part is that they can look similar at the surface: stalled steps, rising latency, or bad loss curves. The goal is to classify the failure quickly enough to avoid wasting more compute on a run that cannot recover cleanly.\n\nFleet anchor:\n\n- at `1000+` GPU scale, hardware incidents are routine rather than exceptional\n- at `4096` GPUs, mean time between job interruptions can fall below a few hours unless the platform aggressively quarantines bad nodes\n\n## Control Flow / Architecture\nTraining control loop:\n\n1. load data\n2. execute forward and backward\n3. synchronize gradients or parameters\n4. update optimizer state\n5. checkpoint periodically\n6. repeat under scheduler and cluster supervision\n\nFailure can enter at:\n- runtime or kernel\n- fabric and collective layer\n- storage/checkpoint path\n- scheduler or controller\n- model numerics and optimizer\n\n## Internal Mechanics\n### Numerical failures\nSignals:\n- NaN or Inf loss\n- exploding gradient norm\n- repeated overflow or scale collapse\n- loss spike with no recovery\n\nHigh-signal threshold:\n\n- gradient norm above `~10x` the rolling average is often an early-warning signal that divergence is developing before the loss fully explodes\n\nThese usually indicate:\n- unstable hyperparameters\n- precision or scaling issue\n- bad batch or corrupted data\n- model implementation bug\n\n### Infrastructure failures\nSignals:\n- XID or GPU reset\n- ECC or memory errors\n- IB or Ethernet error counters\n- node reboot or kernel panic\n- device disappearing mid-step\n\nFirst checks:\n\n```bash\nnvidia-smi -q\ndmesg | grep -i xid\n```\n\nThese usually warrant restart or node quarantine, not tuning.\n\n### Collective and straggler failures\nSignals:\n- one rank consistently late\n- NCCL timeout or communicator abort\n- steps hanging at synchronization barrier\n\nLikely branches:\n- fabric degradation\n- topology mismatch\n- CPU or I/O jitter on one rank\n- dead rank hidden by poor timeout settings\n\n### State-management failures\nSignals:\n- checkpoint write stalls\n- restore mismatch\n- optimizer state corruption\n- resumed run diverges immediately\n\nThese are especially expensive because they often appear late in a run after many hours of compute.\n\n### Recovery strategy\n- Restart from last good checkpoint:\n  - hardware or transient infrastructure issue\n- Retry on same checkpoint with mitigations:\n  - scheduler or queue interruption\n- Roll back code or config:\n  - rollout-induced regression\n- Abandon run and investigate:\n  - irrecoverable numerical corruption or invalid data\n\n## Operational Relevance\n- Failure classification determines whether to save or stop spending compute.\n- Checkpoint validation is as important as checkpoint existence.\n- Repeated restarts on marginal nodes are hidden capacity loss and should be treated like an ongoing incident.\n- AI platform teams need common language for “recoverable failure” versus “invalid run” or they waste time in loops that never converge.\n\n## Debugging / Failure Scenarios\n### Scenario: run hangs with no obvious error\n- Check:\n  - last completed step\n  - per-rank barrier timing\n  - communicator state or timeout\n  - whether any rank exited or stalled in data loading\n\n### Scenario: NaNs appear after thousands of stable steps\n- More likely numerical overflow, bad data, or a late precision issue than an immediate hardware crash.\n- Check:\n  - recent gradient norm trend\n  - activation statistics around the first bad layer\n  - whether the same checkpoint reproduces the failure deterministically\n\n### Scenario: resume from checkpoint produces worse-than-random loss\n- Likely state mismatch:\n  - wrong checkpoint\n  - missing optimizer or RNG state\n  - data-order mismatch\n\n### Scenario: repeated node-local failures across different jobs\n- Quarantine node and inspect hardware or topology, not just the application.\n\n### Scenario: loss plateaus while validation stops improving\n- Suspect silent data corruption, bad gradients from one rank, or data-quality drift rather than healthy convergence.\n- Check:\n  - validation metrics against training loss\n  - ECC/XID history on suspect nodes\n  - per-rank gradient norm or loss contribution outliers\n\n## Observability\n- step time distribution\n- per-rank barrier skew\n- gradient norm and loss anomaly rate\n- checkpoint duration and failure count\n- restart count by root-cause class\n- XID, ECC, and fabric error counters\n- node failure recurrence\n\nHigh-signal evidence:\n- last successful checkpoint and restore test result\n- per-rank timeline around failure\n- hardware and fabric counters on suspect nodes\n\n## References\n- [ml-systems/training-at-scale.md](training-at-scale.md)\n- [hardware/hardware-observability.md](../hardware/hardware-observability.md)\n- [networking/rdma-and-hpc-fabric.md](../networking/rdma-and-hpc-fabric.md)\n- [compute-platforms/cluster-observability.md](../compute-platforms/cluster-observability.md)\n- [debugging/gpu-training-degradation.md](../debugging/gpu-training-degradation.md)\n\n## Labs\n- Design prompt: define the recovery policy for one training platform you operate, including which failure classes auto-restart, which quarantine hardware, and which invalidate the run entirely.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "numerical-failures",
+      "title": "Numerical failures",
+      "level": 3
+    },
+    {
+      "id": "infrastructure-failures",
+      "title": "Infrastructure failures",
+      "level": 3
+    },
+    {
+      "id": "collective-and-straggler-failures",
+      "title": "Collective and straggler failures",
+      "level": 3
+    },
+    {
+      "id": "state-management-failures",
+      "title": "State-management failures",
+      "level": 3
+    },
+    {
+      "id": "recovery-strategy",
+      "title": "Recovery strategy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-run-hangs-with-no-obvious-error",
+      "title": "Scenario: run hangs with no obvious error",
+      "level": 3
+    },
+    {
+      "id": "scenario-nans-appear-after-thousands-of-stable-steps",
+      "title": "Scenario: NaNs appear after thousands of stable steps",
+      "level": 3
+    },
+    {
+      "id": "scenario-resume-from-checkpoint-produces-worse-than-random-loss",
+      "title": "Scenario: resume from checkpoint produces worse-than-random loss",
+      "level": 3
+    },
+    {
+      "id": "scenario-repeated-node-local-failures-across-different-jobs",
+      "title": "Scenario: repeated node-local failures across different jobs",
+      "level": 3
+    },
+    {
+      "id": "scenario-loss-plateaus-while-validation-stops-improving",
+      "title": "Scenario: loss plateaus while validation stops improving",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

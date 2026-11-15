@@ -1,0 +1,142 @@
+{
+  "id": "hardware/hardware-observability",
+  "topic": "hardware",
+  "pageId": "hardware/hardware-observability",
+  "pagePath": "hardware/hardware-observability.md",
+  "title": "Hardware Observability",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "hardware/foundations.md"
+  ],
+  "keyQuestions": [
+    "An H100 node is being drained. Which signals tell you if the fault is GPU ECC, NVLink, PCIe, host DRAM, or motherboard power?",
+    "`turbostat` shows rising SMI count and latency jitter. What does that imply, and what do you inspect next?",
+    "How do you use PMU-derived IPC/CPI and cache/TLB miss rates to separate compute stalls from memory stalls?",
+    "When `perf` multiplexes counters, how much trust should you place in derived metrics, and when do you rerun with fewer events?",
+    "AER logs show recurrent correctable errors. Which patterns predict future hard failure versus benign noise?",
+    "How do you distinguish software memory corruption from real GPU HBM ECC degradation?",
+    "Why can node-level metrics look healthy while BMC SEL and MCE logs show imminent hardware failure?",
+    "How should scrape cadence and alert thresholds differ for slowly drifting hardware health vs bursty performance counters?",
+    "Which telemetry must be correlated to prove causation between throughput loss and thermal/power throttling?",
+    "How do you design a fleet pipeline that captures rare fatal events without drowning in low-value counter noise?"
+  ],
+  "rawMarkdown": "# Hardware Observability\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. An H100 node is being drained. Which signals tell you if the fault is GPU ECC, NVLink, PCIe, host DRAM, or motherboard power?\n2. `turbostat` shows rising SMI count and latency jitter. What does that imply, and what do you inspect next?\n3. How do you use PMU-derived IPC/CPI and cache/TLB miss rates to separate compute stalls from memory stalls?\n4. When `perf` multiplexes counters, how much trust should you place in derived metrics, and when do you rerun with fewer events?\n5. AER logs show recurrent correctable errors. Which patterns predict future hard failure versus benign noise?\n6. How do you distinguish software memory corruption from real GPU HBM ECC degradation?\n7. Why can node-level metrics look healthy while BMC SEL and MCE logs show imminent hardware failure?\n8. How should scrape cadence and alert thresholds differ for slowly drifting hardware health vs bursty performance counters?\n9. Which telemetry must be correlated to prove causation between throughput loss and thermal/power throttling?\n10. How do you design a fleet pipeline that captures rare fatal events without drowning in low-value counter noise?\n\n## Mental Model\nHardware observability has three planes:\n\n1. Performance counters (PMU/GPU PMU): quantify utilization and microarchitectural bottlenecks.\n2. Reliability/error telemetry (EDAC, MCE, AER, ECC/NVLink): detect component degradation and hard faults.\n3. Platform telemetry (BMC/IPMI/Redfish): monitor board-level thermals, power, and event history independent of OS health.\n\nEffective diagnosis requires cross-plane correlation. Single-source metrics are usually insufficient for root cause.\n\n## Control Flow / Architecture\nTypical observability flow:\n\n1. Hardware events are counted or logged in silicon/firmware subsystems.\n2. Kernel drivers expose data via sysfs, tracepoints, perf interfaces, or log channels.\n3. Tools (`perf`, `turbostat`, `dcgmi`, `ipmitool`, `rasdaemon`) collect and normalize signals.\n4. Exporters ship metrics/events into time-series storage and alerting systems.\n5. Fleet automation correlates hardware anomalies with workload outcomes (latency, throughput, node eviction).\n\nCritical distinction:\n\n- counters describe rate and behavior over intervals.\n- event logs describe discrete fault transitions with high forensic value.\n\n## Internal Mechanics\n### 1) Performance Monitoring Unit (PMU)\nPMU is hardware counter logic in CPU cores/uncore blocks for microarchitectural events.\n\nCommon events:\n\n- cycles, instructions retired\n- cache references/misses (L1/L2/L3 classes)\n- TLB misses\n- branch instructions/mispredictions\n- stall cycles/back-end/front-end pressure\n- uncore memory-controller transactions for DRAM bandwidth estimation\n\nAccess paths:\n\n- kernel interface: `perf_event_open(2)`\n- tools: `perf stat`, `perf record`, Intel VTune, AMD uProf\n\nMultiplexing caveat:\n\n- hardware has finite counter slots.\n- requesting more events than available causes time-multiplexing.\n- derived metrics gain sampling error; use `perf stat` scaling percentages and repeat runs.\n\nDerived metrics:\n\n- `IPC = instructions / cycles`\n  - `< 1.0` often indicates heavy stalls/latency limits.\n  - `> 3` can be strong for modern OoO server cores on suitable code.\n- `CPI = cycles / instructions = 1 / IPC`\n- cache miss rate: `cache-misses / cache-references`\n- memory bandwidth proxy:\n  - e.g. `perf stat -e uncore_imc/cas_count_read/,uncore_imc/cas_count_write/`\n  - convert CAS counts to bytes using memory controller semantics/platform docs, and cross-check with Intel MLC or AMD bandwidth tooling.\n\n### 2) MSRs (Model-Specific Registers)\nMSRs are privileged CPU registers for config/status/telemetry.\n\nAccess:\n\n- ring 0 only\n- `rdmsr`/`wrmsr` via `msr` kernel module\n- device files: `/dev/cpu/N/msr` (per-core instances)\n\nImportant Intel examples:\n\n- `IA32_PERF_STATUS (0x198)`: effective frequency/P-state info.\n- `IA32_THERM_STATUS (0x19C)`: thermal margin and throttle flags.\n- `MSR_PKG_ENERGY_STATUS (0x611)`: package energy counter (RAPL).\n- `IA32_FIXED_CTR0/1/2`: fixed counters for instructions, core cycles, reference cycles.\n- `MSR_SMI_COUNT (0x34)`: firmware SMI activity.\n\nTooling:\n\n- `turbostat` aggregates multiple MSRs into operator-friendly tables.\n- `rdmsr` for low-level validation and scripting.\n\n### 3) Hardware error detection: EDAC and MCE\nEDAC:\n\n- Linux subsystem for memory-controller error reporting.\n- exposes per-controller/channel correctable and uncorrectable counts.\n- sysfs root: `/sys/devices/system/edac/mc/`\n\nMCE:\n\n- CPU machine-check architecture reports uncorrectable hardware faults.\n- can be recoverable, containable, or fatal depending on source/severity.\n- fatal classes frequently lead to kernel oops/panic handling.\n\nSources include:\n\n- DRAM uncorrectable errors\n- CPU cache/internal logic faults\n- interconnect/PCIe-related hardware faults surfaced through machine check paths\n\nCollection tools:\n\n- `/dev/mcelog` interface (legacy path on older stacks)\n- `rasdaemon` (modern preferred)\n- `mcelog` (legacy environments)\n- `ras-mc-ctl`\n- vendor BMC health views (for DIMM fault localization)\n\nOperational pattern:\n\n- rising correctable errors are early warning.\n- uncorrectable events often trigger immediate workload drain or panic policy.\n\n### 4) PCIe AER (Advanced Error Reporting)\nAER is PCIe error telemetry/recovery support between devices, root complexes, and OS.\n\nError classes:\n\n- correctable: recovered in hardware/path, typically no immediate data loss.\n- uncorrectable non-fatal: transaction/device impact but potential recovery.\n- uncorrectable fatal: link/device reset or host intervention required.\n\nCommon error types:\n\n- ECRC issues\n- malformed TLP\n- receiver errors\n- surprise link down\n\nObservation:\n\n```bash\ndmesg | grep -iE 'aer|pcie'\nls /sys/bus/pci/devices/<BDF>/ | grep aer\n```\n\nFrequent root causes:\n\n- loose card/cable/retimer path\n- aging/failing endpoint\n- signal-integrity margin loss under temperature/load\n- power transients\n\n### 5) GPU hardware telemetry\nDCGM is NVIDIA's datacenter telemetry and health framework.\n\nField groups commonly used:\n\n- utilization and clocks\n- power and temperature\n- memory usage/bandwidth\n- PCIe/NVLink throughput and error counters\n- ECC counters and throttle reasons\n\nProfiling metrics (GPU PMU-derived):\n\n- SM activity\n- tensor core activity\n- DRAM bandwidth\n- PCIe/NVLink bandwidth\n\nECC semantics:\n\n- SBE: single-bit correctable errors; sustained increase is degradation signal.\n- DBE: double-bit uncorrectable errors; usually triggers GPU reset, job fail, or node drain.\n\nNVLink signals:\n\n- replay errors often indicate integrity/reliability issues.\n- fatal link errors require maintenance and possibly topology reroute/drain.\n\nTools:\n\n- `dcgmi`\n- `nvidia-smi -q`\n- `nv-hostengine` daemon\n\n### 6) IPMI and BMC sensor monitoring\nBMC sensor stack:\n\n- SDR repository exposes temperature, voltage, fan, power, PSU status and more.\n\nThreshold model:\n\n- non-critical, critical, non-recoverable (upper/lower classes).\n- threshold crossing emits SEL events.\n\nSEL value:\n\n- persistent across OS crashes/reboots.\n- often the only surviving timeline for sudden hardware incidents.\n\nPolling and alerting:\n\n- ad hoc: `ipmitool sdr list`, `ipmitool sensor`\n- fleet: Prometheus IPMI exporter or Redfish polling\n- event push: IPMI PET/SNMP and Redfish event subscriptions\n\n### 7) Vendor-specific monitoring tools\nCore field toolkit:\n\n```bash\n# NVIDIA GPU\nnvidia-smi -q -d ECC\nnvidia-smi -q -d NVLINK\ndcgmi diag -r 3\ndcgmi dmon -f <field_ids>\n\n# Intel CPU\nturbostat --interval 5\nintel_gpu_top\npcm\n\n# AMD CPU\namd_uprof\n\n# Storage\nnvme smart-log /dev/nvme0\nsmartctl -a /dev/sda\n\n# InfiniBand\nperfquery -x 0 1\nibdiagnet\n\n# System-level\nipmitool sel elist\nipmitool sdr type Temperature\n```\n\nUse pattern:\n\n- run narrow-scope tools first (low overhead, high signal), then deep profilers.\n- keep vendor tooling versions pinned with driver/firmware baselines in fleet automation.\n\n### 8) Building hardware observability pipelines\nTypical metric sources/exporters:\n\n- `node_exporter` (host CPU/memory/network/disk baseline)\n- IPMI exporter (BMC sensors/SEL-derived signals)\n- DCGM exporter / NVIDIA GPU exporter variants\n- InfiniBand/RDMA exporters (vendor or custom)\n\nCadence guidance:\n\n- most hardware health metrics: 15-60s scrape interval.\n- high-rate PMU profiling: on-demand or short windows.\n- ECC/AER/MCE: event-driven ingestion plus periodic counters.\n\nAlert classes (example starting points):\n\n- ECC correctable error rate trending upward (e.g. >100/hour sustained)\n- sustained component temperature >80 C class\n- NVLink replay or fatal error growth\n- any uncorrectable PCIe AER event\n- fan RPM deviation from expected envelope\n- PSU input voltage/power anomalies\n\nFleet correlation requirement:\n\n- tie hardware events to workload effects (throughput drop, retry storms, node quarantine).\n- separate coincidence from causation by comparing control cohorts and timeline alignment.\n\n## Operational Relevance\n- Hardware issues often present as \"software instability\" first; strong telemetry prevents mis-triage.\n- PMU and GPU profiling data guide optimization, while EDAC/AER/ECC streams guide reliability actions.\n- BMC/SEL data is essential when host OS telemetry is missing or misleading.\n- Fleet-scale reliability improves when event pipelines support early replacement (before fatal errors).\n- Capacity planning needs both performance and reliability observability to avoid hidden bottlenecks and unplanned outages.\n\n## Debugging / Failure Scenarios\n### 1) H100 node drained by scheduler\n1. Check DCGM ECC (SBE/DBE), throttle, and NVLink counters.\n2. Check `dmesg` for AER/MCE events and GPU driver resets.\n3. Inspect EDAC counters for host DRAM error slope.\n4. Correlate with BMC SEL for thermal/power excursions.\n\n### 2) Rising SMI count on latency-sensitive node\n1. Confirm trend with `turbostat --interval`.\n2. Correlate latency spikes with SMI increments.\n3. Inspect firmware/BMC policies (power, thermal, watchdogs, out-of-band tasks).\n4. Test alternate BIOS settings/firmware revisions on canary host.\n\n### 3) Suspected GPU memory corruption\n1. Verify DCGM/NVIDIA ECC counters and Xid logs.\n2. Compare behavior across nodes/GPUs for determinism.\n3. Run targeted diagnostics (`dcgmi diag`) and memory stress.\n4. If ECC clean but app fails deterministically, prioritize software path investigation.\n\n### 4) Recurrent PCIe correctable errors under load\n1. Identify affected BDF and error class from AER logs.\n2. Check link width/speed stability (`lspci -vv`).\n3. Validate thermal/power conditions and slot seating/cabling.\n4. Escalate replacement before non-fatal/fatal progression.\n\n### 5) Throughput regression without obvious errors\n1. Use PMU IPC/CPI + cache/TLB signals to classify stall source.\n2. Check throttle counters (CPU/GPU) and power caps.\n3. Verify queueing/fabric counters (NVLink/PCIe/IB) for hidden contention.\n4. Compare against known-good baseline node profile.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# CPU PMU and derived metrics\nperf stat -e cycles,instructions,cache-references,cache-misses,branches,branch-misses -a -- sleep 10\nperf stat -e uncore_imc/cas_count_read/,uncore_imc/cas_count_write/ -a -- sleep 10\n\n# MSR/thermal/power\nturbostat --interval 5\nmodprobe msr\nrdmsr -p 0 0x19c\n\n# Memory and machine checks\nls /sys/devices/system/edac/mc/\nras-mc-ctl --summary\nrasdaemon --show-events\n\n# PCIe AER\ndmesg | grep -iE 'aer|pcie'\nls /sys/bus/pci/devices/<BDF>/ | grep aer\n\n# GPU telemetry\nnvidia-smi -q -d ECC,NVLINK,POWER,TEMPERATURE,CLOCK,PERFORMANCE\ndcgmi dmon -f <field_ids>\n\n# BMC/IPMI\nipmitool sdr list\nipmitool sel elist\n```\n\nPipeline recommendations:\n\n1. Ingest counters and event logs into the same time-series/event platform.\n2. Attach hardware fault metadata to scheduler/node lifecycle events.\n3. Preserve raw SEL/MCE/AER records for postmortem forensics.\n\n## References\n- Intel PMU events reference: https://perfmon-events.intel.com/\n- AMD PPR (Processor Programming Reference) for PMU/MSR documentation (document set is processor-family specific)\n- Linux `perf_event_open(2)` man page: https://man7.org/linux/man-pages/man2/perf_event_open.2.html\n- Linux EDAC documentation: https://docs.kernel.org/driver-api/edac.html\n- Linux MCE documentation: https://docs.kernel.org/arch/x86/x86_64/machinecheck.html\n- NVIDIA DCGM documentation: https://docs.nvidia.com/datacenter/dcgm/latest/\n- Prometheus `node_exporter`: https://github.com/prometheus/node_exporter\n- Prometheus IPMI exporter: https://github.com/prometheus-community/ipmi_exporter\n- Intel PCM (Performance Counter Monitor): https://github.com/intel/pcm\n- `rasdaemon` documentation/source: https://github.com/mchehab/rasdaemon\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Hardware Observability on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Hardware Observability is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Hardware Observability is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-performance-monitoring-unit-pmu",
+      "title": "1) Performance Monitoring Unit (PMU)",
+      "level": 3
+    },
+    {
+      "id": "2-msrs-model-specific-registers",
+      "title": "2) MSRs (Model-Specific Registers)",
+      "level": 3
+    },
+    {
+      "id": "3-hardware-error-detection-edac-and-mce",
+      "title": "3) Hardware error detection: EDAC and MCE",
+      "level": 3
+    },
+    {
+      "id": "4-pcie-aer-advanced-error-reporting",
+      "title": "4) PCIe AER (Advanced Error Reporting)",
+      "level": 3
+    },
+    {
+      "id": "5-gpu-hardware-telemetry",
+      "title": "5) GPU hardware telemetry",
+      "level": 3
+    },
+    {
+      "id": "6-ipmi-and-bmc-sensor-monitoring",
+      "title": "6) IPMI and BMC sensor monitoring",
+      "level": 3
+    },
+    {
+      "id": "7-vendor-specific-monitoring-tools",
+      "title": "7) Vendor-specific monitoring tools",
+      "level": 3
+    },
+    {
+      "id": "8-building-hardware-observability-pipelines",
+      "title": "8) Building hardware observability pipelines",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-h100-node-drained-by-scheduler",
+      "title": "1) H100 node drained by scheduler",
+      "level": 3
+    },
+    {
+      "id": "2-rising-smi-count-on-latency-sensitive-node",
+      "title": "2) Rising SMI count on latency-sensitive node",
+      "level": 3
+    },
+    {
+      "id": "3-suspected-gpu-memory-corruption",
+      "title": "3) Suspected GPU memory corruption",
+      "level": 3
+    },
+    {
+      "id": "4-recurrent-pcie-correctable-errors-under-load",
+      "title": "4) Recurrent PCIe correctable errors under load",
+      "level": 3
+    },
+    {
+      "id": "5-throughput-regression-without-obvious-errors",
+      "title": "5) Throughput regression without obvious errors",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

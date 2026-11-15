@@ -1,0 +1,136 @@
+{
+  "id": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/ucx-gpudirect-and-userspace-comms",
+  "pagePath": "compute-platforms/ucx-gpudirect-and-userspace-comms.md",
+  "title": "UCX, GPUDirect, and Userspace Communications",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/collective-communication.md",
+    "networking/rdma-and-hpc-fabric.md"
+  ],
+  "keyQuestions": [
+    "What problem does UCX solve in a GPU/HPC communication stack?",
+    "How do UCX transport selection and device selection affect real-world performance?",
+    "When does GPUDirect RDMA actually apply, and what topology assumptions must hold?",
+    "Why do userspace communication stacks fail in ways that look like generic application hangs?",
+    "Which UCX settings are high signal during debugging?",
+    "How do multi-rail, NUMA, and GPU/NIC locality interact?",
+    "When should operators suspect the communication substrate rather than the model framework?",
+    "What is the fastest way to confirm which transport path UCX chose?"
+  ],
+  "rawMarkdown": "# UCX, GPUDirect, and Userspace Communications\n\n## Key Questions\n1. What problem does UCX solve in a GPU/HPC communication stack?\n2. How do UCX transport selection and device selection affect real-world performance?\n3. When does GPUDirect RDMA actually apply, and what topology assumptions must hold?\n4. Why do userspace communication stacks fail in ways that look like generic application hangs?\n5. Which UCX settings are high signal during debugging?\n6. How do multi-rail, NUMA, and GPU/NIC locality interact?\n7. When should operators suspect the communication substrate rather than the model framework?\n8. What is the fastest way to confirm which transport path UCX chose?\n\n## Mental Model\nUCX is a communication substrate that selects and composes transports across host memory, GPU memory, shared memory, and RDMA-capable networks.\n\nIts operational value is that it can use the best available path automatically, but that same flexibility means:\n\n- the chosen path may not be the one you assumed\n- topology and device selection matter\n- debugging starts with \"what transport did it really use?\"\n\nGPUDirect RDMA matters because it removes unnecessary host staging when NICs and GPUs can communicate directly. If the topology or software path does not support it, the system often falls back to slower behavior rather than failing loudly.\n\n## Control Flow / Architecture\n### Communication path selection\n1. UCX inspects devices, transports, and memory types.\n2. It selects transports and devices based on capability and locality.\n3. Endpoints are created over the chosen transports.\n4. Transfers progress through the selected path: shared memory, sockets, RDMA, CUDA memory transports, or combinations.\n\n### Main dimensions\n- memory type:\n  - host versus GPU\n- transport:\n  - shared memory, TCP, RC, DC, CUDA-related transports\n- device locality:\n  - NIC, NUMA, GPU adjacency\n\n## Internal Mechanics\n### Why UCX matters\nUCX sits underneath many higher-level runtimes and MPI stacks. When performance or hangs appear, the application may only see \"communication got slow,\" while the real issue is:\n\n- wrong transport selection\n- wrong NIC selected\n- weak locality\n- missing GPU direct path\n\nUseful timing intuition:\n\n- a healthy GPUDirect RDMA path often lives in the low single-digit microseconds, roughly `~2-5 us` for small transfers on modern fabrics\n- a staged path that bounces through host memory can be several times slower, often closer to `~10-15 us` once the extra copy path is included\n\n### Useful UCX controls\nHigh-signal controls and inspection tools include:\n\n- `UCX_TLS`\n- `UCX_NET_DEVICES`\n- `UCX_RNDV_THRESH`\n- `UCX_IB_GPU_DIRECT_RDMA`\n- `UCX_LOG_LEVEL`\n- `ucx_info -d`\n- `ucx_info -c` and `ucx_info -cf`\n- `ucx_perftest`\n- `lsmod | grep nvidia_peermem`\n\nThese are the fastest way to answer what UCX could use versus what it was allowed to use.\n\nThe operational goal is not memorizing knobs. It is verifying:\n\n- which transports were eligible\n- which transport was chosen\n- whether the chosen path matches topology and workload size\n\n### GPUDirect RDMA as an operational path\nGPUDirect RDMA is relevant when:\n\n- GPU memory is the source or sink\n- RDMA-capable NICs are present\n- software stack and driver path support peer access\n- GPU/NIC topology is good enough for the direct path to be worthwhile\n\nIf not, the stack may end up staging through host memory, increasing latency and reducing effective bandwidth.\n\nCommon reasons GPUDirect does not materialize in production:\n\n- GPU and NIC are on poor PCIe roots\n- IOMMU or ACS settings block the efficient peer path\n- driver or container image drift removed capability\n- UCX policy forced a fallback transport\n- the `nvidia_peermem` path is absent, so RDMA capability exists in theory but not in the running stack\n\n### Eager versus rendezvous behavior\nUCX uses different protocols depending on payload size and transport.\n\n- eager protocols optimize small-message latency\n- rendezvous protocols optimize larger transfers by negotiating the data path first\n\nOperationally, this matters because threshold changes can move a workload from:\n\n- low-latency small-message behavior\nto\n- a path dominated by registration, pinning, and data-movement setup\n\nThat is one reason an application can regress after a batch-size or message-size change even when hardware is unchanged.\n\n### Registration and memory costs\nUserspace communication stacks pay real setup costs for memory registration and buffer management. Symptoms include:\n\n- throughput cliffs on first use\n- uneven latency after allocator churn\n- pathological behavior when buffers are constantly recreated instead of reused\n\nThese do not look like network errors, but they still live in the communication substrate.\n\n### Multi-rail and locality\nUCX can split large transfers across multiple rails. That helps only when:\n\n- the devices are actually good candidates\n- locality is acceptable\n- the application pattern benefits from striping\n\nBlind multi-rail can create more complexity than benefit on poorly placed devices.\n\nMulti-rail should be treated as a topology decision, not a universal tuning win. Two mediocre rails on bad locality can lose to one well-placed rail.\n\n## Operational Relevance\n- UCX is one of the first layers to inspect when communication behavior changes after a hardware, driver, or topology change.\n- The chosen transport matters more than the transport you hoped the system was using.\n- GPU direct paths should be treated as verified capabilities, not assumptions.\n- UCX is often the glue layer that explains why MPI, model runtimes, and distributed frameworks all regress together after the same platform change.\n\nPractical first-check sequence:\n\n```bash\nucx_info -d\nucx_perftest <peer> -t tag_bw\nlsmod | grep nvidia_peermem\n```\n\n## Debugging / Failure Scenarios\n### Scenario: communication slowed down after a node image or driver change\nCheck whether UCX transport selection changed and whether the GPU-memory path still uses the expected CUDA / RDMA transports.\n\nConcrete failure signature:\n\n- if UCX falls back to `tcp` on nodes that previously used RDMA, expect cluster-wide slowdowns in the `30-50%` range before you see an application-level error.\n\n### Scenario: multi-GPU communication works but is much slower than expected\nCheck locality, selected NICs, and whether GPUDirect RDMA is really active.\n\n### Scenario: one configuration works on one node shape and not another\nCheck device names, NUMA locality, and whether the second node shape exposes the same set of UCX-capable transports.\n\n### Scenario: latency is unstable after scaling message size or batch size\nCheck whether the eager/rendezvous threshold or registration behavior pushed traffic onto a different protocol path.\n\n## Observability\n- UCX selected transports and devices\n- endpoint configuration logs\n- bandwidth and latency from UCX microbenchmarks\n- GPU/NIC locality and multi-rail mapping\n- transport fallback events in debug logs\n- first-transfer versus steady-state latency\n- memory-registration and buffer-reuse behavior where the runtime exposes it\n\n## References\n- OpenUCX overview: https://openucx.readthedocs.io/en/master/\n- OpenUCX FAQ: https://openucx.readthedocs.io/en/master/faq.html\n- OpenUCX features: https://openucx.readthedocs.io/en/master/ucx_features.html\n- GPUDirect overview: https://developer.nvidia.com/gpudirect\n- GPUDirect RDMA docs: https://docs.nvidia.com/cuda/archive/12.6.3/gpudirect-rdma/index.html\n\n## Labs\n- [rdma-bandwidth-lab.md](../networking/labs/rdma-bandwidth-lab.md)\n- [allreduce-benchmark-lab.md](./labs/allreduce-benchmark-lab.md)\n- [gpu-node-health-synthesis-drill.md](./labs/gpu-node-health-synthesis-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "communication-path-selection",
+      "title": "Communication path selection",
+      "level": 3
+    },
+    {
+      "id": "main-dimensions",
+      "title": "Main dimensions",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "why-ucx-matters",
+      "title": "Why UCX matters",
+      "level": 3
+    },
+    {
+      "id": "useful-ucx-controls",
+      "title": "Useful UCX controls",
+      "level": 3
+    },
+    {
+      "id": "gpudirect-rdma-as-an-operational-path",
+      "title": "GPUDirect RDMA as an operational path",
+      "level": 3
+    },
+    {
+      "id": "eager-versus-rendezvous-behavior",
+      "title": "Eager versus rendezvous behavior",
+      "level": 3
+    },
+    {
+      "id": "registration-and-memory-costs",
+      "title": "Registration and memory costs",
+      "level": 3
+    },
+    {
+      "id": "multi-rail-and-locality",
+      "title": "Multi-rail and locality",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-communication-slowed-down-after-a-node-image-or-driver-change",
+      "title": "Scenario: communication slowed down after a node image or driver change",
+      "level": 3
+    },
+    {
+      "id": "scenario-multi-gpu-communication-works-but-is-much-slower-than-expected",
+      "title": "Scenario: multi-GPU communication works but is much slower than expected",
+      "level": 3
+    },
+    {
+      "id": "scenario-one-configuration-works-on-one-node-shape-and-not-another",
+      "title": "Scenario: one configuration works on one node shape and not another",
+      "level": 3
+    },
+    {
+      "id": "scenario-latency-is-unstable-after-scaling-message-size-or-batch-size",
+      "title": "Scenario: latency is unstable after scaling message size or batch size",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

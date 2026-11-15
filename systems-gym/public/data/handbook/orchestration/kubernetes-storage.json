@@ -1,0 +1,151 @@
+{
+  "id": "orchestration/kubernetes-storage",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-storage",
+  "pagePath": "orchestration/kubernetes-storage.md",
+  "title": "kubernetes-storage",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "A Pod is stuck in `ContainerCreating`. How do you distinguish CSI attach failure from node-stage/mount failure?",
+    "Why does `WaitForFirstConsumer` change scheduling outcomes for topology-constrained volumes (zonal disks, local NVMe)?",
+    "What happens to `ReadWriteOnce` volumes when a node fails hard, and why can failover take minutes?",
+    "How can bound PVCs and local storage semantics cause `kubectl drain` to hang or require forceful disruption?",
+    "What is the exact difference between `ControllerPublishVolume` and `NodeStageVolume`, and which side owns retries?",
+    "Why do StatefulSet replicas require stable identity and per-replica volumes, and what breaks peer discovery when order is violated?",
+    "How do secret/configMap projected volumes update in running pods, and what propagation delays matter operationally?",
+    "When should RWX backends (NFS/CephFS/EFS) be used despite weaker performance/locking characteristics than block RWO volumes?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A Pod is stuck in `ContainerCreating`. How do you distinguish CSI attach failure from node-stage/mount failure?\n2. Why does `WaitForFirstConsumer` change scheduling outcomes for topology-constrained volumes (zonal disks, local NVMe)?\n3. What happens to `ReadWriteOnce` volumes when a node fails hard, and why can failover take minutes?\n4. How can bound PVCs and local storage semantics cause `kubectl drain` to hang or require forceful disruption?\n5. What is the exact difference between `ControllerPublishVolume` and `NodeStageVolume`, and which side owns retries?\n6. Why do StatefulSet replicas require stable identity and per-replica volumes, and what breaks peer discovery when order is violated?\n7. How do secret/configMap projected volumes update in running pods, and what propagation delays matter operationally?\n8. When should RWX backends (NFS/CephFS/EFS) be used despite weaker performance/locking characteristics than block RWO volumes?\n\n## Mental Model\nKubernetes storage is split into control-plane binding and node-plane mounting.\n\n- Control plane: PVC/PV matching, provisioning, attach orchestration.\n- Node plane: filesystem/device setup and bind-mount into container.\n\nMost incidents happen at boundaries:\n\n- Scheduler and storage topology mismatch.\n- Attach succeeded but mount failed.\n- Node failure leaves stale attachment state and delayed fencing.\n\nTreat storage as a stateful reconciliation pipeline, not a single mount operation.\n\n## Control Flow / Architecture\n### PVC -> running pod flow\n1. User creates PVC referencing StorageClass or static selector.\n2. External provisioner (CSI sidecar) creates backing volume for dynamic provisioning.\n3. PV object is created/bound to PVC.\n4. Scheduler places Pod, considering node and storage topology constraints.\n5. Attach controller triggers `ControllerPublishVolume` if backend requires attach.\n6. Node plugin performs `NodeStageVolume` (format/mount global path).\n7. Node plugin performs `NodePublishVolume` (bind mount into pod path).\n8. Kubelet starts container after volume setup success.\n\n### Components\n- PV controller / attach-detach controller in controller manager.\n- CSI external sidecars (provisioner, attacher, snapshotter, resizer).\n- CSI controller plugin (cluster-scoped ops).\n- CSI node plugin (node-local mount/publish ops).\n\n## Internal Mechanics\n### PV/PVC binding and reclaim policy\nAccess modes:\n\n- `ReadWriteOnce` (RWO)\n- `ReadWriteMany` (RWX)\n- `ReadOnlyMany` (ROX)\n\nReclaim policy:\n\n- `Delete`: remove backend asset on release.\n- `Retain`: keep asset for manual recovery.\n- `Recycle`: legacy behavior, rarely used.\n\nBound PVCs can block disruptive operations when workloads depend on persistent local attachment semantics.\n\n### StorageClass and dynamic provisioning\nStorageClass controls:\n\n- Provisioner driver.\n- Backend parameters.\n- Binding mode.\n\n`WaitForFirstConsumer`:\n\n- Defers provisioning/binding until pod scheduling context is known.\n- Prevents creating volume in wrong zone/node before pod placement.\n\nWithout it, early binding can force unschedulable pod-volume topology combinations.\n\n### CSI call semantics\nController plugin typically handles:\n\n- `CreateVolume`, `DeleteVolume`\n- `ControllerPublishVolume` (attach)\n- `ControllerUnpublishVolume` (detach)\n\nNode plugin handles:\n\n- `NodeStageVolume` (global node path prepare)\n- `NodePublishVolume` (pod-specific bind mount)\n- Corresponding unstage/unpublish cleanup.\n\nAttach success does not imply mount success; failures are independent and must be debugged separately.\n\n### Attach/detach under node failure\nOn node failure:\n\n- Control plane marks node NotReady.\n- Attach-detach logic waits for safety timeouts/fencing assumptions.\n- Volume may remain attached until cloud/backend confirms detach or force-detach.\n- Replacement pod scheduling can stall on `Multi-Attach` protection.\n\n### StatefulSet storage behavior\nStatefulSet provides:\n\n- Stable ordinal identities.\n- Per-replica PVC templates.\n- Ordered startup/termination by default.\n- Commonly paired with headless service for stable DNS.\n\nIf identities/ordering are bypassed, quorum systems can fail peer discovery or elect wrong members.\n\n### Volume types and operational semantics\n- `emptyDir`:\n  - Node-local ephemeral storage.\n  - Optional memory-backed mode (`medium: Memory`).\n- `hostPath`:\n  - Direct host filesystem exposure; high security and portability risk.\n- ConfigMap/Secret/projected volumes:\n  - Managed file projection with eventual update propagation.\n\nSecret/config update behavior:\n\n- kubelet periodically refreshes projected data.\n- App may need file watch or reload logic; updates are not process-env rewrites.\n\n### RWX backends\nCommon options:\n\n- NFS: simple, common, weaker consistency/performance under high concurrency.\n- CephFS: distributed scale and stronger semantics with complexity overhead.\n- EFS/cloud RWX services: managed ops, variable latency and throughput models.\n\nLocking and concurrent write semantics vary by backend and client behavior; application-level assumptions must match backend reality.\n\n### Snapshots and clones\nVolumeSnapshot flow:\n\n1. Snapshot CR created.\n2. CSI snapshotter invokes backend snapshot API.\n3. Snapshot content object tracks provider artifact.\n4. Restore/clone creates new PVC from snapshot source.\n\nPoint-in-time correctness requires workload quiescence or app-consistent snapshot procedure where needed.\n\n## Operational Relevance\n- Storage path is often the dominant source of pod startup tail latency in stateful clusters.\n- Topology-aware binding (`WaitForFirstConsumer`) avoids chronic unschedulable states.\n- Node failure recovery SLO for stateful workloads depends on attach/detach fencing behavior.\n- Drain and maintenance operations must account for storage semantics, not only pod controller ownership.\n\nUseful commands:\n\n```bash\nkubectl get pv,pvc,storageclass -A\nkubectl describe pvc <pvc>\nkubectl describe pod <pod>\nkubectl get volumeattachments.storage.k8s.io\nkubectl logs -n kube-system <csi-controller-pod>\nkubectl logs -n kube-system <csi-node-pod> -c <node-plugin-container>\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Pod stuck in `ContainerCreating`\n1. Check pod events for attach vs mount-specific failures.\n2. Inspect `VolumeAttachment` objects and status.\n3. Inspect CSI controller logs for attach calls.\n4. Inspect CSI node logs for stage/publish and filesystem errors.\n5. Validate node device visibility and mount points.\n\n### Scenario: Drain hangs on stateful node\nLikely causes:\n\n- PDB restrictions.\n- Pods without higher-level controller.\n- Local storage semantics (`emptyDir`/local PV) and eviction safeguards.\n\nActions:\n\n- Enumerate blocking pods and eviction errors.\n- Adjust disruption policy intentionally.\n- For local PV workloads, coordinate controlled failover/migration.\n\n### Scenario: Node fails, replacement pod cannot attach volume\nLikely causes:\n\n- Stale attachment on failed node.\n- Cloud/backend detach lag.\n- Driver bug in attach-detach reconciliation.\n\nActions:\n\n- Confirm old attachment state.\n- Force-detach only with data safety validation.\n- Verify node fencing and backend health.\n\n### Scenario: StatefulSet peers fail discovery\nLikely causes:\n\n- Headless service misconfiguration.\n- Broken ordinal DNS assumptions.\n- Startup ordering and readiness gating mismatch.\n\n### Scenario: Secret rotated but app still uses old value\nLikely causes:\n\n- App reads secret only at startup.\n- File watch/reload missing.\n- Projection refresh delay window.\n\n## Observability\n- Provisioning/attach/mount latency histograms by StorageClass/driver.\n- Volume operation error rates by CSI RPC method.\n- Pending PVC count and age.\n- `VolumeAttachment` stale age and detach lag.\n- Pod startup time decomposition (schedule vs volume vs image vs app init).\n- Snapshot creation/restore latency and failure rates.\n- Backend-specific metrics: IOPS, queue depth, filesystem/mount errors.\n\n## References\n- Kubernetes storage concepts and CSI docs.\n- CSI specification: https://github.com/container-storage-interface/spec\n- External-provisioner/attacher/snapshotter sidecar docs.\n- StatefulSet docs and design notes.\n- Kubernetes volume snapshot docs.\n- Ibryam, Huss. \"Kubernetes Patterns\" (stateful patterns).\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Kubernetes Storage on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Kubernetes Storage is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Kubernetes Storage is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "pvc-running-pod-flow",
+      "title": "PVC -> running pod flow",
+      "level": 3
+    },
+    {
+      "id": "components",
+      "title": "Components",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "pvpvc-binding-and-reclaim-policy",
+      "title": "PV/PVC binding and reclaim policy",
+      "level": 3
+    },
+    {
+      "id": "storageclass-and-dynamic-provisioning",
+      "title": "StorageClass and dynamic provisioning",
+      "level": 3
+    },
+    {
+      "id": "csi-call-semantics",
+      "title": "CSI call semantics",
+      "level": 3
+    },
+    {
+      "id": "attachdetach-under-node-failure",
+      "title": "Attach/detach under node failure",
+      "level": 3
+    },
+    {
+      "id": "statefulset-storage-behavior",
+      "title": "StatefulSet storage behavior",
+      "level": 3
+    },
+    {
+      "id": "volume-types-and-operational-semantics",
+      "title": "Volume types and operational semantics",
+      "level": 3
+    },
+    {
+      "id": "rwx-backends",
+      "title": "RWX backends",
+      "level": 3
+    },
+    {
+      "id": "snapshots-and-clones",
+      "title": "Snapshots and clones",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-pod-stuck-in-containercreating",
+      "title": "Scenario: Pod stuck in `ContainerCreating`",
+      "level": 3
+    },
+    {
+      "id": "scenario-drain-hangs-on-stateful-node",
+      "title": "Scenario: Drain hangs on stateful node",
+      "level": 3
+    },
+    {
+      "id": "scenario-node-fails-replacement-pod-cannot-attach-volume",
+      "title": "Scenario: Node fails, replacement pod cannot attach volume",
+      "level": 3
+    },
+    {
+      "id": "scenario-statefulset-peers-fail-discovery",
+      "title": "Scenario: StatefulSet peers fail discovery",
+      "level": 3
+    },
+    {
+      "id": "scenario-secret-rotated-but-app-still-uses-old-value",
+      "title": "Scenario: Secret rotated but app still uses old value",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

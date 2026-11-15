@@ -1,0 +1,26 @@
+{
+  "id": "hardware-network-hardware",
+  "topic": "hardware",
+  "pageId": "hardware/network-hardware",
+  "pagePath": "hardware/network-hardware.md",
+  "title": "Network Hardware",
+  "estimatedDuration": "7m",
+  "script": "Network hardware performance is determined by path structure, queueing, and locality, not just link speed on a spec sheet. NICs, switch fabrics, buffers, and host placement all shape the real throughput and latency the workload experiences.\n\nA fast NIC can still underperform if interrupts are concentrated badly, if the NIC sits behind the wrong NUMA root complex, if buffers and queues are mismatched to traffic shape, or if the switch path is congested. The relevant mental model is the whole packet path from user-space or kernel stack to NIC, to switch, to peer, and back.\n\nThis is especially important in AI and HPC systems because RDMA and collective traffic are sensitive to loss, congestion policy, and fabric locality. A fabric can be healthy in average throughput while still producing pathological tail behavior under bursty synchronized workloads.\n\nOperationally, network hardware debugging means checking negotiated speed, error counters, queue behavior, interrupt and CPU affinity, and switch-path context together. The hardware layer only makes sense when you see the path as a system.",
+  "sections": [
+    {
+      "title": "Path Beats Spec Sheet",
+      "text": "Real network performance depends on the end-to-end packet path, not just on nominal line rate or NIC model.",
+      "startPercent": 0
+    },
+    {
+      "title": "Queues And Locality Matter",
+      "text": "Interrupt placement, DMA locality, buffers, and congestion behavior often dominate latency and throughput more than raw link capability.",
+      "startPercent": 36
+    },
+    {
+      "title": "Treat Fabric As A System",
+      "text": "For RDMA and large-scale distributed workloads, healthy operation depends on counters, affinity, and switch behavior being interpreted together.",
+      "startPercent": 72
+    }
+  ]
+}

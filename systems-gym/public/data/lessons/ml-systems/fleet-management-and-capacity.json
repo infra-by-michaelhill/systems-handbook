@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-fleet-management-and-capacity",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/fleet-management-and-capacity",
+  "pagePath": "ml-systems/fleet-management-and-capacity.md",
+  "title": "Fleet Management and Capacity",
+  "estimatedDuration": "7m",
+  "script": "ML infrastructure capacity is not just a count of GPUs. It is the combination of healthy nodes, usable topology, queueing policy, maintenance overhead, and failure rate.\n\nA fleet can look large on paper and still be small in practice because the available capacity depends on placement constraints, interconnect quality, checkpoint bandwidth, rollout risk, and how much work is being burned on unhealthy or flaky nodes. That is why GPU-hours and queue depth are not enough by themselves. You need to know how much capacity is actually deliverable for the workload classes that matter.\n\nCapacity planning also has to cover both training and inference. Training cares about synchronized scale, failure domains, and checkpoint economics. Inference cares about latency SLOs, warm pools, admission policy, and context-length mix. The wrong fleet model overcommits one class while wasting another.\n\nOperationally, fleet management is about turning hardware inventory into predictable service. That means health policy, reservations, maintenance windows, and topology-aware scheduling are part of capacity, not separate from it.",
+  "sections": [
+    {
+      "title": "Inventory Is Not Deliverable Capacity",
+      "text": "Raw GPU count overstates what the platform can actually provide once topology, health, maintenance, and queueing policy are included.",
+      "startPercent": 0
+    },
+    {
+      "title": "Different Workloads Consume Capacity Differently",
+      "text": "Training and inference stress the fleet in different ways, so capacity models must account for synchronized scale, latency SLOs, and warm standby requirements separately.",
+      "startPercent": 36
+    },
+    {
+      "title": "Operations Define Real Supply",
+      "text": "Reservations, quarantines, rollout policy, and topology-aware scheduling determine whether hardware inventory turns into reliable platform output.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "id": "linux/scheduler",
+  "topic": "linux",
+  "pageId": "linux/scheduler",
+  "pagePath": "linux/scheduler.md",
+  "title": "Linux Scheduler",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Linux Scheduler\n\n## Key Questions\n\n- How does CFS ensure fairness across tasks with different priorities without using a fixed timeslice?\n- A latency-critical thread is missing its deadline. You suspect scheduler interference. What do you check first, and in what order?\n- A SCHED_FIFO process is starving all other work on a node. What mechanism caused this, and how do you recover without killing the process?\n- How does the scheduler handle placement on a 4-NUMA-node, 128-CPU system — what decisions does it make when placing a newly woken task?\n- You've pinned a GPU job to specific CPUs with `taskset`, but you're still seeing scheduling jitter. What other sources of interference remain?\n- What is the difference between `isolcpus=` and a cpuset cgroup for CPU isolation, and when does each approach fail?\n- How does SCHED_DEADLINE admission control prevent CPU overcommit, and what happens when it rejects a new task?\n- A process shows high `voluntary_ctxt_switches` but low CPU utilization. What does this indicate and how do you confirm the root cause?\n- Two threads in the same process have different nice values. How does CFS account for this at the task group level?\n- What is the hidden cost of a context switch beyond the direct register save/restore, and how does it scale with working set size?\n\n---\n\n## Mental Model\n\nThe Linux scheduler is not a single algorithm. It is a **priority-ordered set of scheduling classes**, each implementing a distinct policy. Every runnable task belongs to exactly one class. The scheduler always picks from the highest-priority non-empty class.\n\n```\nstop_sched_class      ← stop-machine (highest)\n  dl_sched_class      ← SCHED_DEADLINE (EDF + CBS)\n    rt_sched_class    ← SCHED_FIFO, SCHED_RR\n      fair_sched_class ← SCHED_NORMAL, SCHED_BATCH (CFS)\n        idle_sched_class ← SCHED_IDLE (lowest)\n```\n\nCFS (`fair_sched_class`) handles the vast majority of processes. It does not allocate fixed timeslices. Instead, it tracks **virtual runtime (vruntime)**: how much CPU time each task has consumed, weighted by its priority. The task with the lowest vruntime always runs next. This produces proportional CPU sharing without fixed quantum boundaries.\n\nEach CPU has its own **runqueue** (`struct rq`). Tasks migrate between runqueues via load balancing. Load balancing is topology-aware: it treats SMT sibling threads, physical cores, sockets, and NUMA nodes as concentric domains with increasing migration cost.\n\n---\n\n## Control Flow / Architecture\n\n### Scheduling classes\n\nEach class implements a function pointer table (`struct sched_class`):\n- `enqueue_task` / `dequeue_task` — add/remove task from runqueue\n- `pick_next_task` — select next task to run\n- `task_tick` — periodic accounting (called from timer interrupt)\n- `check_preempt_curr` — decide if the current task should yield\n\nThe core scheduling function (`__schedule()`) calls `pick_next_task()` on classes in priority order, stopping at the first class with a runnable task.\n\n### CFS runqueue\n\nCFS maintains a **red-black tree** keyed by `vruntime`. The leftmost node is the next task to run. Insertion/deletion is O(log n). The minimum vruntime across all runnable tasks is tracked as `min_vruntime` and used to place waking tasks fairly.\n\n### Per-CPU runqueue (`struct rq`)\n\n```\nstruct rq {\n    struct cfs_rq   cfs;        ← CFS tasks (rb-tree)\n    struct rt_rq    rt;         ← RT priority queues\n    struct dl_rq    dl;         ← Deadline tasks\n    struct task_struct *curr;   ← currently executing task\n    unsigned int    nr_running; ← total runnable tasks\n    u64             clock;      ← rq-local time\n    ...\n}\n```\n\nOne `struct rq` per CPU, protected by a per-rq spinlock. Cross-CPU migrations require locking both source and destination rq in a defined order to avoid deadlock.\n\n### Scheduling triggers\n\nThe scheduler runs in response to:\n1. **`schedule()` called explicitly** — task blocks on I/O, mutex, or sleep\n2. **`scheduler_tick()`** — timer interrupt; updates accounting, may set `TIF_NEED_RESCHED`\n3. **Task wakeup** — task becomes runnable; may preempt the current task\n4. **`sched_yield()`** — voluntary descheduling\n\n`TIF_NEED_RESCHED` is a per-thread flag. When set, the scheduler runs at the next preemption point (return from interrupt, return from syscall, or explicit `schedule()`), depending on the kernel's preemption model.\n\n---\n\n## Internal Mechanics\n\n### Scheduling classes\n\n`stop_sched_class` is used internally for `stop_machine()` — halting all other CPUs for kernel operations like module loading and hotplug. It has no user-visible tasks.\n\n`dl_sched_class` implements SCHED_DEADLINE. `rt_sched_class` implements SCHED_FIFO and SCHED_RR. Both preempt all CFS tasks unconditionally. A single misconfigured RT or DEADLINE task can starve an entire node.\n\n`fair_sched_class` (CFS) handles SCHED_NORMAL and SCHED_BATCH. SCHED_BATCH is identical to SCHED_NORMAL but with longer wakeup granularity — it sacrifices interactivity for throughput and is suitable for background batch processing.\n\n`idle_sched_class` runs the idle task when no other runnable task exists. The idle task calls `cpu_idle_loop()`, which issues `hlt` or a power-management instruction.\n\n### CFS virtual runtime\n\n```\nvruntime_delta = wall_time × (NICE_0_WEIGHT / task_weight)\n```\n\nA task at nice 0 (weight 1024) accumulates vruntime 1:1 with wall time. A higher-weight task (lower nice) accumulates vruntime more slowly — it runs proportionally longer before becoming the tree's rightmost node. A lower-weight task accumulates faster and yields sooner.\n\nThe weight table (`sched_prio_to_weight[]` in `kernel/sched/core.c`) spaces weights by ~1.25× per nice level:\n\n| nice | weight |\n|------|--------|\n| -20  | 88761  |\n| -10  | 9548   |\n|  0   | 1024   |\n| +10  | 110    |\n| +19  | 15     |\n\nEach nice step changes the CPU share ratio by ~10% under contention. At nice -20 vs nice +19, the weight ratio is ~5900:1.\n\n### CFS scheduling period\n\nCFS targets a **latency period** (`sched_latency_ns`, default 6ms on recent kernels) within which every runnable task gets at least one turn. With `nr_running` tasks, each gets `sched_latency_ns / nr_running`. When this falls below `sched_min_granularity_ns` (default 0.75ms), the minimum granularity takes over, and total scheduling latency grows linearly with task count.\n\n**Sleeper fairness**: when a sleeping task wakes, its vruntime may be far below `min_vruntime`. Without correction, it would monopolize the CPU. CFS catches its vruntime up to approximately `min_vruntime − sched_latency_ns`, giving it one period's worth of catch-up credit.\n\n**Wakeup preemption**: when a task wakes, CFS checks if its vruntime is below the running task's by more than `sched_wakeup_granularity_ns`. If so, it preempts the current task immediately. This threshold prevents excessive preemption ping-pong for tasks that wake frequently.\n\n```bash\ncat /proc/sys/kernel/sched_latency_ns\ncat /proc/sys/kernel/sched_min_granularity_ns\ncat /proc/sys/kernel/sched_wakeup_granularity_ns\n```\n\n### nice and priority API\n\n```bash\nrenice -n 5 -p <pid>             # adjust nice (shell)\nsetpriority(PRIO_PROCESS, pid, n) # adjust nice (syscall)\nsched_setscheduler(pid, policy, &param)  # change class + RT priority\nsched_setattr(pid, &attr, 0)     # SCHED_DEADLINE parameters\nchrt -f 80 -p <pid>              # set SCHED_FIFO prio 80 (shell)\n```\n\n`CAP_SYS_NICE` is required to: decrease nice below 0, set RT or DEADLINE policy, or raise another process's priority.\n\n### Real-time scheduling\n\n**SCHED_FIFO**: runs until it blocks, calls `sched_yield()`, or is preempted by a higher-`rt_priority` task. No timeslice. Equal-priority FIFO tasks do not preempt each other — the first to run keeps the CPU.\n\n**SCHED_RR**: identical to FIFO, but equal-priority tasks share a timeslice (default 100ms, `sched_rr_timeslice_ms`). When the timeslice expires, the task moves to the tail of its priority queue.\n\n`rt_priority` range: 1 (lowest) to 99 (highest). All RT tasks preempt all CFS tasks, regardless of nice value.\n\n**RT throttling**: by default, RT tasks can consume at most 95% of CPU time (`sched_rt_runtime_us = 950000`, `sched_rt_period_us = 1000000`). When an RT task exhausts its period budget, it is throttled until the next period — preventing it from starving kernel threads like `ksoftirqd` and `kworker`. Disabling throttling (`sched_rt_runtime_us = -1`) is dangerous: a stuck RT task can deadlock the machine.\n\n### SCHED_DEADLINE\n\nBased on Earliest Deadline First (EDF) with Constant Bandwidth Server (CBS):\n\n- Each task specifies three parameters: `runtime` (execution budget per period), `deadline` (relative deadline from activation), `period` (repeat interval).\n- The CBS enforces that a task cannot exceed its `runtime` budget within its period. If it exhausts its budget before the deadline, it is throttled until the next period begins.\n- **Admission control**: the kernel rejects `sched_setattr()` with `EBUSY` if accepting the task would push the sum of `runtime/period` above 1.0 for the scheduling domain. This prevents CPU overcommit at the scheduling class level — unlike CFS, which allows arbitrary oversubscription.\n- Requires `CAP_SYS_NICE`. SCHED_DEADLINE tasks cannot be migrated to restricted cpusets without kernel cooperation.\n\nUse cases: audio DSP pipelines, industrial control loops, video encoding where missing a deadline is worse than dropping a cycle.\n\n### Runqueues and load balancing\n\nLoad balancing is organized into **scheduling domains**, mirroring hardware topology:\n\n```\nNUMA node\n  └─ Socket (DIE domain)\n       └─ Physical core (MC domain)\n            └─ Logical CPU / HT sibling (SMT domain)\n```\n\nBalancing is triggered by:\n- **`scheduler_tick()`** (periodic): checks for imbalance in the current domain hierarchy\n- **Idle CPU pull**: an idle CPU actively steals tasks from the busiest peer in its domain\n- **Wakeup placement**: a waking task may be pushed to a less-loaded CPU rather than its previous home\n\nThe unit of balance is **load weight** — the sum of task weights on a runqueue, normalized by CPU capacity. CPUs with different frequency states or heterogeneous ISA capabilities (big.LITTLE) are represented with different capacity values, and the balancer accounts for this when comparing load.\n\nCross-NUMA migrations are expensive and are only triggered when imbalance is severe. The scheduler prefers intra-socket and intra-core balance first.\n\nPractical saturation rule:\n- once runnable demand is persistently above CPU supply, scheduler latency becomes a queueing problem.\n- As a first triage heuristic, runqueue depth materially above core count means contention is real; above roughly `~2x` core count, latency-sensitive work is usually paying obvious schedule-in delay.\n\n### CPU affinity and isolation\n\n**`sched_setaffinity(2)` / `taskset(1)`**: constrain which CPUs a task may run on. The scheduler will never place the task outside its allowed cpumask.\n\n**`isolcpus=<cpulist>`** (kernel parameter): removes CPUs from the scheduler's general placement pool at boot. Tasks will not be placed on isolated CPUs unless explicitly pinned there. Does not prevent kernel threads from running there unless combined with `rcu_nocbs=` and other parameters.\n\n**`nohz_full=<cpulist>`**: suppresses periodic timer interrupts on specified CPUs (reduces OS noise to approximately one RCU-callback tick per second). Requires `isolcpus=` to be effective.\n\n**IRQ affinity**: `irqbalance` distributes IRQs across CPUs by default. For isolated cores, disable `irqbalance` or configure it to exclude those CPUs, then set `/proc/irq/<n>/smp_affinity` manually to steer all IRQs away from isolated cores.\n\n**`cset shield`** (cpuset tools) automates the combination:\n```bash\ncset shield --cpu=2-3 --kthread=on\ncset shield --exec -- taskset -c 2 chrt -f 80 ./latency_worker\n```\n\n### Cgroup CPU quotas\nThe scheduler can be perfectly fair inside a cgroup that is still under-provisioned.\n\nCommon cgroup v2 control:\n\n```bash\ncat /sys/fs/cgroup/<group>/cpu.max\n```\n\nInterpretation:\n- `100000 100000` = budget of one full CPU per `100 ms` period\n- `50000 100000` = half a CPU\n- `max 100000` = no hard quota\n\nIf runqueues are deep but service CPU usage looks strangely capped, check quota throttling before tuning scheduler policy.\n\n### NUMA-aware scheduling\n\nThe scheduler prefers to place tasks on CPUs whose local NUMA node holds the task's memory. When a task wakes, it checks whether its previous home CPU is idle or lightly loaded before considering cross-node placement.\n\n**AutoNUMA** (`/proc/sys/kernel/numa_balancing=1`): periodically unmaps pages to generate access faults, then uses those faults to track which NUMA node accesses which pages. It migrates pages toward their accessor and may migrate the task to co-locate it with its working set. AutoNUMA adds fault overhead and can cause latency spikes during migration. For workloads with predictable locality, disable it and use explicit binding:\n\n```bash\nnumactl --cpunodebind=0 --membind=0 ./workload   # bind to node 0\nnumactl --interleave=all ./workload               # interleave pages across all nodes\n```\n\n### Preemption models\n\nThe kernel is compiled with one of:\n- **`PREEMPT_NONE`**: preemption only at explicit `schedule()` calls. Lowest latency overhead, highest worst-case latency. Common in server/HPC kernels.\n- **`PREEMPT_VOLUNTARY`**: additional preemption points inserted at `might_sleep()` calls. Middle ground.\n- **`PREEMPT`** (full preemption): the kernel is preemptible at nearly any point while not holding a spinlock. Reduces scheduling latency but increases context switch overhead.\n- **`PREEMPT_RT`** (real-time patch): converts most spinlocks to sleeping mutexes, making virtually the entire kernel preemptible. Achieves bounded worst-case latency in the low tens of microseconds.\n\nThe preemption model is a compile-time choice. Check the running kernel:\n```bash\nuname -v | grep -o 'PREEMPT[^ ]*'\ncat /boot/config-$(uname -r) | grep CONFIG_PREEMPT\n```\n\n### Context switch mechanics\n\n`context_switch()` calls `switch_to(prev, next)`:\n1. Saves general-purpose registers and stack pointer for `prev`\n2. Restores registers and stack pointer for `next`\n3. Handles FPU/SIMD context: saved lazily — only if `next` has used FPU, or if `prev`'s FPU state is dirty\n4. Calls `switch_mm()` if the tasks have different address spaces: loads the new page table base register (CR3 on x86), which on non-PCID hardware triggers a full TLB flush\n\n**Direct cost**: ~1–3 µs for register save/restore on modern hardware.\n\n**Indirect cost** (often larger in practice):\n- iTLB cold misses on the first instructions of the new task\n- dTLB cold misses as the new task's working set loads\n- LLC eviction of the previous task's hot cache lines\n- Branch predictor state loss (indirect branch targets, return stack)\n- On cross-socket or cross-NUMA migration: all of the above, plus remote memory latency for the new task's first working set accesses\n\nFor working-set sizes that fit in L3, indirect overhead is 5–15 µs. For working sets exceeding L3, it can be 50–200 µs or more.\n\n---\n\n## Operational Relevance\n\n### AI / GPU infrastructure\n\nGPU jobs are CPU-bound during data loading and preprocessing. Scheduler interference manifests as **CUDA kernel launch latency jitter**: the CPU thread that issues `cudaLaunchKernel` gets preempted between preparing the command buffer and submitting it to the hardware queue. Mitigations:\n- Pin GPU worker threads to dedicated CPUs with `taskset` or cpuset cgroups\n- Use `SCHED_FIFO` or `SCHED_RR` for the threads that drive GPU submission\n- Combine with `isolcpus=` to eliminate all unrelated scheduling\n\n### HPC / MPI workloads\n\nMPI barrier operations require all ranks to complete their local computation before proceeding. Scheduler jitter on any rank stretches every barrier. Even a single 10ms scheduling preemption on one rank stalls the entire job. Standard mitigations:\n- `isolcpus=` + `nohz_full=` on compute CPUs\n- Pin MPI ranks explicitly with `mpirun --bind-to core`\n- Move system daemons and IRQs to a dedicated housekeeping cpuset\n\n### Quant / low-latency trading\n\nTail latency targets in the single-digit microsecond range require eliminating all OS jitter:\n1. `isolcpus=<cpulist>` — remove CPUs from general scheduler pool\n2. `nohz_full=<cpulist>` — suppress timer ticks\n3. `rcu_nocbs=<cpulist>` — move RCU callbacks off isolated CPUs\n4. Pin all IRQs away from isolated CPUs; disable or tune `irqbalance`\n5. `taskset -c <cpu>` — pin the critical process\n6. `chrt -f 99` — SCHED_FIFO priority 99\n7. Validate with `perf sched latency` and hardware cycle counters\n\n### Thread pool sizing\n\nOversized thread pools cause runqueue oversubscription: more runnable threads than CPUs means every thread pays scheduling latency between cycles. For CPU-bound work, `nr_threads ≈ nr_cpus` minimizes context switches. For I/O-bound work, the optimal count depends on I/O wait fraction and is best measured empirically.\n\n---\n\n## Debugging / Failure Scenarios\n\n### Scheduling latency spikes\n\n**Symptoms**: P99 latency spikes, `perf sched latency` shows outliers, PSI CPU pressure rising.\n\n```bash\nperf sched record -a -- sleep 10\nperf sched latency --sort max     # worst-case per-task scheduling delay\nperf sched timehist               # per-wakeup timeline with CPU/duration\n```\n\nLook for: long runqueue wait times, migrations across NUMA nodes, excessive time in interrupt handlers on the hot CPU.\n\n### RT task starving the system\n\n**Symptoms**: system becomes sluggish or unresponsive; `kworker`, `ksoftirqd`, `rcu_sched` make no progress.\n\n```bash\ncat /proc/sys/kernel/sched_rt_runtime_us    # -1 = throttling disabled\nps -eLo pid,tid,cls,rtprio,comm | grep FF   # find SCHED_FIFO tasks\n```\n\n**Recovery without kill**:\n```bash\nchrt -o -p 0 <pid>    # demote to SCHED_OTHER (CFS)\n# or re-enable RT throttling if it was disabled:\necho 950000 > /proc/sys/kernel/sched_rt_runtime_us\n```\n\n### SCHED_DEADLINE rejection\n\n**Symptoms**: `sched_setattr()` returns `EBUSY`.\n\n**Cause**: admitting the task would push `Σ(runtime/period)` above 1.0 on the target CPUs.\n\n**Diagnosis**: check existing DEADLINE tasks and their utilization:\n```bash\nps -eLo pid,cls,comm | grep DLN\ncat /proc/<dl_pid>/sched\n```\n\n### Unexpected CPU migrations causing cache thrash\n\n**Symptoms**: LLC miss rate increase, NUMA performance regression after scale-out.\n\n```bash\nperf stat -e context-switches,cpu-migrations ./workload\ncat /proc/<pid>/status | grep ctxt_switches\n```\n\nFix with explicit affinity:\n```bash\ntaskset -cp <cpulist> <pid>\n```\n\n### Isolated cores still experiencing jitter\n\n**Symptoms**: task is pinned and RT-scheduled but still shows latency spikes.\n\n```bash\ntaskset -pc <pid>                               # verify affinity is set\ncat /proc/irq/*/smp_affinity_list               # check IRQ routing\ncat /sys/bus/workqueue/devices/*/cpumask        # check workqueue CPU masks\n```\n\nCommon causes: IRQs not redirected, kernel workqueues still running on isolated CPUs, `kworker` threads not excluded.\n\n### load average vs CPU utilization mismatch\n\nLinux load average counts both runnable (R) and uninterruptible (D) tasks. High load with low CPU% means tasks are blocking on I/O or locks, not competing for CPU cycles. Adjusting scheduling policy does not help I/O-bound load.\n\n```bash\nvmstat 1        # r column = runnable, b column = uninterruptible\nsar -q 1 5      # run queue depth and load\ncat /proc/pressure/cpu   # PSI CPU pressure\n```\n\n---\n\n## Observability\n\n### /proc interfaces\n\n```bash\n/proc/schedstat                  # per-CPU: schedule count, wait time totals\n/proc/<pid>/sched                # per-task: vruntime, nr_switches, avg runtime\n/proc/<pid>/status               # voluntary_ctxt_switches, nonvoluntary_ctxt_switches\n/proc/sys/kernel/sched_latency_ns\n/proc/sys/kernel/sched_min_granularity_ns\n/proc/sys/kernel/sched_wakeup_granularity_ns\n/proc/sys/kernel/sched_rt_runtime_us\n/proc/sys/kernel/numa_balancing\n```\n\n### perf\n\n```bash\n# Scheduling latency distribution\nperf sched record -a -- sleep 10\nperf sched latency --sort max\n\n# Timeline of context switches with durations\nperf sched timehist\n\n# Context switch and migration counts\nperf stat -e context-switches,cpu-migrations ./workload\n\n# Wakeup latency flamegraph\nperf record -e sched:sched_wakeup -ag -- sleep 10\nperf script | stackcollapse-perf.pl | flamegraph.pl > sched.svg\n```\n\n### bpftrace\n\n```bash\n# Runqueue latency histogram across all tasks\nbpftrace -e '\n  tracepoint:sched:sched_wakeup { @ts[args->pid] = nsecs; }\n  tracepoint:sched:sched_switch {\n    $ts = @ts[args->next_pid];\n    if ($ts) {\n      @lat_us = hist((nsecs - $ts) / 1000);\n      delete(@ts[args->next_pid]);\n    }\n  }'\n\n# Who context-switches most often\nbpftrace -e 'tracepoint:sched:sched_switch { @[args->next_comm] = count(); }'\n\n# Context switch rate per second\nbpftrace -e '\n  tracepoint:sched:sched_switch { @switches = count(); }\n  interval:s:1 { print(@switches); clear(@switches); }'\n```\n\n### Key tracepoints\n\n| Tracepoint | What it captures |\n|---|---|\n| `sched:sched_switch` | every context switch: prev/next comm, pid, prev state |\n| `sched:sched_wakeup` | task becoming runnable — start of scheduler latency measurement |\n| `sched:sched_wakeup_new` | newly forked/exec'd task first becoming runnable |\n| `sched:sched_migrate_task` | cross-CPU task migration with source/dest CPU |\n| `sched:sched_stat_wait` | time a task spent waiting on a runqueue |\n| `sched:sched_stat_sleep` | time a task spent sleeping |\n\n---\n\n## References\n\n- [kernel.org — Completely Fair Scheduler design](https://www.kernel.org/doc/html/latest/scheduler/sched-design-CFS.html)\n- [kernel.org — SCHED_DEADLINE](https://www.kernel.org/doc/html/latest/scheduler/sched-deadline.html)\n- [kernel.org — Scheduler index](https://www.kernel.org/doc/html/latest/scheduler/index.html)\n- [LWN — Ingo Molnár's CFS announcement (2007)](https://lwn.net/Articles/230501/)\n- [LWN — CFS group scheduling](https://lwn.net/Articles/240474/)\n- [LWN — SCHED_DEADLINE deep dive](https://lwn.net/Articles/575497/)\n- [Brendan Gregg — CPU performance analysis methodology](https://www.brendangregg.com/methodology.html)\n- [Brendan Gregg — perf examples](https://www.brendangregg.com/perf.html)\n- [man 7 sched](https://man7.org/linux/man-pages/man7/sched.7.html)\n- [man 2 sched_setscheduler](https://man7.org/linux/man-pages/man2/sched_setscheduler.2.html)\n- [man 2 sched_setaffinity](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html)\n- [man 2 sched_setattr](https://man7.org/linux/man-pages/man2/sched_setattr.2.html)\n- [Kernel Recipes 2019 — The Linux Scheduler: a Decade of Wasted Cores](https://www.youtube.com/watch?v=1goDo5VNMiE)\n- [Linux Plumbers 2022 — Scheduler scalability](https://lpc.events/event/16/contributions/1276/)\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Linux Scheduler on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Linux Scheduler is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Linux Scheduler is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "scheduling-classes",
+      "title": "Scheduling classes",
+      "level": 3
+    },
+    {
+      "id": "cfs-runqueue",
+      "title": "CFS runqueue",
+      "level": 3
+    },
+    {
+      "id": "per-cpu-runqueue-struct-rq",
+      "title": "Per-CPU runqueue (`struct rq`)",
+      "level": 3
+    },
+    {
+      "id": "scheduling-triggers",
+      "title": "Scheduling triggers",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "scheduling-classes",
+      "title": "Scheduling classes",
+      "level": 3
+    },
+    {
+      "id": "cfs-virtual-runtime",
+      "title": "CFS virtual runtime",
+      "level": 3
+    },
+    {
+      "id": "cfs-scheduling-period",
+      "title": "CFS scheduling period",
+      "level": 3
+    },
+    {
+      "id": "nice-and-priority-api",
+      "title": "nice and priority API",
+      "level": 3
+    },
+    {
+      "id": "real-time-scheduling",
+      "title": "Real-time scheduling",
+      "level": 3
+    },
+    {
+      "id": "sched_deadline",
+      "title": "SCHED_DEADLINE",
+      "level": 3
+    },
+    {
+      "id": "runqueues-and-load-balancing",
+      "title": "Runqueues and load balancing",
+      "level": 3
+    },
+    {
+      "id": "cpu-affinity-and-isolation",
+      "title": "CPU affinity and isolation",
+      "level": 3
+    },
+    {
+      "id": "cgroup-cpu-quotas",
+      "title": "Cgroup CPU quotas",
+      "level": 3
+    },
+    {
+      "id": "numa-aware-scheduling",
+      "title": "NUMA-aware scheduling",
+      "level": 3
+    },
+    {
+      "id": "preemption-models",
+      "title": "Preemption models",
+      "level": 3
+    },
+    {
+      "id": "context-switch-mechanics",
+      "title": "Context switch mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "ai-gpu-infrastructure",
+      "title": "AI / GPU infrastructure",
+      "level": 3
+    },
+    {
+      "id": "hpc-mpi-workloads",
+      "title": "HPC / MPI workloads",
+      "level": 3
+    },
+    {
+      "id": "quant-low-latency-trading",
+      "title": "Quant / low-latency trading",
+      "level": 3
+    },
+    {
+      "id": "thread-pool-sizing",
+      "title": "Thread pool sizing",
+      "level": 3
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scheduling-latency-spikes",
+      "title": "Scheduling latency spikes",
+      "level": 3
+    },
+    {
+      "id": "rt-task-starving-the-system",
+      "title": "RT task starving the system",
+      "level": 3
+    },
+    {
+      "id": "sched_deadline-rejection",
+      "title": "SCHED_DEADLINE rejection",
+      "level": 3
+    },
+    {
+      "id": "unexpected-cpu-migrations-causing-cache-thrash",
+      "title": "Unexpected CPU migrations causing cache thrash",
+      "level": 3
+    },
+    {
+      "id": "isolated-cores-still-experiencing-jitter",
+      "title": "Isolated cores still experiencing jitter",
+      "level": 3
+    },
+    {
+      "id": "load-average-vs-cpu-utilization-mismatch",
+      "title": "load average vs CPU utilization mismatch",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "proc-interfaces",
+      "title": "/proc interfaces",
+      "level": 3
+    },
+    {
+      "id": "perf",
+      "title": "perf",
+      "level": 3
+    },
+    {
+      "id": "bpftrace",
+      "title": "bpftrace",
+      "level": 3
+    },
+    {
+      "id": "key-tracepoints",
+      "title": "Key tracepoints",
+      "level": 3
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

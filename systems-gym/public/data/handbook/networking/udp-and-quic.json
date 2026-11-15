@@ -1,0 +1,143 @@
+{
+  "id": "networking/udp-and-quic",
+  "topic": "networking",
+  "pageId": "networking/udp-and-quic",
+  "pagePath": "networking/udp-and-quic.md",
+  "title": "UDP and QUIC",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "networking/foundations.md"
+  ],
+  "keyQuestions": [
+    "A UDP service shows intermittent loss but no explicit errors. Is it receive-buffer overflow, firewall timeout, queue drops, or path congestion?",
+    "Why can DNS appear healthy for small queries but fail for larger responses unless TCP fallback works?",
+    "When should you keep a protocol on UDP and implement reliability yourself versus using TCP?",
+    "A QUIC/HTTP/3 service underperforms TCP/TLS on the same path. Is the bottleneck userspace CPU, pacing, middleboxes, or congestion control choice?",
+    "How do QUIC connection IDs change load-balancer affinity and migration behavior during NAT rebinding?",
+    "Why can UDP-based protocols amplify DDoS traffic, and which controls reduce the blast radius?",
+    "When does DTLS fit better than QUIC for real-time media/control traffic?",
+    "Why do traditional packet tools lose visibility with QUIC, and what endpoint-side telemetry is required?",
+    "How do per-stream and connection-level flow control interact in QUIC under mixed fast/slow streams?",
+    "A gRPC service uses HTTP/3 but network tools show missing/opaque flows. What is the correct observability approach?"
+  ],
+  "rawMarkdown": "# UDP and QUIC\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. A UDP service shows intermittent loss but no explicit errors. Is it receive-buffer overflow, firewall timeout, queue drops, or path congestion?\n2. Why can DNS appear healthy for small queries but fail for larger responses unless TCP fallback works?\n3. When should you keep a protocol on UDP and implement reliability yourself versus using TCP?\n4. A QUIC/HTTP/3 service underperforms TCP/TLS on the same path. Is the bottleneck userspace CPU, pacing, middleboxes, or congestion control choice?\n5. How do QUIC connection IDs change load-balancer affinity and migration behavior during NAT rebinding?\n6. Why can UDP-based protocols amplify DDoS traffic, and which controls reduce the blast radius?\n7. When does DTLS fit better than QUIC for real-time media/control traffic?\n8. Why do traditional packet tools lose visibility with QUIC, and what endpoint-side telemetry is required?\n9. How do per-stream and connection-level flow control interact in QUIC under mixed fast/slow streams?\n10. A gRPC service uses HTTP/3 but network tools show missing/opaque flows. What is the correct observability approach?\n\n## Mental Model\nUDP and QUIC solve different problems:\n\n1. UDP is a minimal datagram substrate: no built-in reliability, ordering, or congestion semantics.\n2. QUIC is a full transport protocol over UDP: reliability, congestion control, stream multiplexing, and TLS 1.3 are in userspace.\n\nOperationally:\n\n- UDP gives maximum flexibility with minimum guarantees.\n- QUIC gives modern transport behavior while avoiding TCP connection-level HOL blocking.\n\n## Control Flow / Architecture\nUDP path (conceptual):\n\n1. App writes datagram to `SOCK_DGRAM` socket.\n2. Kernel emits one UDP packet (subject to MTU and IP behavior).\n3. Receiver gets independent datagrams via `recvfrom`.\n\nQUIC path (conceptual):\n\n1. App uses QUIC library in userspace.\n2. Library performs handshake, encryption, reliability, stream scheduling, and congestion control.\n3. QUIC packets are carried over UDP.\n4. Endpoint library reassembles stream data and exposes ordered bytes per stream.\n\nScope boundary:\n\n- kernel packet-path internals are in [network-stack-internals.md](../linux/network-stack-internals.md).\n\n## Internal Mechanics\n### 1) UDP protocol mechanics\nUDP semantics:\n\n- connectionless datagrams\n- no built-in ordering\n- no built-in retransmission/reliability\n\nHeader fields:\n\n- source port\n- destination port\n- length\n- checksum\n\nChecksum behavior:\n\n- covers pseudo-header + UDP header + payload.\n- IPv4: checksum can be zero (disabled in specific contexts).\n- IPv6: checksum is mandatory.\n\nSocket behavior:\n\n- typical API style is `sendto`/`recvfrom` on `SOCK_DGRAM`.\n- no `listen`/`accept` connection loop.\n\nOne-to-many patterns:\n\n- broadcast and multicast naturally map to UDP datagrams.\n- IGMP snooping on switches controls multicast delivery scope and can become a failure point when misconfigured.\n\n### 2) When UDP is the right transport\nGood UDP fits:\n\n- latency-sensitive, loss-tolerant traffic (real-time telemetry, gaming state, NTP/PTP timing channels)\n- protocols with custom reliability/ordering logic (QUIC, DTLS, bespoke ack schemes)\n\nDNS behavior:\n\n- UDP is default for short request/response transactions.\n- TCP is used for truncation/large responses (`TC`), zone transfers, and some fallback paths when EDNS behavior/path MTU is problematic.\n- packet-rate intuition matters: a `1 Gbps` UDP stream with `~1400`-byte packets is roughly `89K` packets/sec, so drops can come from CPU or ring pressure long before the link looks saturated in bits/sec.\n\nInfrastructure examples:\n\n- multicast market data and heartbeat distribution\n- RoCEv2 transport encapsulation uses UDP/IP framing for routable RDMA traffic\n\n### 3) UDP operational failure modes\nSilent drop behavior:\n\n- many firewalls/NATs drop UDP without useful ICMP feedback.\n- symptoms appear as timeouts/retry storms at application layer.\n\nBuffer overflow:\n\n- receiver socket buffer exhaustion drops datagrams.\n- many Linux systems start from socket receive-buffer defaults in the low hundreds of KB (`~208 KB` class), which is easy to overflow at high packet rates.\n- inspect `/proc/net/udp`, socket stats, and `SO_RCVBUF` sizing.\n\nAmplification risk:\n\n- spoofed-source UDP against open responders (DNS/NTP/memcached class attacks).\n- mitigation: BCP38 egress filtering, response rate limiting, access controls.\n\nStateful middleboxes:\n\n- UDP \"sessions\" are pseudo-state keyed by 5-tuple with short idle timers.\n- NAT timeout churn breaks long-idle flows and drives hole-punch keepalive patterns.\n\n### 4) QUIC protocol architecture\nQUIC properties:\n\n- UDP-based transport\n- encrypted by default\n- multiplexed streams in one connection\n- designed to avoid TCP connection-level HOL blocking and reduce handshake overhead\n\nQUIC vs TCP split:\n\n- TCP puts reliability/congestion in kernel.\n- QUIC puts reliability/congestion/stream framing in userspace library.\n\nOperational impact:\n\n- faster protocol iteration and custom CC options\n- higher userspace CPU cost and different observability surface\n\nStreams and ordering:\n\n- each QUIC stream is independently ordered.\n- loss in one stream does not block delivery of data on unrelated streams.\n\nConnection IDs:\n\n- stable connection identity not tied to one 4-tuple.\n- supports NAT rebinding and path migration scenarios.\n\nEncryption model:\n\n- TLS 1.3 integrated into QUIC transport.\n- middleboxes cannot inspect most transport/application metadata as they can with plaintext TCP headers.\n\n### 5) QUIC handshake and 0-RTT\nInitial handshake:\n\n- standard path is 1-RTT to complete full handshake before regular protected application data exchange.\n- QUIC transport setup and TLS handshake are integrated.\n\n0-RTT:\n\n- resumed sessions can send early data with session ticket.\n- risk: replay of early data by attacker.\n- mitigation: restrict 0-RTT to idempotent/safe operations and apply anti-replay controls.\n\nVersion negotiation:\n\n- QUIC includes explicit versioning in protocol packets.\n- unsupported version triggers version negotiation behavior, enabling wire evolution without TCP ossification constraints.\n\n### 6) QUIC congestion control and flow control\nCongestion control:\n\n- QUIC is CC-agnostic by design.\n- implementations can use CUBIC, BBR, or custom algorithms.\n\nFlow control layers:\n\n- per-stream credit windows\n- connection-level aggregate window\n\nWhy this matters:\n\n- one slow or blocked stream cannot consume all receive credit for unrelated streams the same way single-stream TCP semantics can.\n\n### 7) QUIC operational characteristics\nDeployment patterns:\n\n- HTTP/3\n- emerging gRPC-over-QUIC designs\n- large internal RPC deployments in hyperscaler environments\n\nMiddlebox interactions:\n\n- some enterprise networks still block/deprioritize UDP.\n- common strategy is QUIC attempt with fallback to TCP+TLS.\n- Alt-Svc advertisement coordinates client upgrade path to HTTP/3 endpoints.\n\nImplementation model:\n\n- userspace libraries (`quiche`, `msquic`, `lsquic`, `ngtcp2`).\n- no mainstream in-kernel QUIC transport stack in Linux data path today.\n\nCost profile:\n\n- userspace crypto + reliability bookkeeping increases CPU overhead compared to heavily optimized kernel TCP offload paths in some environments.\n\nObservability gaps:\n\n- payload and most control details are encrypted.\n- passive network visibility is largely limited to outer UDP metadata, connection IDs, packet numbers, timing, and volume.\n\n### 8) DTLS (brief)\nDTLS:\n\n- TLS adapted to datagram transport (handles reorder/loss in handshake and record delivery).\n\nCommon uses:\n\n- WebRTC stacks\n- VPN/media/control channels needing datagram semantics\n\nDTLS vs QUIC choice:\n\n- choose DTLS when you need secure datagrams but not QUIC stream model/HTTP/3 ecosystem.\n- choose QUIC when you need multiplexed reliable streams plus migration and modern transport controls.\n\n## Operational Relevance\n- UDP reliability behavior is entirely application-dependent; production SLOs require explicit retry/time/ordering design.\n- QUIC can reduce latency and HOL effects for multiplexed application traffic, but requires endpoint-centric telemetry and tuning.\n- Middlebox policy (UDP allow/timeout/rate limits) is often the dominant deployment constraint.\n- Security posture must account for UDP amplification and QUIC 0-RTT replay tradeoffs.\n\n## Debugging / Failure Scenarios\n### 1) UDP service intermittently loses packets\n1. Check socket receive buffer pressure and drops.\n2. Verify path MTU and fragmentation behavior.\n3. Inspect firewall/NAT timeout and state churn.\n4. Confirm sender pacing does not exceed receiver processing budget.\n\n### 2) DNS over UDP fails for some domains\n1. Check truncation (`TC`) and fallback-to-TCP behavior.\n2. Validate EDNS size policy and path MTU.\n3. Capture ICMP PTB/frag-needed and dropped fragment patterns.\n\n### 3) HTTP/3 handshake fails but HTTPS works\n1. Validate UDP reachability on target path.\n2. Inspect Alt-Svc advertisement and client support.\n3. Confirm middlebox policy on UDP/443 and idle timeout.\n\n### 4) QUIC throughput lower than expected\n1. Compare congestion-control choice and RTT/loss profile.\n2. Check userspace CPU saturation and crypto overhead.\n3. Inspect pacing/burst behavior and receive credit limits.\n\n### 5) Suspected QUIC observability blind spot\n1. Add endpoint QUIC library metrics (streams, cwnd, loss, RTT).\n2. Correlate with flow-level UDP telemetry and host counters.\n3. Use qlog/qvis or implementation-specific tracing for encrypted control-path insight.\n\n## Observability\nHigh-signal command set:\n\n```bash\n# UDP sockets and kernel summary\nss -u -a -n -i\nss -s\nss -u -n -p\ncat /proc/net/udp\n\n# Path and packet checks\ntcpdump -i <iface> -n 'udp and host <peer>'\ntracepath <peer>\nnetstat -su\nethtool -S <iface>\n\n# DNS behavior\ndig +tcp <name>\ndig +notcp <name>\n\n# QUIC endpoint/stack level (examples)\nqlog capture (implementation dependent)\n```\n\nPractical observability guidance:\n\n1. For UDP, prioritize loss/drop counters and socket-buffer telemetry.\n2. For QUIC, prioritize endpoint metrics (RTT, loss, cwnd, stream stalls, handshake mode, retry/fallback counts).\n3. Treat passive middlebox-only visibility as incomplete for QUIC root cause.\n\n## References\n- RFC 768 (UDP): https://www.rfc-editor.org/rfc/rfc768\n- RFC 9000 (QUIC Transport): https://www.rfc-editor.org/rfc/rfc9000\n- RFC 9114 (HTTP/3): https://www.rfc-editor.org/rfc/rfc9114\n- RFC 6347 (DTLS 1.2): https://www.rfc-editor.org/rfc/rfc6347\n- RFC 9001 (Using TLS to Secure QUIC): https://www.rfc-editor.org/rfc/rfc9001\n- Google QUIC design (2015, historical): https://www.chromium.org/quic/\n- Cloudflare QUIC engineering blog (example): https://blog.cloudflare.com/the-road-to-quic/\n- quiche project: https://github.com/cloudflare/quiche\n- msquic project: https://github.com/microsoft/msquic\n- lsquic project: https://github.com/litespeedtech/lsquic\n- ngtcp2 project: https://github.com/ngtcp2/ngtcp2\n- Wireshark QUIC dissector notes: https://wiki.wireshark.org/QUIC\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from UDP and QUIC on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where UDP and QUIC is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where UDP and QUIC is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "1-udp-protocol-mechanics",
+      "title": "1) UDP protocol mechanics",
+      "level": 3
+    },
+    {
+      "id": "2-when-udp-is-the-right-transport",
+      "title": "2) When UDP is the right transport",
+      "level": 3
+    },
+    {
+      "id": "3-udp-operational-failure-modes",
+      "title": "3) UDP operational failure modes",
+      "level": 3
+    },
+    {
+      "id": "4-quic-protocol-architecture",
+      "title": "4) QUIC protocol architecture",
+      "level": 3
+    },
+    {
+      "id": "5-quic-handshake-and-0-rtt",
+      "title": "5) QUIC handshake and 0-RTT",
+      "level": 3
+    },
+    {
+      "id": "6-quic-congestion-control-and-flow-control",
+      "title": "6) QUIC congestion control and flow control",
+      "level": 3
+    },
+    {
+      "id": "7-quic-operational-characteristics",
+      "title": "7) QUIC operational characteristics",
+      "level": 3
+    },
+    {
+      "id": "8-dtls-brief",
+      "title": "8) DTLS (brief)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-udp-service-intermittently-loses-packets",
+      "title": "1) UDP service intermittently loses packets",
+      "level": 3
+    },
+    {
+      "id": "2-dns-over-udp-fails-for-some-domains",
+      "title": "2) DNS over UDP fails for some domains",
+      "level": 3
+    },
+    {
+      "id": "3-http3-handshake-fails-but-https-works",
+      "title": "3) HTTP/3 handshake fails but HTTPS works",
+      "level": 3
+    },
+    {
+      "id": "4-quic-throughput-lower-than-expected",
+      "title": "4) QUIC throughput lower than expected",
+      "level": 3
+    },
+    {
+      "id": "5-suspected-quic-observability-blind-spot",
+      "title": "5) Suspected QUIC observability blind spot",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

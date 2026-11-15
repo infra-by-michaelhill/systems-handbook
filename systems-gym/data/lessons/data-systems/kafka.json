@@ -1,0 +1,51 @@
+{
+  "id": "data-systems-kafka",
+  "topic": "data-systems",
+  "pageId": "data-systems/kafka",
+  "pagePath": "data-systems/kafka.md",
+  "title": "Kafka",
+  "estimatedDuration": "16m",
+  "script": "Consumer lag has been growing for two hours. Producer throughput is flat. The on-call engineer's first instinct is to add more consumers. They scale the consumer group from 6 to 12 instances. Lag continues to grow at the same rate. They add 6 more, reaching 18 consumers. Still growing. The topic has 12 partitions. After the sixth consumer was added, every additional instance sat completely idle — there were no more partitions to own. The actual problem was that one partition held 80 percent of the lag because a single hot key was funneling most of the traffic through one partition, and that partition's consumer was processing slower than the ingestion rate. Adding consumers was the wrong fix because the bottleneck was partition-level, not group-level.\n\nKafka is a replicated append-only log partitioned for scale, and the partition is the fundamental unit of everything. Ordering exists only within a partition. Parallelism is bounded by partition count. Durability depends on leader plus ISR policy per partition. Consumers advance their own offsets per partition at their own pace. When teams forget that partitions are the hard boundary, they reach for cluster-wide explanations when the real issue is almost always one partition, one consumer group, or one broker disk.\n\nThe produce path follows a clear sequence. The producer picks a partition — by key hash, round-robin, or custom partitioner. The request goes to the current partition leader. The leader appends the record to its local log. Followers replicate from the leader. And the leader acknowledges according to the acks configuration and ISR policy. This is where durability becomes a concrete configuration choice rather than an abstract promise.\n\nThe durable default pattern is replication factor of at least 3, acks=all, and min.insync.replicas=2. Here is what that means in practice. With three replicas and min.insync.replicas=2, one broker can fail and writes continue because two ISR members still satisfy the minimum. But if a second broker fails, ISR drops below 2, and writes with acks=all start failing. That is the intended tradeoff: the system refuses writes rather than pretending durability exists when it does not. Teams that set acks=1 for performance are accepting that a leader crash after acknowledgment but before follower replication will lose data. That is sometimes the right choice, but it should be made explicitly, not inherited from a template.\n\nThe consume path introduces its own complexity through consumer groups and rebalancing. Kafka assigns each partition in a group to exactly one consumer at a time. With 12 partitions and 6 consumers, each consumer typically owns 2 partitions. With 12 partitions and 13 consumers, one consumer sits idle — there are no partitions left to assign. Rebalances happen when consumers join, leave, or time out, and when partition count changes. Even cooperative rebalancing only reduces disruption; it does not eliminate ownership churn. In real fleets, a rebalance pause on the order of 5 to 30 seconds is common enough that it should be treated as a visible latency event, not just a control-plane detail. Applications that cannot tolerate 30-second processing pauses need to design around rebalance behavior explicitly.\n\nOffsets represent consumer progress, not producer durability. This distinction matters because it determines what happens during failures. At-most-once delivery commits the offset before processing — fast, but records can be lost if the consumer crashes after commit but before completing work. At-least-once delivery processes then commits — safe against loss, but records may be duplicated if the consumer crashes after processing but before committing. Exactly-once pipeline delivery requires idempotent production and transactional coordination, not just a configuration flag. Many systems that claim exactly-once semantics actually implement at-least-once plus downstream deduplication. That is operationally honest and often sufficient, but it is not the same thing.\n\nLog compaction changes the semantics of a topic from event history to latest-state-per-key. A compacted topic retains the most recent record for each key and eventually discards older superseded values. This is useful for changelog topics, state recovery, and configuration streams. But a compacted topic is not full event history. It is latest-state history with partial temporal retention. Teams that use compacted topics for event replay will eventually discover that intermediate states are gone.\n\nProducer throughput controls create a direct tradeoff between latency and efficiency. Larger batch.size and nonzero linger.ms improve throughput by amortizing network and broker overhead across more records per request. Compression reduces network and disk pressure at CPU cost and in practice often improves overall throughput. But these settings also increase end-to-end latency and burstiness. The right values depend on whether the workload prioritizes per-record latency or aggregate throughput.\n\nThe capacity math is partition math. If 100 partitions each sustain 10 MB/s, the brokers behind that topic are collectively carrying about 1 GB/s of log traffic before replication multiplies the storage and network cost. With replication factor 3, that 1 GB/s becomes roughly 3 GB/s of actual disk and network traffic across the cluster. This is why Kafka capacity planning is partition and disk planning as much as CPU planning.\n\nThe failure modes are predictable and worth memorizing. Under-replicated partitions mean durability is reduced or writes are blocked depending on configuration. Consumer lag means processing is behind production. Leader elections cause temporary partition unavailability and error spikes. A full broker disk causes produce errors, replica fetch failures, partitions going offline, and consumer lag rising because ingestion is impaired. Rebalance storms happen when consumers repeatedly pause and resume without making progress — often caused by slow processing that triggers session timeouts, which cause rebalances, which cause more processing delays.\n\nThe diagnostic workflow starts with lag shape. Use kafka-consumer-groups.sh --describe to inspect lag by partition and consumer membership. If one partition owns most of the lag while others stay healthy, suspect key skew or a poisoned partition path before adding more consumers. Use kafka-topics.sh --describe to inspect leaders and ISR status — if ISR is shrinking, that is a replication and durability problem, not a consumer problem. Use kafka-log-dirs.sh --describe when disk placement or broker storage is in doubt.\n\nThe staff-level lesson is that Kafka is healthy when three things converge: data movement is flowing, storage is not under pressure, and partition ownership is stable. Any one of those can stall independently. Strong Kafka operators debug lag, ISR, and rebalance behavior in that order, because the log is usually telling the truth if you read it at the partition boundary. The consumer lag incident from the opening was not a capacity problem. It was a data-distribution problem. The fix was repartitioning the hot key, not adding consumers that had nothing to own.",
+  "sections": [
+    {
+      "title": "The Partition Is The Unit Of Everything",
+      "text": "Ordering, parallelism, durability, and consumer assignment all operate at the partition boundary. Most Kafka incidents reduce to one partition, one consumer group, or one broker disk.",
+      "startPercent": 0
+    },
+    {
+      "title": "Durability Is A Configuration Choice",
+      "text": "RF3 with acks=all and min.insync.replicas=2 lets one broker fail safely. A second failure blocks writes intentionally. Weaker settings accept data loss explicitly, not invisibly.",
+      "startPercent": 12
+    },
+    {
+      "title": "Consumer Groups And The Rebalance Tax",
+      "text": "Each partition goes to exactly one consumer. Consumers beyond the partition count sit idle. Rebalances pause processing for 5 to 30 seconds and should be treated as latency events.",
+      "startPercent": 24
+    },
+    {
+      "title": "Offsets Are Progress, Not Durability",
+      "text": "At-most-once commits before processing. At-least-once processes then commits. Exactly-once requires transactional coordination across source, engine, and sink — not one flag.",
+      "startPercent": 36
+    },
+    {
+      "title": "Compaction Changes Topic Semantics",
+      "text": "Compacted topics retain latest-state-per-key, not full event history. They serve changelog recovery and configuration streams, but intermediate states are eventually discarded.",
+      "startPercent": 48
+    },
+    {
+      "title": "Capacity Math Is Partition And Disk Math",
+      "text": "100 partitions at 10 MB/s is 1 GB/s before replication. With RF3, actual cluster traffic is roughly 3 GB/s. Kafka planning is disk and network planning as much as CPU planning.",
+      "startPercent": 58
+    },
+    {
+      "title": "Five Predictable Failure Modes",
+      "text": "Under-replicated partitions, consumer lag, leader elections, full broker disks, and rebalance storms. Each has distinct symptoms and distinct fixes. Kafka is healthy when movement, storage, and ownership all converge.",
+      "startPercent": 70
+    },
+    {
+      "title": "Debug Lag Shape Before Adding Consumers",
+      "text": "Inspect lag by partition first. If one partition owns most of the lag, the problem is key skew or a poisoned path, not insufficient parallelism. The log tells the truth at the partition boundary.",
+      "startPercent": 84
+    }
+  ]
+}

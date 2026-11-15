@@ -1,0 +1,26 @@
+{
+  "id": "debugging-io-bottleneck",
+  "topic": "debugging",
+  "pageId": "debugging/io-bottleneck",
+  "pagePath": "debugging/io-bottleneck.md",
+  "title": "Io Bottleneck",
+  "estimatedDuration": "6m",
+  "script": "Storage incidents are often misdiagnosed because people jump from high iowait to \"the disk is slow.\" The better method is to verify the bottleneck at the device and workload level. High iowait alone is weak evidence. You need queue depth, await, read versus write shape, and the identity of the process doing the I O.\n\nOnce you know storage is involved, classify the pattern. The system may be saturating a device queue, stalling on fsync and journaling, suffering from writeback pressure in the page cache, or hitting real NVMe health and thermal problems. Those failure modes all surface as slower requests, but they live in different layers and need different fixes.\n\nThe syscall and memory view matter as much as the device view. Frequent small synchronous writes can make a healthy device look bad. Large dirty-page buildup can make background writeback the real source of latency. SMART data or controller warnings may show the problem is hardware health, not workload shape.\n\nRespond by protecting data integrity first. Do not hide a failing disk behind more retries if the device may be unhealthy. If the issue is write pattern or fsync policy, reduce burstiness or batch the durable path. If the issue is queue saturation, throttle or redistribute load. The habit to build is classifying storage pain before assuming all I O is the same.",
+  "sections": [
+    {
+      "title": "Verify Device Pressure",
+      "text": "Use queue depth, await, and per-process I O shape to prove the storage path is actually the bottleneck.",
+      "startPercent": 0
+    },
+    {
+      "title": "Separate Pattern From Hardware",
+      "text": "Fsync hot paths, page-cache writeback, and real media or controller faults can all look similar until you inspect the right layer.",
+      "startPercent": 37
+    },
+    {
+      "title": "Protect Durability First",
+      "text": "Choose mitigations that reduce pressure without masking data-integrity risk if the underlying device or controller may be unhealthy.",
+      "startPercent": 73
+    }
+  ]
+}

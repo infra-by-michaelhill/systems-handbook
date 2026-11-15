@@ -1,0 +1,26 @@
+{
+  "id": "orchestration-kubernetes-networking",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-networking",
+  "pagePath": "orchestration/kubernetes-networking.md",
+  "title": "Kubernetes Networking",
+  "estimatedDuration": "8m",
+  "script": "Kubernetes networking is a composition of layers. CNI gives each Pod an address and routing. Service handling translates virtual addresses into backends. DNS resolves names. NetworkPolicy depends on the CNI dataplane to enforce intent. Most incidents happen when one layer says the world is healthy and another has not converged.\n\nThe core contract is simple: every Pod gets an IP, pods can reach other pods in-cluster, and Services provide stable virtual endpoints over changing backends. But implementation choices change operational behavior. Overlay networks trade simpler underlay requirements for extra encapsulation. Routed models shift more responsibility into the fabric. iptables, IPVS, and eBPF make different scaling and observability tradeoffs.\n\nGood debugging starts with packet path, not guesses. Is the failure DNS expansion and lookup cost, conntrack exhaustion, stale service translation, broken route programming, or policy enforcement that never existed in the chosen CNI? The fastest operators map symptoms back to the exact layer that owns the broken step.",
+  "sections": [
+    {
+      "title": "Layered Model",
+      "text": "Pod networking, service translation, DNS, and policy enforcement are separate moving parts, and cluster health depends on their convergence lining up.",
+      "startPercent": 0
+    },
+    {
+      "title": "Contracts And Tradeoffs",
+      "text": "The platform promises routable pod IPs and stable services, but overlays, routed models, and different service dataplanes realize that promise in very different ways.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug The Packet Path",
+      "text": "Trace failures through DNS, translation, routing, and enforcement boundaries instead of treating Kubernetes networking as one opaque subsystem.",
+      "startPercent": 72
+    }
+  ]
+}

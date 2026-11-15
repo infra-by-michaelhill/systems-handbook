@@ -1,0 +1,131 @@
+{
+  "id": "ml-systems/inference-latency-and-tail-control",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-latency-and-tail-control",
+  "pagePath": "ml-systems/inference-latency-and-tail-control.md",
+  "title": "Inference Latency and Tail Control",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "ml-systems/foundations.md",
+    "ml-systems/inference-serving.md"
+  ],
+  "keyQuestions": [
+    "How do you decompose end-to-end inference latency into queueing, prefill, decode, and output-path time?",
+    "Why can p99 TTFT explode while average GPU utilization still looks healthy?",
+    "When does throughput tuning hurt tail latency more than it helps cost efficiency?",
+    "Why are prompt length distribution and output length distribution first-class capacity inputs?",
+    "When do chunked prefill and disaggregated prefill help p99?",
+    "How do admission policy and batching policy interact during overload?",
+    "What is the highest-signal way to reason about latency collapse under bursty traffic?",
+    "Which metrics actually correlate with user-visible latency?"
+  ],
+  "rawMarkdown": "# Inference Latency and Tail Control\n\n## Key Questions\n1. How do you decompose end-to-end inference latency into queueing, prefill, decode, and output-path time?\n2. Why can p99 TTFT explode while average GPU utilization still looks healthy?\n3. When does throughput tuning hurt tail latency more than it helps cost efficiency?\n4. Why are prompt length distribution and output length distribution first-class capacity inputs?\n5. When do chunked prefill and disaggregated prefill help p99?\n6. How do admission policy and batching policy interact during overload?\n7. What is the highest-signal way to reason about latency collapse under bursty traffic?\n8. Which metrics actually correlate with user-visible latency?\n\n## Mental Model\nInference latency is usually four things added together:\n\n- request queueing delay\n- prefill compute time\n- decode iteration time\n- post-processing and egress time\n\nMost latency incidents are not \"the model got slower.\" They are queueing and scheduling incidents driven by request shape, KV-cache pressure, cold starts, or bad batch formation.\n\nTail control is mostly about preventing one expensive request shape from forcing many other requests to wait behind it.\n\n## Control Flow / Architecture\n### Latency path\n1. Request arrives and waits for admission.\n2. Scheduler decides whether it can enter prefill now or must queue.\n3. Prefill processes the prompt and allocates initial KV state.\n4. Request joins the decode set and participates in iteration-level batching.\n5. Generated tokens are streamed or buffered to the caller.\n\n### Main latency buckets\n- queueing:\n  - wait before first model work starts\n- prefill:\n  - prompt ingestion and initial KV materialization\n- decode:\n  - per-token generation\n- control overhead:\n  - tokenization, routing, marshaling, and output handling\n\n## Internal Mechanics\n### Tail latency is queueing first\nIf the service is near capacity, small changes in arrival rate or request size can produce disproportionate p99 growth because queueing rises nonlinearly.\n\nThat is why these distributions matter:\n\n- prompt length\n- target output length\n- tenant burstiness\n- cold-start frequency\n\n### Prefill versus decode\nPrefill tends to be compute-heavy and bursty. Decode tends to be steady and memory-bandwidth-sensitive. A service with good average decode throughput can still have bad TTFT because prefill requests wait too long to start.\n\nOperator anchor:\n- on H100-class systems, decode often lands in roughly the `~1-2 ms/token` class for many real serving stacks once batching and model shape are accounted for.\n- once observed p99 is more than about `~3x` the median for TTFT or per-token latency, start assuming queueing or head-of-line behavior before assuming \"a slightly slower model.\"\n\n### Chunked prefill\nChunked prefill limits how much prompt work a long request can monopolize per scheduler turn. It usually improves tail behavior for mixed workloads at the cost of slightly more work or slightly higher latency for the long prompt itself.\n\n### Disaggregated prefill\nSeparating prefill from decode can help when:\n\n- long prompts dominate prefill time\n- decode latency for short requests must stay predictable\n- KV transfer overhead is smaller than the isolation benefit\n\nThis is a workload-shape decision, not a universal best practice.\n\n### Overload policy\nTail control during overload comes from:\n\n- admission limits\n- queue caps\n- fair scheduling\n- timeout budgets\n- request shedding for paths that cannot meet SLOs anyway\n\nWithout those, the service keeps accepting work and converts a short burst into a long-tail incident.\n\n## Operational Relevance\n- TTFT and TBT should be treated as separate SLOs because they fail for different reasons.\n- Prompt length distribution is as important as request rate when sizing inference capacity.\n- Tail-latency regressions often start in scheduler policy long before they look like GPU faults.\n\n## Debugging / Failure Scenarios\n### Scenario: p99 TTFT spikes while throughput stays high\nCheck:\n\n- queue depth\n- prefill backlog\n- prompt length outliers\n- cold starts or model reloads\n- bimodality in the TTFT histogram, which usually means a mix of fast-path hits and a clearly slower prefill or cold path rather than one smooth regression\n\n### Scenario: p50 looks fine but p99 is terrible\nCheck whether a small fraction of long prompts or bursty tenants are dominating scheduler turns.\n\n### Scenario: latency spikes after \"throughput optimization\"\nCheck whether larger batches or more aggressive utilization targets increased queueing delay faster than they reduced per-token compute cost.\n\n### Scenario: TTFT is steady but streaming slows down\nIf first-token latency is flat while generation throughput or inter-token p99 degrades, suspect decode-side memory bandwidth contention or cache-pressure effects rather than prefill saturation.\n\n## Observability\n- TTFT p50/p95/p99\n- TBT p50/p95/p99\n- queue depth and queue age\n- prompt length and output length distributions\n- prefill versus decode time split\n- request rejection or timeout rate\n- TTFT histogram shape, not just percentiles\n- per-token latency histogram and prefill-vs-decode breakdown\n\n## References\n- vLLM overview: https://docs.vllm.ai/en/v0.8.3/\n- vLLM chunked prefill / disaggregated examples: https://docs.vllm.ai/en/latest/examples/online_serving/disaggregated_prefill/\n- TensorRT-LLM runtime flags and scheduler policy: https://nvidia.github.io/TensorRT-LLM/performance/performance-tuning-guide/useful-runtime-flags.html\n\n## Labs\n- [vllm-batching-lab.md](labs/vllm-batching-lab.md)\n- [inference-admission-control-lab.md](labs/inference-admission-control-lab.md)\n- [data-loader-starvation-drill.md](labs/data-loader-starvation-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "latency-path",
+      "title": "Latency path",
+      "level": 3
+    },
+    {
+      "id": "main-latency-buckets",
+      "title": "Main latency buckets",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "tail-latency-is-queueing-first",
+      "title": "Tail latency is queueing first",
+      "level": 3
+    },
+    {
+      "id": "prefill-versus-decode",
+      "title": "Prefill versus decode",
+      "level": 3
+    },
+    {
+      "id": "chunked-prefill",
+      "title": "Chunked prefill",
+      "level": 3
+    },
+    {
+      "id": "disaggregated-prefill",
+      "title": "Disaggregated prefill",
+      "level": 3
+    },
+    {
+      "id": "overload-policy",
+      "title": "Overload policy",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-p99-ttft-spikes-while-throughput-stays-high",
+      "title": "Scenario: p99 TTFT spikes while throughput stays high",
+      "level": 3
+    },
+    {
+      "id": "scenario-p50-looks-fine-but-p99-is-terrible",
+      "title": "Scenario: p50 looks fine but p99 is terrible",
+      "level": 3
+    },
+    {
+      "id": "scenario-latency-spikes-after-throughput-optimization",
+      "title": "Scenario: latency spikes after \"throughput optimization\"",
+      "level": 3
+    },
+    {
+      "id": "scenario-ttft-is-steady-but-streaming-slows-down",
+      "title": "Scenario: TTFT is steady but streaming slows down",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

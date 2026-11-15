@@ -1,0 +1,151 @@
+{
+  "id": "orchestration/kubernetes-security",
+  "topic": "orchestration",
+  "pageId": "orchestration/kubernetes-security",
+  "pagePath": "orchestration/kubernetes-security.md",
+  "title": "kubernetes-security",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "orchestration/foundations.md"
+  ],
+  "keyQuestions": [
+    "If an attacker compromises a Pod using a service account with `get secrets` in its namespace, what lateral movement and credential theft paths become possible?",
+    "Pod Security `restricted` blocks a workload. Which fields usually violate policy, and what is the minimal remediation path?",
+    "How do OPA/Gatekeeper and Kyverno differ in evaluation model and operational ergonomics for policy-as-code at scale?",
+    "etcd encryption at rest is enabled. Why can cluster-admin still read plaintext secrets via API, and what threat does encryption actually mitigate?",
+    "How does Workload Identity/IRSA mechanically exchange Kubernetes identity for cloud credentials, and why is it safer than static cloud keys in secrets?",
+    "Why are wildcard RBAC rules and broad ClusterRoleBindings the most common privilege-escalation root cause?",
+    "What Kubernetes NetworkPolicy cannot express without CNI extensions, and where do L7 controls fit?",
+    "Why is requesting `CAP_NET_ADMIN` high risk even in non-privileged pods?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. If an attacker compromises a Pod using a service account with `get secrets` in its namespace, what lateral movement and credential theft paths become possible?\n2. Pod Security `restricted` blocks a workload. Which fields usually violate policy, and what is the minimal remediation path?\n3. How do OPA/Gatekeeper and Kyverno differ in evaluation model and operational ergonomics for policy-as-code at scale?\n4. etcd encryption at rest is enabled. Why can cluster-admin still read plaintext secrets via API, and what threat does encryption actually mitigate?\n5. How does Workload Identity/IRSA mechanically exchange Kubernetes identity for cloud credentials, and why is it safer than static cloud keys in secrets?\n6. Why are wildcard RBAC rules and broad ClusterRoleBindings the most common privilege-escalation root cause?\n7. What Kubernetes NetworkPolicy cannot express without CNI extensions, and where do L7 controls fit?\n8. Why is requesting `CAP_NET_ADMIN` high risk even in non-privileged pods?\n\n## Mental Model\nKubernetes security is layered control, not a single feature.\n\n- Identity and authorization: who can ask for what.\n- Admission policy: what objects are allowed into cluster state.\n- Runtime confinement: what process can do once running.\n- Network/data protection: where traffic and secrets can flow.\n\nCompromise prevention requires all layers. Any one weak layer can nullify the rest.\n\nSecurity decisions are enforced at different times:\n\n- Admission-time controls block bad config before execution.\n- Runtime controls limit damage after execution begins.\n- Audit/telemetry detects drift and abuse.\n\n## Control Flow / Architecture\n### Access and policy flow\n1. Client authenticates to API server (user/service account/OIDC).\n2. API server authorizes request via RBAC and configured authorizers.\n3. Admission chain mutates/validates object against security policy.\n4. Object persisted in etcd.\n5. Kubelet/runtime enforce pod-level runtime security settings on node.\n\n### Principal security control points\n- RBAC and bindings (API permissions).\n- Admission controllers/webhooks (policy gate).\n- Pod Security Admission labels per namespace.\n- CNI policy enforcement for network segmentation.\n- Runtime seccomp/apparmor/capability and user settings.\n- Secret storage and delivery path.\n\n## Internal Mechanics\n### RBAC model and common failure patterns\nObjects:\n\n- `Role` / `ClusterRole`\n- `RoleBinding` / `ClusterRoleBinding`\n- Subjects: `User`, `Group`, `ServiceAccount`\n\nKey mechanics:\n\n- Rules are additive allow, no explicit deny in RBAC model.\n- ClusterRole can be bound namespaced or cluster-wide.\n- Aggregated ClusterRoles compose rule sets via labels.\n\nMisconfigurations:\n\n- Wildcard verbs/resources (`*`).\n- Excessive `cluster-admin` bindings.\n- Service accounts bound to broad ClusterRoles when namespace Role suffices.\n\n### Service account token mechanics\n- Legacy tokens:\n  - Secret-backed, long-lived, broad audience risk.\n- Bound projected tokens:\n  - Short-lived, audience-scoped, pod-bound claims.\n  - In modern clusters these are typically around the `1h` lifetime class unless operators intentionally change defaults.\n\nValidation path:\n\n- API server verifies signature, issuer, audience, expiry.\n- TokenReview API can validate in external integrations.\n\nWorkload Identity/IRSA pattern:\n\n- Pod identity token is exchanged with cloud STS for short-lived cloud creds.\n- No static cloud keys in Kubernetes secrets.\n\n### Pod Security Standards (PSS)\nProfiles:\n\n- `privileged`\n- `baseline`\n- `restricted`\n\nOperational use:\n\n- `baseline` blocks well-known privilege-escalation patterns while still allowing many ordinary workloads.\n- `restricted` is the hardened default target for most application namespaces and usually requires explicit remediation for legacy images or host-integrated agents.\n\nNamespace labels define modes:\n\n- `enforce`\n- `audit`\n- `warn`\n\n`restricted` commonly blocks:\n\n- Privileged containers.\n- Host namespace access (`hostPID`, `hostNetwork`, `hostIPC`).\n- HostPath volumes.\n- Capability additions beyond safe baseline.\n- Unsafe seccomp/user settings.\n\n### Admission for security policy\n- Mutating admission: can inject defaults/sidecars/labels.\n- Validating admission: final policy gate.\n\nOPA/Gatekeeper:\n\n- Rego policy language, constraint templates/constraints.\n- Strong expressiveness and policy reuse.\n\nKyverno:\n\n- Kubernetes-native policy CRDs, YAML-centric pattern matching/mutation.\n- Lower barrier for teams preferring declarative YAML over Rego.\n\nAdmission is the right enforcement point for configuration policy because it prevents insecure objects before runtime.\n\n### Image supply chain controls\n- Signing and provenance:\n  - cosign/Sigstore signatures and attestations.\n- Admission verification:\n  - Reject unsigned/untrusted images at admission.\n- Scanning:\n  - Finds known CVEs pre-deploy.\n  - Does not replace runtime controls or exploit detection.\n\n### Network policy scope and gaps\nKubernetes NetworkPolicy provides L3/L4 allow rules by labels/namespaces/IP blocks.\n\nGaps:\n\n- Native model lacks rich L7 semantics.\n- External egress intent can be hard without stable CIDRs/FQDN-aware controls.\n- Enforcement depends on CNI implementation.\n\nCilium and similar dataplanes can extend toward L7 policy and richer identity-based control.\n\n### Runtime hardening\n- seccomp:\n  - `RuntimeDefault` preferred baseline.\n  - Custom profiles for high-risk workloads.\n- AppArmor/SELinux:\n  - Mandatory access control profiles where supported.\n- Capabilities:\n  - Drop all by default, add minimal required.\n\n`CAP_NET_ADMIN` risk:\n\n- Can alter network interfaces/routes/firewall behavior inside namespace.\n- Combined with other misconfigurations can aid escape/lateral movement.\n\n### Secrets management boundaries\n- etcd encryption at rest:\n  - Protects stolen disk/snapshot scenarios.\n  - Does not prevent authorized API reads.\n- External secret managers:\n  - ESO/Vault agent pattern limits secret sprawl and rotation burden.\n- Trust boundary reality:\n  - Cluster-admin can typically access all namespace secrets via API authority.\n\n## Operational Relevance\n- Security posture is mostly determined by defaults and guardrails, not ad hoc review.\n- Admission policy and RBAC hygiene provide highest leverage for reducing blast radius.\n- Runtime hardening reduces exploitability when admission misses something.\n- Identity federation (Workload Identity) materially reduces credential leakage impact.\n\nPractical command set:\n\n```bash\nkubectl auth can-i --as=system:serviceaccount:ns:sa get secrets -n ns\nkubectl get role,rolebinding,clusterrole,clusterrolebinding -A\nkubectl get ns --show-labels | grep pod-security\nkubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations\nkubectl get secrets -A\n```\n\n## Debugging / Failure Scenarios\n### Scenario: Namespace compromise via over-privileged service account\nActions:\n\n1. Enumerate SA RBAC permissions and reachable secrets/configmaps.\n2. Revoke/rotate exposed credentials.\n3. Tighten Role/Binding scope and remove wildcard permissions.\n4. Add admission checks preventing high-risk service account use.\n\n### Scenario: Deployment rejected under PSS restricted\nTypical fixes:\n\n- Remove privileged mode and host namespace flags.\n- Drop extra capabilities.\n- Set `runAsNonRoot` and seccomp defaults.\n- Replace hostPath with safer volume types.\n\n### Scenario: Admission policy outage\n- Fail-closed policies can block cluster writes if webhook backend fails.\n- Fail-open policies preserve availability but allow policy bypass.\n\nResponse:\n\n- Triage webhook service health quickly.\n- Maintain break-glass policy for critical control-plane operations.\n- Keep webhook timeout and match scope tight to reduce blast radius.\n\n### Scenario: Secret leaked despite encryption at rest\nLikely path:\n\n- API-level read by over-privileged identity, not disk theft.\n\nActions:\n\n- Audit API access.\n- Reduce RBAC scope.\n- Enable secret access monitoring and anomaly detection.\n\n### Scenario: NetworkPolicy exists but exfil path remains\nLikely causes:\n\n- Missing egress policy.\n- CNI enforcement gap.\n- Traffic over path not governed by intended policy.\n\n## Observability\n- RBAC:\n  - Audit log denied/allowed sensitive operations.\n  - Drift in high-privilege bindings.\n- Admission:\n  - Webhook latency, timeout, reject rates.\n  - Policy violation counts by namespace/team.\n- Runtime:\n  - seccomp/apparmor violation signals.\n  - Capability usage and privileged pod count.\n- Supply chain:\n  - Unsigned image attempts.\n  - Vulnerability scan trend and remediation SLA.\n- Secrets:\n  - Secret read access patterns.\n  - Rotation age and stale secret inventory.\n\n## References\n- Kubernetes RBAC docs: https://kubernetes.io/docs/reference/access-authn-authz/rbac/\n- Service account token projection docs.\n- Pod Security Standards docs and KEP.\n- OPA Gatekeeper docs: https://open-policy-agent.github.io/gatekeeper/\n- Kyverno docs: https://kyverno.io/docs/\n- Sigstore/cosign docs: https://docs.sigstore.dev/\n- NIST SP 800-190 (Application Container Security Guide).\n- \"Kubernetes Security\" texts by Liz Rice and collaborators.\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Kubernetes Security on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Kubernetes Security is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Kubernetes Security is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "access-and-policy-flow",
+      "title": "Access and policy flow",
+      "level": 3
+    },
+    {
+      "id": "principal-security-control-points",
+      "title": "Principal security control points",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "rbac-model-and-common-failure-patterns",
+      "title": "RBAC model and common failure patterns",
+      "level": 3
+    },
+    {
+      "id": "service-account-token-mechanics",
+      "title": "Service account token mechanics",
+      "level": 3
+    },
+    {
+      "id": "pod-security-standards-pss",
+      "title": "Pod Security Standards (PSS)",
+      "level": 3
+    },
+    {
+      "id": "admission-for-security-policy",
+      "title": "Admission for security policy",
+      "level": 3
+    },
+    {
+      "id": "image-supply-chain-controls",
+      "title": "Image supply chain controls",
+      "level": 3
+    },
+    {
+      "id": "network-policy-scope-and-gaps",
+      "title": "Network policy scope and gaps",
+      "level": 3
+    },
+    {
+      "id": "runtime-hardening",
+      "title": "Runtime hardening",
+      "level": 3
+    },
+    {
+      "id": "secrets-management-boundaries",
+      "title": "Secrets management boundaries",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-namespace-compromise-via-over-privileged-service-account",
+      "title": "Scenario: Namespace compromise via over-privileged service account",
+      "level": 3
+    },
+    {
+      "id": "scenario-deployment-rejected-under-pss-restricted",
+      "title": "Scenario: Deployment rejected under PSS restricted",
+      "level": 3
+    },
+    {
+      "id": "scenario-admission-policy-outage",
+      "title": "Scenario: Admission policy outage",
+      "level": 3
+    },
+    {
+      "id": "scenario-secret-leaked-despite-encryption-at-rest",
+      "title": "Scenario: Secret leaked despite encryption at rest",
+      "level": 3
+    },
+    {
+      "id": "scenario-networkpolicy-exists-but-exfil-path-remains",
+      "title": "Scenario: NetworkPolicy exists but exfil path remains",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

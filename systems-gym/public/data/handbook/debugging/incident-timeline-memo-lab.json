@@ -1,0 +1,62 @@
+{
+  "id": "debugging/labs/incident-timeline-memo-lab",
+  "topic": "debugging",
+  "pageId": "debugging/labs/incident-timeline-memo-lab",
+  "pagePath": "debugging/labs/incident-timeline-memo-lab.md",
+  "title": "Lab: Incident Timeline Memo",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "debugging/methodology.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Incident Timeline Memo\n\n**Type**: Hands-on Lab\n**Section**: debugging/methodology.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor\n\n## Objective\n\nTurn a small evidence set into a clean incident timeline memo that distinguishes observed facts from inferences.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/debugging/incident-timeline-memo\ncd ~/labs/debugging/incident-timeline-memo\ncat > scenario.txt <<'EOF'\n12:02 deploy starts\n12:06 p99 rises\n12:07 alert fires\n12:10 rollback initiated\n12:12 rollback complete\n12:19 p99 returns to baseline\ndeploy included API and sidecar config change\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Write the timeline\nProduce a short memo with:\n- UTC timeline bullets\n- one-paragraph impact summary\n- one-paragraph “facts vs inferences” section\n\n### Exercise 2: Keep causal claims honest\nState clearly what the timeline proves and what it does not.\n\n## Validation\n- the memo should distinguish observed sequence from root-cause claim\n- timestamps should be explicit and easy to scan\n\n## Teardown\n\n```bash\nrm -rf ~/labs/debugging/incident-timeline-memo\n```\n\n## Discussion\nTimeline quality is a force multiplier. Good timelines reduce wasted debate in live incidents and post-incident review.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-write-the-timeline",
+      "title": "Exercise 1: Write the timeline",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-keep-causal-claims-honest",
+      "title": "Exercise 2: Keep causal claims honest",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

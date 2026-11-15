@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-cli-scripting",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/cli-scripting",
+  "pagePath": "software-engineering/cli-scripting.md",
+  "title": "CLI Scripting",
+  "estimatedDuration": "7m",
+  "script": "A production-quality CLI is a small data pipeline with explicit contracts. It parses arguments, reads from stdin or files, transforms records deterministically, writes results to stdout or a target path, emits diagnostics to stderr, and exits with meaningful codes. That contract matters because automation depends on it.\n\nThe biggest CLI failures are mundane. Unbounded memory use, shell injection, ambiguous output channels, partial-failure behavior that corrupts output, and tools that cannot be piped safely all make operational tooling brittle. `argparse` is usually enough, especially when the internal structure keeps parsing, reading, transformation, and side effects separate.\n\nThe practical lesson is to treat stdout, stderr, and exit codes as public API. If the tool behaves predictably under malformed input and partial failure, it becomes trustworthy enough to automate. If not, it stays a personal script no matter how often it is run.",
+  "sections": [
+    {
+      "title": "CLI As Data Pipeline",
+      "text": "A durable command-line tool has explicit contracts for input, transformation, output, diagnostics, and exit status.",
+      "startPercent": 0
+    },
+    {
+      "title": "Keep The Channels Clean",
+      "text": "Stdout, stderr, and exit codes are part of the interface, especially when tools are chained into automation.",
+      "startPercent": 37
+    },
+    {
+      "title": "Structure Beats Script Sprawl",
+      "text": "Separating argument parsing, record handling, and side effects makes a CLI safer to test and safer to trust in production.",
+      "startPercent": 73
+    }
+  ]
+}

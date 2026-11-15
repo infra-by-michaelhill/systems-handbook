@@ -1,0 +1,92 @@
+{
+  "id": "linux/labs/cgroup-memory-limits-lab",
+  "topic": "linux",
+  "pageId": "linux/labs/cgroup-memory-limits-lab",
+  "pagePath": "linux/labs/cgroup-memory-limits-lab.md",
+  "title": "Lab: cgroup v2 Memory Limits and OOM Behavior",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "linux/namespaces-cgroups.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: cgroup v2 Memory Limits and OOM Behavior\n\n**Type**: Hands-on Lab\n**Section**: linux/namespaces-cgroups.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Linux host with cgroup v2 enabled; `systemd-run`; `python3`; `sudo` access; optional swap enabled for the swap exercise\n\n## Objective\n\nCreate transient cgroup v2-backed systemd units with explicit memory controls, then observe three behaviors directly from the kernel interfaces:\n\n- `memory.high` causing reclaim pressure and throttling\n- `memory.max` acting as a hard cap that leads to an OOM kill\n- `memory.swap.max` determining whether the cgroup may push anonymous memory into swap\n\nThe goal is to move this from theory to mechanism: you will watch `memory.current`, `memory.stat`, and `memory.events` change while a process allocates memory, then correlate that with the unit state and kernel logs.\n\n## Prerequisites\n\n### Software\n\n- `systemd-run`\n- `systemctl`\n- `journalctl`\n- `python3`\n- standard shell tools: `cat`, `watch`, `grep`, `sed`\n\n### Host requirements\n\n- A modern Linux distribution running cgroup v2\n- Root or `sudo` access\n- Optional:\n  swap enabled if you want to observe `memory.swap.current`\n\n### Prior Reading\n\n- [Namespaces and Cgroups](../namespaces-cgroups.md)\n\n## Setup\n\nVerify cgroup v2 is active:\n\n```bash\nmount | grep cgroup2\nstat -fc %T /sys/fs/cgroup\n```\n\nExpected output highlights:\n\n```text\ncgroup on /sys/fs/cgroup type cgroup2 ...\ncgroup2fs\n```\n\nCheck whether swap is enabled:\n\n```bash\nswapon --show\n```\n\nIf the command prints no rows, you can still complete the `memory.high` and OOM exercises, but skip the swap-specific part.\n\nCreate a working directory:\n\n```bash\nmkdir -p ~/labs/linux/cgroup-memory\ncd ~/labs/linux/cgroup-memory\n```\n\nCreate `hog.py`:\n\n```python\n#!/usr/bin/env python3\nimport argparse\nimport sys\nimport time\n\nparser = argparse.ArgumentParser()\nparser.add_argument(\"--chunk-mb\", type=int, default=8)\nparser.add_argument(\"--target-mb\", type=int, default=256)\nparser.add_argument(\"--sleep\", type=float, default=0.25)\nparser.add_argument(\"--hold-seconds\", type=int, default=30)\nargs = parser.parse_args()\n\nchunks = []\nallocated = 0\n\ntry:\n    while allocated < args.target_mb:\n        b = bytearray(args.chunk_mb * 1024 * 1024)\n        for i in range(0, len(b), 4096):\n            b[i] = 1\n        chunks.append(b)\n        allocated += args.chunk_mb\n        print(f\"allocated_mb={allocated}\", flush=True)\n        time.sleep(args.sleep)\n\n    print(f\"holding_mb={allocated} for {args.hold_seconds}s\", flush=True)\n    time.sleep(args.hold_seconds)\n    print(\"done\", flush=True)\nexcept MemoryError:\n    print(\"python_memory_error\", file=sys.stderr, flush=True)\n    raise\n```\n\nMake it executable:\n\n```bash\nchmod +x hog.py\n```\n\n## Exercises\n\n### Exercise 1: Observe `memory.high` before a hard limit\n\nStart a transient unit with a soft threshold below its hard limit:\n\n```bash\nsudo systemd-run --unit=memhigh-lab \\\n  -p MemoryHigh=80M \\\n  -p MemoryMax=300M \\\n  -p MemorySwapMax=infinity \\\n  python3 \"$PWD/hog.py\" --target-mb 160 --hold-seconds 20\n```\n\nCapture the cgroup path:\n\n```bash\nCGROUP=$(systemctl show -p ControlGroup --value memhigh-lab.service)\necho \"$CGROUP\"\n```\n\nExpected output:\n\n```text\n/system.slice/memhigh-lab.service\n```\n\nIn a second terminal, watch the cgroup counters while the process runs:\n\n```bash\nwatch -n 0.5 \"printf 'memory.current: '; cat /sys/fs/cgroup${CGROUP}/memory.current; \\\necho '--- memory.events ---'; cat /sys/fs/cgroup${CGROUP}/memory.events\"\n```\n\nTail the service log in another terminal if you want to correlate allocation progress:\n\n```bash\nsudo journalctl -u memhigh-lab.service -f\n```\n\nExpected observations:\n\n- `memory.current` rises as the script allocates memory\n- the process continues running beyond `80M`\n- `memory.events` shows a `high` counter greater than `0`\n- `oom_kill` remains `0`\n\nTypical `memory.events` snippet after the run:\n\n```text\nlow 0\nhigh 12\nmax 0\noom 0\noom_kill 0\n```\n\nInterpretation:\n\n- `memory.high` is not a kill threshold\n- crossing it causes reclaim pressure and throttling behavior\n\n### Exercise 2: Trigger a hard cgroup OOM with `memory.max`\n\nNow create a much smaller hard limit and disable swap:\n\n```bash\nsudo systemd-run --unit=memmax-lab \\\n  -p MemoryHigh=80M \\\n  -p MemoryMax=100M \\\n  -p MemorySwapMax=0 \\\n  python3 \"$PWD/hog.py\" --target-mb 256 --hold-seconds 60\n```\n\nGet the cgroup path:\n\n```bash\nCGROUP_MAX=$(systemctl show -p ControlGroup --value memmax-lab.service)\necho \"$CGROUP_MAX\"\n```\n\nInspect the unit result:\n\n```bash\nsystemctl status memmax-lab.service --no-pager\n```\n\nExpected output highlights:\n\n```text\nProcess: ... ExecStart=python3 .../hog.py ...\nMain PID: ... (code=killed, signal=KILL)\nmemmax-lab.service: Failed with result 'oom-kill'.\n```\n\nInspect cgroup memory events:\n\n```bash\nsudo cat /sys/fs/cgroup${CGROUP_MAX}/memory.events\n```\n\nExpected output highlights:\n\n```text\nlow 0\nhigh 5\nmax 42\noom 1\noom_kill 1\n```\n\nInspect the breakdown in `memory.stat`:\n\n```bash\nsudo sed -n '1,30p' /sys/fs/cgroup${CGROUP_MAX}/memory.stat\n```\n\nExpected fields to notice:\n\n```text\nanon ...\nfile ...\nkernel_stack ...\npagetables ...\nslab ...\n```\n\nInterpretation:\n\n- `anon` is the primary category for the Python allocator here\n- `file` would be higher for page cache heavy workloads\n- `memory.events` is the clearest cgroup-local proof that the kill came from the memory controller\n\nConfirm with kernel logs:\n\n```bash\nsudo journalctl -k -n 50 --no-pager | grep -Ei 'out of memory|killed process|memory cgroup'\n```\n\nExpected output usually contains lines like:\n\n```text\nMemory cgroup out of memory: Killed process 12345 (python3) total-vm:...\nKilled process 12345 (python3) total-vm:...\n```\n\nThis is the kernel-level confirmation that the cgroup hard limit caused the kill.\n\n### Exercise 3: Compare swap allowed vs swap forbidden\n\nFirst confirm you actually have swap:\n\n```bash\nswapon --show\n```\n\nIf swap is enabled, run a unit that allows some swap headroom:\n\n```bash\nsudo systemd-run --unit=memswap-lab \\\n  -p MemoryMax=100M \\\n  -p MemorySwapMax=200M \\\n  python3 \"$PWD/hog.py\" --target-mb 160 --hold-seconds 20\n```\n\nGet the cgroup path:\n\n```bash\nCGROUP_SWAP=$(systemctl show -p ControlGroup --value memswap-lab.service)\necho \"$CGROUP_SWAP\"\n```\n\nWatch both memory and swap counters:\n\n```bash\nwatch -n 0.5 \"printf 'memory.current: '; cat /sys/fs/cgroup${CGROUP_SWAP}/memory.current; \\\nprintf 'memory.swap.current: '; cat /sys/fs/cgroup${CGROUP_SWAP}/memory.swap.current; \\\necho '--- memory.events ---'; cat /sys/fs/cgroup${CGROUP_SWAP}/memory.events\"\n```\n\nExpected observations when swap is available:\n\n- `memory.current` stays near the hard limit\n- `memory.swap.current` rises above `0`\n- the process may survive longer than the no-swap run\n\nNow compare that with the previous `MemorySwapMax=0` unit. The key difference is not just performance:\n\n- with swap allowed, the cgroup may push anonymous memory into swap\n- with swap forbidden, it must reclaim or kill sooner\n\nIf your host has no swap enabled, record that the exercise is skipped and explain why `memory.swap.current` cannot increase.\n\n### Exercise 4: Relate the result to Kubernetes\n\nSummarize the mapping in your notes:\n\n- container memory limits ultimately become cgroup memory controls\n- `OOMKilled` in Kubernetes is the orchestrator-facing view of the same kernel mechanism you just observed\n- `memory.events` and kernel logs explain why a process died more precisely than application logs alone\n\nOptional commands on a Kubernetes node:\n\n```bash\nkubectl describe pod <pod>\nkubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}'\n```\n\nExpected output highlight:\n\n```text\nOOMKilled\n```\n\n## Validation\n\nPass criteria:\n\n- `memory.events` for `memhigh-lab.service` shows `high > 0` and `oom_kill = 0`\n- `memmax-lab.service` ends with an OOM-related failure result\n- `memory.events` for `memmax-lab.service` shows `oom_kill = 1`\n- kernel logs contain an OOM-kill message for the Python process\n- if swap is enabled, `memory.swap.current` rises above `0` for the swap-enabled run\n\nUseful validation commands:\n\n```bash\nsystemctl status memhigh-lab.service --no-pager\nsystemctl status memmax-lab.service --no-pager\nsudo cat /sys/fs/cgroup${CGROUP}/memory.events\nsudo cat /sys/fs/cgroup${CGROUP_MAX}/memory.events\nsudo journalctl -k -n 50 --no-pager | grep -Ei 'out of memory|killed process|memory cgroup'\n```\n\n## Teardown\n\nStop or reset the transient units:\n\n```bash\nsudo systemctl stop memhigh-lab.service 2>/dev/null || true\nsudo systemctl stop memmax-lab.service 2>/dev/null || true\nsudo systemctl stop memswap-lab.service 2>/dev/null || true\n\nsudo systemctl reset-failed memhigh-lab.service 2>/dev/null || true\nsudo systemctl reset-failed memmax-lab.service 2>/dev/null || true\nsudo systemctl reset-failed memswap-lab.service 2>/dev/null || true\n```\n\nRemove the lab directory if you want a clean workspace:\n\n```bash\nrm -rf ~/labs/linux/cgroup-memory\n```\n\n## Discussion\n\nThis lab exposes three kernel truths that matter in production:\n\n- `memory.high` is a pressure signal and throttling boundary, not a hard kill line\n- `memory.max` is the boundary that turns memory pressure into a cgroup-local OOM event\n- `memory.swap.max` determines whether the kernel can trade latency for survivability by pushing anonymous memory into swap\n\nThat maps directly to container operations:\n\n- when a pod is OOM-killed, the kernel made a cgroup decision\n- `memory.current`, `memory.stat`, and `memory.events` are the most direct evidence of what happened\n- Kubernetes and container runtimes are wrappers around these same mechanisms, not separate memory systems\n\nThis lab used `systemd-run` to create clean transient units. If you need lower-level practice later, the same concepts can be exercised by writing directly to `/sys/fs/cgroup/<group>/memory.max`, `memory.high`, `memory.swap.max`, and `cgroup.procs`.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "host-requirements",
+      "title": "Host requirements",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-observe-memoryhigh-before-a-hard-limit",
+      "title": "Exercise 1: Observe `memory.high` before a hard limit",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-trigger-a-hard-cgroup-oom-with-memorymax",
+      "title": "Exercise 2: Trigger a hard cgroup OOM with `memory.max`",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-compare-swap-allowed-vs-swap-forbidden",
+      "title": "Exercise 3: Compare swap allowed vs swap forbidden",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-relate-the-result-to-kubernetes",
+      "title": "Exercise 4: Relate the result to Kubernetes",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

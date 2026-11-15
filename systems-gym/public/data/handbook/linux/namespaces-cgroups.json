@@ -1,0 +1,206 @@
+{
+  "id": "linux/namespaces-cgroups",
+  "topic": "linux",
+  "pageId": "linux/namespaces-cgroups",
+  "pagePath": "linux/namespaces-cgroups.md",
+  "title": "Namespaces and Cgroups",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/foundations.md"
+  ],
+  "keyQuestions": [
+    "How does a container prevent visibility of host PIDs while still allowing host tools to inspect container tasks?",
+    "Why can a workload be CPU-starved even when host CPU usage looks low, and how do `cpu.max` and scheduler throttling explain it?",
+    "What is the practical boundary between isolation (`namespaces`) and resource governance (`cgroups`), and where do production failures happen between them?",
+    "How do user namespaces and capability sets enable rootless containers while still limiting kernel attack surface?",
+    "Why does cgroup v2 usually provide more predictable behavior than v1 for modern orchestration stacks?",
+    "How does `docker run` map to `clone()` flags, namespace setup, cgroup placement, `pivot_root`, and `execve()`?",
+    "In Kubernetes, why are Burstable/BestEffort pods killed earlier under memory pressure than Guaranteed pods?",
+    "Which commands let you prove, not guess, a process's namespace membership, cgroup limits, and applied seccomp/capability policy?"
+  ],
+  "rawMarkdown": "# Namespaces and Cgroups\n\n## Key Questions\nQuestions this page equips you to answer:\n\n1. How does a container prevent visibility of host PIDs while still allowing host tools to inspect container tasks?\n2. Why can a workload be CPU-starved even when host CPU usage looks low, and how do `cpu.max` and scheduler throttling explain it?\n3. What is the practical boundary between isolation (`namespaces`) and resource governance (`cgroups`), and where do production failures happen between them?\n4. How do user namespaces and capability sets enable rootless containers while still limiting kernel attack surface?\n5. Why does cgroup v2 usually provide more predictable behavior than v1 for modern orchestration stacks?\n6. How does `docker run` map to `clone()` flags, namespace setup, cgroup placement, `pivot_root`, and `execve()`?\n7. In Kubernetes, why are Burstable/BestEffort pods killed earlier under memory pressure than Guaranteed pods?\n8. Which commands let you prove, not guess, a process's namespace membership, cgroup limits, and applied seccomp/capability policy?\n\n## Mental Model\nA containerized workload is still a normal Linux process tree. Its behavior is defined by four kernel layers:\n\n- Namespaces: what the process can see.\n- Cgroups: what the process can consume.\n- Capabilities: what privileged operations it may perform.\n- Seccomp-BPF: which syscalls are allowed.\n\nMost production incidents in this area are not \"container bugs\". They are mismatches between those four layers and workload assumptions.\n\n## Control Flow / Architecture\nHigh-level path from `docker run` (or Kubernetes) to kernel primitives:\n\n1. API layer:\n   - `docker`/kubelet asks container runtime (`containerd`/CRI-O) to create a container.\n2. OCI runtime stage (`runc`):\n   - Creates process with `clone()`/`clone3()` and namespace flags.\n   - Configures UID/GID mappings if user namespaces are used.\n   - Applies cgroup placement and limits under `/sys/fs/cgroup`.\n3. Filesystem and mount setup:\n   - Builds mount namespace, bind mounts, and propagation settings.\n   - Uses `pivot_root`/`chroot`-style handoff into container root filesystem.\n4. Security policy:\n   - Drops/adds capabilities.\n   - Installs seccomp filter (`SECCOMP_MODE_FILTER`).\n5. Start workload:\n   - `execve()` container init process (PID 1 in container PID namespace).\n6. Steady state:\n   - Scheduler and memory reclaim operate with cgroup constraints.\n   - Observability and lifecycle control happen through namespace/cgroup views.\n\n## Internal Mechanics\n### Namespace mechanics: `unshare`, `setns`, `nsenter`, `/proc/<pid>/ns`\nNamespace objects are kernel objects referenced via file descriptors. Key tools:\n\n```bash\n# Create a process in new namespaces\nunshare --fork --pid --mount --uts --ipc --net --user --map-root-user /bin/bash\n\n# Join namespaces of an existing process\nnsenter --target <pid> --mount --uts --ipc --net --pid --cgroup /bin/bash\n\n# Inspect namespace identities (inode-like IDs)\nls -l /proc/<pid>/ns\n```\n\nCore mechanics:\n\n- `unshare(2)`: detach current task from selected shared context and create new namespace membership.\n- `setns(2)`: move a task into an existing namespace (with constraints).\n- `/proc/<pid>/ns/*`: symlinks exposing namespace handles for inspection and joins.\n\n### All 8 Linux namespace types\n| Namespace | Isolates | Kernel mechanism | Common use | Gotcha |\n|---|---|---|---|---|\n| PID | PID number space and process tree visibility | per-namespace PID mapping; namespace-local PID 1 | containers, nested process trees | PID 1 semantics differ: signal handling/reaping behavior is critical |\n| Mount (`mnt`) | Mount table and mount events | per-namespace mount tree + propagation flags | container rootfs and bind-mount isolation | propagation mode errors leak mounts across host/container |\n| Network (`net`) | Interfaces, routes, conntrack, firewall rules | per-netns network stack instance | pod/container networking | iptables/nft rules are per-netns, host rules may not apply inside container |\n| UTS | hostname + NIS domain name | per-namespace utsname struct | per-container hostname | hostname isolation does not imply network isolation |\n| IPC | SysV IPC and POSIX mqueue namespaces | per-namespace IPC objects | isolate shared memory/queues between tenants | shared host IPC (`--ipc=host`) collapses boundary |\n| User | UID/GID mappings and capability scope | uid_map/gid_map mapping + namespace-scoped capabilities | rootless containers | mapping mistakes can create privilege surprises on shared filesystems |\n| Time | monotonic/boottime offsets | per-namespace clock offsets | checkpoint/restore, simulation | offsets are not full independent clocks; NTP still host-governed |\n| Cgroup | cgroup path view | virtualized cgroup path exposure | hide host cgroup topology | view isolation does not remove resource enforcement |\n\n#### PID namespace specifics\n- Container PID 1 must reap zombies; if not, process tables leak.\n- Nested PID namespaces exist; host sees full ancestry, inner namespace sees local IDs.\n- `/proc` must be mounted in namespace context to reflect namespace-local PIDs.\n\n#### Mount namespace specifics\n- Mount propagation modes: `shared`, `slave`, `private`, `unbindable` determine event flow.\n- `pivot_root` is common for runtime rootfs handoff; wrong propagation policy causes cross-namespace surprises.\n\n#### Network namespace specifics\n- Each netns has independent devices, routes, and firewall tables.\n- Typical container wiring: veth pair (one end in host netns, one end in container netns).\n\n#### User namespace specifics\n- UID/GID mappings configured via `newuidmap`/`newgidmap` for rootless flows.\n- Capabilities inside user namespace are scoped; \"root in container\" != unrestricted host root.\n\n#### Time namespace specifics\n- Linux 5.6+ supports per-namespace offsets for selected clocks.\n- Useful for checkpoint/restore and deterministic test environments.\n\n### cgroups v1 vs v2\nv1:\n\n- Separate hierarchies per controller.\n- Inconsistent semantics across controllers.\n- Harder delegation and cross-resource reasoning.\n\nv2:\n\n- Unified hierarchy mounted at `/sys/fs/cgroup`.\n- Consistent model and better composition.\n- Threaded mode support for thread-granular control in delegated trees.\n- Delegation model designed for orchestrators and nested managers.\n\nMigration reality:\n\n- New production systems should prefer v2 where runtime/orchestrator support is available.\n- Mixed/legacy environments often expose compatibility modes; verify what is actually mounted.\n\nQuick checks:\n\n```bash\nmount | rg cgroup\nstat -fc %T /sys/fs/cgroup   # cgroup2fs means v2\ncat /proc/cgroups\n```\n\n### cgroup v2 controllers that matter most\n#### CPU controller\n- `cpu.max`: quota/period (`max` means no hard cap).\n- `cpu.weight`: proportional sharing under contention.\n- `cpu.pressure`: stall visibility (PSI).\n\nExample:\n\n- `cpu.max = 50000 100000` means up to `50%` of one CPU over each `100 ms` period\n- `cpu.max = 200000 100000` means roughly 2 CPUs of runtime\n\n```bash\ncat /sys/fs/cgroup/<group>/cpu.max\ncat /sys/fs/cgroup/<group>/cpu.weight\ncat /sys/fs/cgroup/<group>/cpu.stat\ncat /sys/fs/cgroup/<group>/cpu.pressure\n```\n\n#### Memory controller\n- `memory.max`: hard cap.\n- `memory.high`: throttling/reclaim pressure threshold.\n- `memory.low`: protection hint under reclaim.\n- `memory.current`: live usage.\n- `memory.pressure`: memory PSI.\n- v1 had `memory.oom_control`; in v2, OOM signaling is mainly via `memory.events` + `memory.oom.group`.\n\n```bash\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.max\ncat /sys/fs/cgroup/<group>/memory.high\ncat /sys/fs/cgroup/<group>/memory.low\ncat /sys/fs/cgroup/<group>/memory.events\ncat /sys/fs/cgroup/<group>/memory.pressure\n```\n\n#### I/O controller (`io`)\n- `io.max`: throttling limits by device.\n- `io.weight`: relative distribution.\n- `io.pressure`: IO stall visibility.\n\n```bash\ncat /sys/fs/cgroup/<group>/io.max\ncat /sys/fs/cgroup/<group>/io.weight\ncat /sys/fs/cgroup/<group>/io.stat\ncat /sys/fs/cgroup/<group>/io.pressure\n```\n\n#### PIDs controller\n- `pids.max`: hard cap on tasks.\n- `pids.current`: current usage.\n\nOperational rule of thumb:\n\n- a starting `pids.max` in the low thousands, such as `4096`, is common for service containers\n- too low and normal thread bursts fail with `EAGAIN`\n- too high and leak paths or fork bombs have too much blast radius\n\n```bash\ncat /sys/fs/cgroup/<group>/pids.current\ncat /sys/fs/cgroup/<group>/pids.max\n```\n\n#### Cpuset controller\n- `cpuset.cpus`: allowed CPUs.\n- `cpuset.mems`: allowed NUMA nodes.\n\n```bash\ncat /sys/fs/cgroup/<group>/cpuset.cpus\ncat /sys/fs/cgroup/<group>/cpuset.mems\n```\n\n#### Freezer\n- v2 uses `cgroup.freeze` (`0`/`1`), with frozen state reflected in `cgroup.events`.\n- Used by checkpoint/restore pipelines (CRIU) and controlled quiesce operations.\n\n```bash\ncat /sys/fs/cgroup/<group>/cgroup.freeze\ncat /sys/fs/cgroup/<group>/cgroup.events\n```\n\n### OOM killer in cgroup context\nKey mechanics:\n\n- Kernel OOM victim selection factors include memory footprint and `oom_score_adj` (`-1000` to `1000`).\n- `memory.oom.group=1` kills the whole cgroup as a unit instead of one process.\n\nKubernetes relevance:\n\n- Guaranteed pods (requests == limits for all containers) get stronger protection.\n- Burstable and BestEffort are usually more likely OOM victims under node pressure.\n\n```bash\ncat /proc/<pid>/oom_score\ncat /proc/<pid>/oom_score_adj\ncat /sys/fs/cgroup/<group>/memory.oom.group\ncat /sys/fs/cgroup/<group>/memory.events\n```\n\n### Linux capabilities\nCapabilities split \"root\" into fine-grained privilege bits.\n\nHigh-impact capabilities in infra systems:\n\n- `CAP_NET_ADMIN`, `CAP_NET_RAW`\n- `CAP_SYS_ADMIN` (very broad)\n- `CAP_SYS_PTRACE`\n- `CAP_SYS_NICE`\n- `CAP_SYS_RESOURCE`\n- `CAP_CHOWN`, `CAP_DAC_OVERRIDE`\n\nCapability sets:\n\n- Permitted\n- Effective\n- Inheritable\n- Bounding\n- Ambient\n\nInspecting capabilities:\n\n```bash\ncat /proc/<pid>/status | rg '^Cap(Prm|Eff|Bnd|Amb|Inh):'\ncapsh --decode=<hex-mask>\n```\n\n### seccomp-BPF\nseccomp filter mode (`SECCOMP_MODE_FILTER`) allows syscall allow/deny decisions using BPF filters.\n\nOperational usage:\n\n- Docker and Kubernetes commonly apply a default profile (`RuntimeDefault`) that blocks dangerous/rare syscalls.\n- Custom profiles are usually generated with libseccomp tooling or runtime JSON profiles.\n\nWhy it matters:\n\n- seccomp reduces kernel attack surface even after namespace/capability isolation.\n- Too-strict profiles break workloads in non-obvious ways (for example `clone3`, `perf_event_open`, `bpf`).\n\n### Practical runtime anatomy (`docker run` -> kernel)\n1. `docker run` reaches containerd via dockerd.\n2. containerd invokes `runc create` with OCI bundle config.\n3. `runc` creates task with namespace flags and user mappings.\n4. Runtime sets cgroup path and controller limits.\n5. Root filesystem mounted; `pivot_root`/mount setup executed in mount namespace.\n6. Capabilities reduced, seccomp installed, `no_new_privs` applied.\n7. `execve()` starts container PID 1.\n\n## Operational Relevance\n- Multi-tenant AI/HPC clusters depend on strict namespace boundaries to prevent cross-job data and control-plane leakage.\n- Cgroup misconfiguration directly changes performance isolation: CPU throttling, memory reclaim pressure, I/O starvation, and PID exhaustion.\n- User namespace and capability policy decide whether rootless workflows are safe or privilege-escalation-prone.\n- Seccomp policy can be the difference between exploitable kernel surface and constrained blast radius.\n- Correct cpuset/memory node placement is critical for NUMA-sensitive training and low-latency quant workloads.\n\n## Debugging / Failure Scenarios\n### 1) \"Container cannot see expected processes\"\n```bash\ncat /proc/<pid>/status | rg 'NSpid|Pid|PPid'\nls -l /proc/<pid>/ns/pid /proc/1/ns/pid\nnsenter --target <pid> --pid --mount --uts --ipc --net ps -ef\n```\nLikely causes:\n- Joined wrong PID namespace.\n- `/proc` mounted from wrong namespace context.\n\n### 2) \"Pod is slow but host CPU looks idle\"\n```bash\ncat /sys/fs/cgroup/<group>/cpu.max\ncat /sys/fs/cgroup/<group>/cpu.stat\ncat /sys/fs/cgroup/<group>/cpu.pressure\nsystemd-cgtop\n```\nLikely causes:\n- CFS quota throttling (`nr_throttled` rising).\n- Tight `cpu.max` or low `cpu.weight` under contention.\n\n### 3) \"Unexpected OOM kills inside one workload\"\n```bash\ncat /sys/fs/cgroup/<group>/memory.current\ncat /sys/fs/cgroup/<group>/memory.max\ncat /sys/fs/cgroup/<group>/memory.events\ncat /proc/<pid>/oom_score_adj\ndmesg -T | rg -i 'oom|killed process'\n```\nLikely causes:\n- Hard memory cap too low for burst.\n- QoS class/`oom_score_adj` makes workload a preferred victim.\n- `memory.oom.group` policy mismatch with app process model.\n- Host free memory does not invalidate the incident. If `memory.max` or sustained `memory.high` reclaim is the boundary, the container can die while the host still appears comfortable.\n\n### 4) \"Capability denied / operation not permitted\"\n```bash\ncat /proc/<pid>/status | rg '^Cap(Prm|Eff|Bnd|Amb|Inh):'\ncapsh --decode=<CapEff_hex>\n```\nLikely causes:\n- Required capability dropped from effective/bounding set.\n- User namespace remap changes perceived privilege.\n\n### 5) \"Syscall blocked only in containers\"\n```bash\ncat /proc/<pid>/status | rg '^Seccomp:'\njournalctl -k -b | rg -i 'seccomp'\n```\nLikely causes:\n- Runtime default seccomp profile blocks syscall.\n- Kernel/runtime mismatch with profile assumptions.\n\n### 6) \"Network namespace exists but traffic blackholes\"\n```bash\nnsenter --target <pid> --net ip addr\nnsenter --target <pid> --net ip route\nip link show\n```\nLikely causes:\n- veth pair created but host-side attachment to bridge/CNI datapath is missing\n- routes or iptables/nft rules installed in the wrong namespace\n- netns is correct, but the wiring around it is incomplete\n\n### 7) Legacy cgroup-tools commands (v1-heavy environments)\n```bash\ncgcreate -g memory,cpu:/batchA\ncgset -r memory.limit_in_bytes=4G batchA\ncgset -r cpu.cfs_quota_us=200000 batchA\n```\nUse only when operating v1/compat stacks; prefer native v2 interfaces for new deployments.\n\n## Observability\nCore inspection commands:\n\n```bash\n# Namespace membership and IDs\nls -l /proc/<pid>/ns\nreadlink /proc/<pid>/ns/*\n\n# Cgroup placement\ncat /proc/<pid>/cgroup\nsystemd-cgls\nsystemd-cgtop\n\n# cgroup v2 pressure and events\ncat /sys/fs/cgroup/<group>/cpu.pressure\ncat /sys/fs/cgroup/<group>/memory.pressure\ncat /sys/fs/cgroup/<group>/io.pressure\ncat /sys/fs/cgroup/<group>/memory.events\n\n# Host-wide pressure\ncat /proc/pressure/cpu\ncat /proc/pressure/memory\ncat /proc/pressure/io\n```\n\nSignals worth alerting on:\n\n- `cpu.stat` throttling counters rising quickly.\n- `memory.events` (`oom`, `oom_kill`, `high`) growth.\n- Sustained non-zero PSI for CPU/memory/IO.\n- `pids.current / pids.max` approaching limit.\n\n## References\n- Linux kernel docs: namespaces overview: https://docs.kernel.org/admin-guide/namespaces/index.html\n- Linux kernel docs: cgroup v2: https://docs.kernel.org/admin-guide/cgroup-v2.html\n- Linux kernel docs: seccomp filter API: https://docs.kernel.org/userspace-api/seccomp_filter.html\n- man page: `namespaces(7)`: https://man7.org/linux/man-pages/man7/namespaces.7.html\n- man page: `pid_namespaces(7)`: https://man7.org/linux/man-pages/man7/pid_namespaces.7.html\n- man page: `user_namespaces(7)`: https://man7.org/linux/man-pages/man7/user_namespaces.7.html\n- man page: `cgroups(7)`: https://man7.org/linux/man-pages/man7/cgroups.7.html\n- man page: `unshare(2)`: https://man7.org/linux/man-pages/man2/unshare.2.html\n- man page: `setns(2)`: https://man7.org/linux/man-pages/man2/setns.2.html\n- man page: `nsenter(1)`: https://man7.org/linux/man-pages/man1/nsenter.1.html\n- man page: `capabilities(7)`: https://man7.org/linux/man-pages/man7/capabilities.7.html\n- man page: `seccomp(2)`: https://man7.org/linux/man-pages/man2/seccomp.2.html\n- OCI Runtime Spec: https://github.com/opencontainers/runtime-spec\n- `runc` project: https://github.com/opencontainers/runc\n- Kubernetes Pod QoS classes: https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/\n- Docker seccomp profile docs: https://docs.docker.com/engine/security/seccomp/\n- LWN: Namespaces in operation, part 1: https://lwn.net/Articles/531890/\n- LWN: Namespaces in operation, part 5 (user namespaces): https://lwn.net/Articles/532593/\n- LWN: Towards cgroup v2: https://lwn.net/Articles/671722/\n- LWN: cgroup v2 updates and adoption path: https://lwn.net/Articles/722746/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Namespaces and Cgroups on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Namespaces and Cgroups is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Namespaces and Cgroups is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "namespace-mechanics-unshare-setns-nsenter-procpidns",
+      "title": "Namespace mechanics: `unshare`, `setns`, `nsenter`, `/proc/<pid>/ns`",
+      "level": 3
+    },
+    {
+      "id": "all-8-linux-namespace-types",
+      "title": "All 8 Linux namespace types",
+      "level": 3
+    },
+    {
+      "id": "pid-namespace-specifics",
+      "title": "PID namespace specifics",
+      "level": 4
+    },
+    {
+      "id": "mount-namespace-specifics",
+      "title": "Mount namespace specifics",
+      "level": 4
+    },
+    {
+      "id": "network-namespace-specifics",
+      "title": "Network namespace specifics",
+      "level": 4
+    },
+    {
+      "id": "user-namespace-specifics",
+      "title": "User namespace specifics",
+      "level": 4
+    },
+    {
+      "id": "time-namespace-specifics",
+      "title": "Time namespace specifics",
+      "level": 4
+    },
+    {
+      "id": "cgroups-v1-vs-v2",
+      "title": "cgroups v1 vs v2",
+      "level": 3
+    },
+    {
+      "id": "cgroup-v2-controllers-that-matter-most",
+      "title": "cgroup v2 controllers that matter most",
+      "level": 3
+    },
+    {
+      "id": "cpu-controller",
+      "title": "CPU controller",
+      "level": 4
+    },
+    {
+      "id": "memory-controller",
+      "title": "Memory controller",
+      "level": 4
+    },
+    {
+      "id": "io-controller-io",
+      "title": "I/O controller (`io`)",
+      "level": 4
+    },
+    {
+      "id": "pids-controller",
+      "title": "PIDs controller",
+      "level": 4
+    },
+    {
+      "id": "cpuset-controller",
+      "title": "Cpuset controller",
+      "level": 4
+    },
+    {
+      "id": "freezer",
+      "title": "Freezer",
+      "level": 4
+    },
+    {
+      "id": "oom-killer-in-cgroup-context",
+      "title": "OOM killer in cgroup context",
+      "level": 3
+    },
+    {
+      "id": "linux-capabilities",
+      "title": "Linux capabilities",
+      "level": 3
+    },
+    {
+      "id": "seccomp-bpf",
+      "title": "seccomp-BPF",
+      "level": 3
+    },
+    {
+      "id": "practical-runtime-anatomy-docker-run-kernel",
+      "title": "Practical runtime anatomy (`docker run` -> kernel)",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "1-container-cannot-see-expected-processes",
+      "title": "1) \"Container cannot see expected processes\"",
+      "level": 3
+    },
+    {
+      "id": "2-pod-is-slow-but-host-cpu-looks-idle",
+      "title": "2) \"Pod is slow but host CPU looks idle\"",
+      "level": 3
+    },
+    {
+      "id": "3-unexpected-oom-kills-inside-one-workload",
+      "title": "3) \"Unexpected OOM kills inside one workload\"",
+      "level": 3
+    },
+    {
+      "id": "4-capability-denied-operation-not-permitted",
+      "title": "4) \"Capability denied / operation not permitted\"",
+      "level": 3
+    },
+    {
+      "id": "5-syscall-blocked-only-in-containers",
+      "title": "5) \"Syscall blocked only in containers\"",
+      "level": 3
+    },
+    {
+      "id": "6-network-namespace-exists-but-traffic-blackholes",
+      "title": "6) \"Network namespace exists but traffic blackholes\"",
+      "level": 3
+    },
+    {
+      "id": "7-legacy-cgroup-tools-commands-v1-heavy-environments",
+      "title": "7) Legacy cgroup-tools commands (v1-heavy environments)",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

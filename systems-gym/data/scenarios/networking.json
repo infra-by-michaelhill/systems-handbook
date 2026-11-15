@@ -1,0 +1,468 @@
+{
+  "topic": "networking",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "networking-scenario-01",
+      "topic": "networking",
+      "title": "TCP Service Looks Reachable but Large Requests Hang and Retransmit",
+      "context": "A TCP-backed service still accepts connections and small requests succeed, but larger responses stall and clients eventually time out. Packet loss is not obviously high, and some engineers think the problem must be in the application because the socket opens cleanly. You need to determine whether the real issue is PMTUD failure, silent drops, or a different TCP control-path problem.",
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/tcp-internals.md",
+        "networking/network-reliability.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tcp",
+        "retransmits",
+        "mtu",
+        "pmtud"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "networking-scenario-01-f1",
+          "question": "What do you check first when small payloads work but larger transfers stall at the TCP layer?",
+          "answer": "Treat it as a path-signaling problem before blaming application logic. The combination of successful handshake and failure on larger payloads is classic PMTUD or MTU blackhole shape. Check whether ICMP fragmentation-needed or packet-too-big feedback is being lost or filtered, whether DF behavior and MSS are mismatched, and whether retransmits cluster around larger segments. TCP can look healthy at connection setup while the data path is already broken for bigger packets.\n\nThe fastest split is handshake success versus sustained data transfer under realistic segment sizes.",
+          "hint": "A successful three-way handshake does not prove the path can carry full-sized data segments.",
+          "answerChecklist": [
+            "recognize large-payload-only failure as a PMTUD or MTU clue",
+            "inspect retransmit pattern and ICMP signaling path",
+            "separate connection establishment from data-path correctness"
+          ],
+          "expectedSignals": [
+            "retransmits after larger segment transmission",
+            "missing or filtered ICMP PTB or frag-needed messages",
+            "MSS or MTU mismatch along the path"
+          ]
+        },
+        {
+          "id": "networking-scenario-01-f2",
+          "question": "Why is application blame a weak first explanation when the socket opens but the bulk transfer hangs?",
+          "answer": "Because TCP control loops and path MTU behavior can fail after the application has already done the right thing. The application may simply be waiting on a transport that never gets the right loss or PMTUD signal to make progress. When only large transfers fail, transport and network behavior are usually more credible first suspects than business logic. The protocol has entered a reliability loop it cannot resolve.\n\nThis is why transport-level symptoms should be classified before instrumenting the app as if it were a pure server bug.",
+          "answerChecklist": [
+            "socket establishment success does not clear transport-path problems",
+            "large-transfer hangs often point below the application layer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-02",
+      "topic": "networking",
+      "title": "Drain Event Behind Multiple Proxies Causes Reset Storm",
+      "context": "A backend pool is being drained for maintenance behind several layers of proxies and service routing. Health checks still look mostly green, but users start seeing connection resets and retries during the drain window. One team says the load balancer is broken; another says the backend shutdown was too fast. You need to determine whether the real issue is drain sequencing, readiness semantics, or proxy state placement.",
+      "relatedPages": [
+        "networking/load-balancing.md",
+        "networking/network-reliability.md",
+        "linux/systemd-and-service-lifecycle.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "load-balancing",
+        "drain",
+        "resets",
+        "readiness"
+      ],
+      "difficulty": 2,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-02-f1",
+          "question": "What is the right diagnosis frame when drains look clean in control planes but users still see reset storms?",
+          "answer": "Start with the traffic lifecycle, not the control-plane success messages. Multi-layer drains fail when one layer stops accepting new work before the others stop sending it, or when the backend exits before long-lived connections and propagation delays have cleared. Health checks can stay green because they measure reachability, not the correctness of the full drain sequence. The key question is whether every layer shared the same idea of 'ready to stop serving.'\n\nThis is usually a sequencing and state-lifetime problem, not a single broken proxy.",
+          "answerChecklist": [
+            "trace the drain across all proxy and backend layers",
+            "separate health-check success from graceful drain correctness",
+            "look for propagation delay and early backend exit"
+          ]
+        },
+        {
+          "id": "networking-scenario-02-f2",
+          "question": "Why do load balancers often get blamed for drain failures that really start in backend lifecycle design?",
+          "answer": "Because the reset is visible at the proxy edge while the real mistake is often backend timing or readiness policy. If the backend process stops too early, does not fail readiness soon enough, or closes active sessions before upstream layers have stopped routing, the proxy becomes the place where the failure surfaces. The LB is then blamed for exposing a lifecycle mismatch it did not create.\n\nThe operational lesson is that graceful drain is a coordinated end-to-end contract, not a single load-balancer feature.",
+          "answerChecklist": [
+            "backend lifecycle timing can create edge-visible reset storms",
+            "drain behavior depends on coordinated readiness and exit sequencing"
+          ],
+          "expectedSignals": [
+            "backend exit time relative to endpoint removal",
+            "proxy and LB connection counts during drain",
+            "readiness transition timing across layers"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-03",
+      "topic": "networking",
+      "title": "Routing Looks Up but Some Stateful Flows Fail After a Path Change",
+      "context": "A routing change completes successfully, BGP sessions remain established, and link utilization looks normal. Shortly after, a subset of long-lived flows begins failing while new connections mostly work. Teams are arguing over whether this was a normal convergence event or an application issue. You need to decide whether the real problem is ECMP rehash disruption, conntrack or stateful middlebox dependence, or a control-plane mismatch with the data plane.",
+      "relatedPages": [
+        "networking/routing.md",
+        "networking/load-balancing.md",
+        "networking/network-reliability.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "routing",
+        "ecmp",
+        "conntrack",
+        "stateful-flows"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-03-f1",
+          "question": "What is the first useful split when established sessions fail after a route or next-hop change but new traffic mostly succeeds?",
+          "answer": "Separate route reachability from state continuity. If new flows work but existing ones break, the likely issue is not that the destination vanished. It is that the path membership or next-hop mapping changed in a way that invalidated stateful handling: ECMP rehash, NAT or conntrack ownership, or a middlebox expecting symmetry. BGP session health only proves the control plane is exchanging routes. It does not prove the data plane preserved per-flow state the applications depended on.\n\nThe right diagnosis is path churn versus stateful flow anchoring, not just 'routing is up.'",
+          "hint": "Established-flow breakage after path change is a statefulness clue more than a reachability clue.",
+          "answerChecklist": [
+            "distinguish reachability from continuity of stateful flows",
+            "consider ECMP rehash and conntrack or NAT dependence",
+            "avoid equating BGP session health with data-plane stability"
+          ]
+        },
+        {
+          "id": "networking-scenario-03-f2",
+          "question": "Why can control-plane convergence look normal while the user-visible incident is still severe?",
+          "answer": "Because control-plane success criteria are usually route selection and propagation, not preservation of stateful sessions. The control plane can converge exactly as designed while the data plane moves established flows onto a path or device that does not own their state. That is enough to create resets, blackholes, or asymmetric failures for a subset of traffic without ever making BGP look obviously sick.\n\nThis is why stateful networking incidents often hide behind perfectly ordinary route convergence.",
+          "answerChecklist": [
+            "control-plane success does not guarantee stateful data-plane continuity",
+            "routing churn can be operationally severe even when sessions stay established"
+          ],
+          "expectedSignals": [
+            "flow failure concentrated on long-lived sessions",
+            "ECMP or next-hop set change during the incident window",
+            "conntrack or NAT state ownership mismatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-04",
+      "topic": "networking",
+      "title": "Resolvers Disagree and Cutover Does Not Converge on Schedule",
+      "context": "A service cutover lowers TTL ahead of time, but after the record change some clients still resolve the old address far longer than expected. One resolver path returns the new answer, another returns stale data, and some clients see `SERVFAIL`. Teams are unsure whether the fault is authoritative data, recursion, DNSSEC, or client-local caching. You need to determine which cache or delegation layer is actually lying.",
+      "relatedPages": [
+        "networking/dns.md",
+        "networking/foundations.md",
+        "networking/network-observability.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "dns",
+        "ttl",
+        "cutover",
+        "resolver"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "networking-scenario-04-f1",
+          "question": "What do you check first when a DNS cutover appears stuck even though the authoritative zone was updated correctly?",
+          "answer": "Walk the resolution path layer by layer instead of assuming 'DNS' is one cache. Start by querying authoritative servers directly, then compare recursive resolvers, and finally account for host or application-local caches. Distinguish stale positive answers, negative caching, and `SERVFAIL` due to validation or delegation issues. Lowering TTL on the record helps only if the old TTL was reduced early enough and if every cache layer is actually expiring the old data on the schedule you assumed.\n\nThe correct split is authoritative truth versus recursive behavior versus client-local reuse.",
+          "hint": "A lowered TTL is only useful after the previous longer TTL has already aged out everywhere that matters.",
+          "answerChecklist": [
+            "query authoritative and recursive layers separately",
+            "distinguish stale answers from validation or delegation failures",
+            "include host and application caches in the cutover model"
+          ],
+          "expectedSignals": [
+            "direct authoritative answer versus recursive answer",
+            "resolver-specific stale or SERVFAIL behavior",
+            "evidence of local stub or library caching"
+          ]
+        },
+        {
+          "id": "networking-scenario-04-f2",
+          "question": "Why can one resolver returning `SERVFAIL` while another resolves successfully point to something other than plain cache staleness?",
+          "answer": "Because `SERVFAIL` often means the recursive path failed to complete or validate the lookup, not merely that it cached older data. DNSSEC signature problems, lame delegation, transport fallback failure, or resolver-policy differences can produce `SERVFAIL` while another resolver with different cache state or validation path succeeds. That is a different failure class from 'old answer still cached.'\n\nThe operator should therefore classify `SERVFAIL` as a resolution-path error until proven otherwise, not just as a stale-cache symptom.",
+          "answerChecklist": [
+            "SERVFAIL usually indicates recursion or validation failure, not just stale caching",
+            "different resolvers can diverge because of policy, validation, or transport differences"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-05",
+      "topic": "networking",
+      "title": "Cross-Host Timing and Fabric Performance Become Untrustworthy at Once",
+      "context": "An AI or HPC cluster starts showing noisy cross-node latency measurements, and some collective operations slow down without obvious host CPU or GPU faults. One rack also shows time-quality anomalies and inconsistent packet or congestion counters. You need to determine whether the problem is general time-sync drift, a rack-local network path issue, or RDMA-fabric degradation.",
+      "relatedPages": [
+        "networking/time-synchronization.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "ptp",
+        "rdma",
+        "fabric",
+        "rack-local"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-05-f1",
+          "question": "What is the right diagnosis frame when one rack shows both time-quality drift and degraded fabric behavior?",
+          "answer": "Treat it as a path-quality problem before treating time and RDMA as unrelated incidents. Both precise time discipline and lossless high-performance RDMA depend on predictable network behavior. Queueing, asymmetry, or one bad rack path can distort timestamp quality while also degrading collective performance through congestion, pause behavior, or retransmit pressure. The first move is to ask what is special about that rack's network path and control-plane distribution, not to debug clocks and collectives in isolation.\n\nOne bad transport domain can poison both measurement quality and data movement quality at the same time.",
+          "answerChecklist": [
+            "consider shared network-path degradation as a common cause",
+            "do not split time-sync and fabric symptoms too early",
+            "focus on rack-local path or reference-distribution differences"
+          ]
+        },
+        {
+          "id": "networking-scenario-05-f2",
+          "question": "Why is a healthy sync daemon or link-up status insufficient evidence that the network substrate is fine for high-precision timing and RDMA?",
+          "answer": "Because both domains care about path quality, not just process liveness or link state. A sync daemon can be running while timestamp quality is poor due to asymmetry, queueing, or missing hardware timestamping. An RDMA fabric can keep links up while congestion, pause storms, or one bad port destroy effective throughput. For these workloads, 'up' is a low bar; the real question is whether the transport is stable and precise enough for the workload's tolerance.\n\nHigh-performance timing and RDMA operations fail first in quality, not necessarily in simple up-or-down state.",
+          "answerChecklist": [
+            "daemon liveness and link-up state do not prove timing or RDMA quality",
+            "path precision and congestion behavior are the higher-value signals"
+          ],
+          "expectedSignals": [
+            "offset or jitter anomalies concentrated in one rack",
+            "CNP, pause, or port-error counters on the same path",
+            "bandwidth or collective degradation aligned to that rack cohort"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-06",
+      "topic": "networking",
+      "title": "HTTP/3 Rollout Looks Healthy on the LAN but Tails Out Badly Across Real Clients",
+      "context": "A service enables HTTP/3 and QUIC in front of an existing TCP plus TLS deployment. Synthetic tests on a clean path look good, but real users behind mixed enterprise and mobile networks show worse p99 latency, spiky retries, and more fallbacks than before. Packet loss is not obviously high, and teams are split between blaming the application, UDP-hostile middleboxes, and the new transport stack itself. You need to determine whether the failure is path policy, userspace transport behavior, or both.",
+      "relatedPages": [
+        "networking/udp-and-quic.md",
+        "linux/network-stack-internals.md",
+        "linux/file-descriptors.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "quic",
+        "http3",
+        "udp",
+        "tail-latency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-06-f1",
+          "question": "What is the first useful split when HTTP/3 degrades only on real client paths while controlled tests stay clean?",
+          "answer": "Separate endpoint transport cost from path-policy cost. QUIC can regress either because the endpoint is doing expensive userspace pacing, crypto, and wakeups under load, or because real client paths treat UDP differently through NAT, timers, shaping, or fallback behavior. Clean lab tests usually remove exactly those path-policy variables, so they do not clear the internet-facing deployment. The right first move is to compare fallback rates, handshake or idle-timeout behavior, and endpoint CPU or pacing signals on the QUIC path rather than treating this as one generic latency issue.",
+          "hint": "A protocol that is fine in the lab but bad on real paths often has a path-policy story, not just a pure packet-loss story.",
+          "answerChecklist": [
+            "separate userspace transport cost from UDP path-policy problems",
+            "compare fallback and timeout behavior across client cohorts",
+            "do not treat controlled-path success as proof the real internet path is healthy"
+          ],
+          "expectedSignals": [
+            "HTTP/3 fallback rate by network cohort",
+            "endpoint CPU or pacing saturation on QUIC workers",
+            "client-path evidence of idle timeout or UDP-specific policy"
+          ]
+        },
+        {
+          "id": "networking-scenario-06-f2",
+          "question": "Why is 'packet loss is low' not enough to clear QUIC or UDP path handling as the cause?",
+          "answer": "Because the failure can be in timing, pacing, state lifetime, or inspection policy rather than raw loss percentage. UDP-aware middleboxes can expire mappings, rate-limit bursts, or treat QUIC packets differently without driving a simple loss metric high enough to look dramatic. On the host side, userspace transport queues can also add latency without obvious drop counters. QUIC incidents are often about transport behavior and policy interaction, not just whether packets vanished outright.",
+          "answerChecklist": [
+            "low packet loss does not clear UDP timer, shaping, or policy failures",
+            "QUIC can regress due to endpoint pacing or middlebox treatment without classic drop signatures"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-07",
+      "topic": "networking",
+      "title": "Userspace Packet Path Lowers Median Latency but Burns Cores and Still Drops Bursts",
+      "context": "A service moved part of its ingress path from the kernel socket stack to a userspace packet-processing path to cut latency. Benchmark medians improved, but in production the host now burns dedicated cores, packet drops appear during bursts, and standard host telemetry no longer explains where requests are waiting. The team is split between rolling back to the kernel, dedicating even more cores, or doubling down on bypass tuning. You need to determine whether the packet path is actually the bottleneck and whether the operational cost of bypass matches the service's real needs.",
+      "relatedPages": [
+        "networking/kernel-bypass-and-userspace-networking.md",
+        "linux/network-stack-internals.md",
+        "systems-programming/benchmarking-and-latency-measurement.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kernel-bypass",
+        "userspace-networking",
+        "dpdk",
+        "latency"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-07-f1",
+          "question": "What is the first useful split when bypass improves medians but production still drops bursts and spends too many cores?",
+          "answer": "Separate packet-path savings from end-to-end service bottlenecks. First verify whether packets are actually queueing in the kernel path you removed, or whether the production pain moved to userspace rings, NUMA-misaligned poll threads, serialization, or downstream work. A bypass design only pays for itself when per-packet kernel overhead dominates; otherwise it can replace generic observability and fairness with a more expensive custom bottleneck.",
+          "hint": "A faster microbenchmark does not prove the packet path was the limiting system boundary.",
+          "answerChecklist": [
+            "check whether the original bottleneck was really kernel packet overhead",
+            "inspect userspace ring depth, poll-thread CPU, and downstream latency",
+            "compare end-to-end benefit against operational complexity cost"
+          ],
+          "expectedSignals": [
+            "userspace queues fill while application work still dominates latency",
+            "poll threads consume dedicated cores without proportional throughput gain",
+            "NUMA mismatch between NIC queues and workers"
+          ]
+        },
+        {
+          "id": "networking-scenario-07-f2",
+          "question": "Why can staying on the kernel path be the better architecture even after a bypass benchmark win?",
+          "answer": "Because the kernel path brings mature queue management, policy hooks, and visibility that may matter more than a small median improvement. If the workload is not truly packet-overhead bound, kernel tuning can preserve simpler operations, better security controls, and more predictable CPU use. The decision should be based on tail behavior and production ownership cost, not just a synthetic latency delta.",
+          "answerChecklist": [
+            "kernel networking may be operationally superior when packet overhead is not the true limit",
+            "production architecture should optimize tail behavior and ownership cost, not only microbenchmarks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-08",
+      "topic": "networking",
+      "title": "mTLS Rotation Finishes on Paper but gRPC Traffic Starts Failing Between Healthy Services",
+      "context": "A platform rotates internal certificates and reports success from the issuance pipeline. Minutes later, gRPC calls begin failing between a subset of healthy services even though the new certs are present on disk and edge HTTPS still works. Some clients report handshake failures, others only show connection churn, and the incident spans multiple languages. You need to decide whether the failure is trust-store drift, SAN or EKU mismatch, ALPN behavior, or bad session-ticket or chain rollout across the fleet.",
+      "relatedPages": [
+        "networking/tls-and-certificates.md",
+        "service-architecture/rpc-and-api-design.md",
+        "security/secrets-management.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tls",
+        "certificates",
+        "mtls",
+        "grpc"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-08-f1",
+          "question": "What is the first useful split when new certs are installed but only some internal clients still fail after rotation?",
+          "answer": "Separate leaf-certificate presence from full trust-path correctness. The first question is whether clients can build and trust the new chain with the trust store they actually use, and whether the leaf still matches required SAN, EKU, and ALPN expectations for gRPC. Mixed-language partial failure strongly suggests distribution drift or policy mismatch, not just missing files on servers. The incident becomes tractable once you classify it as chain or trust mismatch versus protocol negotiation mismatch.",
+          "hint": "A cert file existing on disk is only one step in a multi-party trust system.",
+          "answerChecklist": [
+            "check actual client trust stores and chain construction",
+            "verify SAN, EKU, and ALPN expectations for the service path",
+            "treat mixed-language partial failure as a trust or policy drift clue"
+          ],
+          "expectedSignals": [
+            "Java, curl, and sidecar clients disagree because they use different trust stores",
+            "server presents incomplete chain or wrong intermediate",
+            "gRPC or HTTP/2 negotiation fails even though the cert parses"
+          ]
+        },
+        {
+          "id": "networking-scenario-08-f2",
+          "question": "Why is frequent certificate rotation an availability system, not just a PKI hygiene control?",
+          "answer": "Because once certificates rotate often, issuance, trust distribution, reload behavior, and protocol compatibility become part of the service control plane. A rotation pipeline that can mint certs but cannot prove chain compatibility and reload safety will create outages faster than long-lived certs ever would. The architecture has to make trust changes observable and reversible, not merely automated.",
+          "answerChecklist": [
+            "certificate rotation requires reliable trust distribution and reload semantics",
+            "automation without compatibility verification can increase availability risk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "networking-scenario-09",
+      "topic": "networking",
+      "title": "Design the Network Fabric for a New 512-GPU Training Cluster",
+      "context": "You are designing the fabric for a new 512-GPU training cluster. The platform will run large NCCL-heavy training jobs, but budget pressure is pushing one design toward a rail-optimized topology while another team argues for a full-bisection fat-tree. You need to choose the fabric design, explain the performance and failure tradeoffs, and decide what assumptions about workload mix and future growth justify the extra network spend or the simpler topology.",
+      "relatedPages": [
+        "networking/rdma-and-hpc-fabric.md",
+        "networking/infiniband-and-roce-operations.md",
+        "compute-platforms/nccl-topology-and-failure-modes.md",
+        "hardware/network-hardware.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "fabric-design",
+        "fat-tree",
+        "rail-optimized",
+        "topology"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "networking-scenario-09-f1",
+          "question": "What is the real cost difference between the two designs, and how do you compare that against delivered training value instead of only switch spend?",
+          "answer": "The comparison is not just capex on switches and optics. Rail-optimized fabrics usually save on network build cost and operational complexity, but they can tax job placement flexibility, collective efficiency, and future expansion paths. Full-bisection fat-tree costs more in network hardware and often in power or optics, but it buys more topology flexibility and fewer communication-induced placement penalties. The right answer should convert those differences into delivered useful GPU-hours, queueing behavior, and job-size support rather than comparing only the network line item.",
+          "answerChecklist": [
+            "include capex, optics, power, and operational complexity in the cost model",
+            "compare network spend against delivered useful GPU-hours and placement flexibility",
+            "treat queueing and communication efficiency as economic outcomes, not just performance trivia"
+          ]
+        },
+        {
+          "id": "networking-scenario-09-f2",
+          "question": "Which failure modes does each topology make worse?",
+          "answer": "Rail-optimized designs tend to make placement mistakes, imbalance across rails, and cross-rail congestion more punishing because they rely on the workload and scheduler respecting the topology more closely. Full-bisection fat-tree reduces some communication hot spots, but it broadens the blast radius of shared-fabric faults and can create more expensive wide-domain failures when a core or uplink problem hits many jobs at once. The right design answer should state not only how the topology performs when healthy, but what kinds of mistakes and partial failures it amplifies.",
+          "answerChecklist": [
+            "rail-optimized fabrics are more sensitive to placement and rail-balance mistakes",
+            "full-bisection designs can spread shared-fabric faults across more jobs",
+            "topology choice changes the shape and blast radius of failures, not just peak bandwidth"
+          ]
+        },
+        {
+          "id": "networking-scenario-09-f3",
+          "question": "What is the failure mode of your proposed design?",
+          "answer": "A good answer should admit the dominant way the chosen design can disappoint. If you choose rail-optimized, the likely failure mode is that scheduler and application assumptions drift and the cluster silently pays large communication tax under real job mixes. If you choose full-bisection, the likely failure mode is overspending on generality the workload does not use and still suffering shared-fabric incidents with a larger cost base. The design should therefore include the measurements that would prove your chosen topology is failing in exactly the way you predicted.",
+          "answerChecklist": [
+            "state the main downside your chosen topology is most likely to realize in production",
+            "connect that downside to workload mix, scheduler behavior, or shared-fabric risk",
+            "define telemetry that would show your design is failing as predicted"
+          ]
+        }
+      ]
+    }
+  ]
+}

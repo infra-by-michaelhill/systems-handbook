@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-papers-distributed-systems",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/papers-distributed-systems",
+  "pagePath": "foundational-texts/papers-distributed-systems.md",
+  "title": "Papers Distributed Systems",
+  "estimatedDuration": "7m",
+  "script": "Distributed-systems papers are where the mechanism becomes precise. They are harder than books, but they also remove a lot of ambiguity. If you want to reason correctly about causality, consensus, partition behavior, or availability-first storage, eventually you need to read the source papers.\n\nThe key is to read them with intent. Lamport gives you vocabulary for ordering and causality. Paxos and Raft teach quorum-intersection safety in different styles. Dynamo shows what it means to choose availability and repair over immediate agreement. Spanner shows that globally strong behavior depends on bounded-time machinery, not hand-waving. ZooKeeper shows how coordination semantics actually shape client behavior.\n\nDo not try to memorize every proof on the first pass. Read for the model assumptions first. What failure model is assumed? What timing assumptions exist? What is the exact safety claim? What liveness claim is intentionally weaker? Those questions prevent the common mistake of quoting a result without understanding the world in which it is true.\n\nFor staff-level learning, these papers are calibration tools. They make you less likely to use consensus as a buzzword, less likely to misuse CAP, and more able to tell when two systems that both replicate data are making fundamentally different promises.",
+  "sections": [
+    {
+      "title": "Primary Sources Remove Ambiguity",
+      "text": "Distributed-systems papers matter because they define exact assumptions and guarantees instead of relying on simplified summaries.",
+      "startPercent": 0
+    },
+    {
+      "title": "Read For Assumptions",
+      "text": "Focus first on the failure model, timing model, and the precise safety and liveness claims rather than on proof details alone.",
+      "startPercent": 35
+    },
+    {
+      "title": "Use Papers As Calibration",
+      "text": "The lasting value is sharper judgment about what different systems actually promise when they replicate, coordinate, or fail over.",
+      "startPercent": 71
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-inference-autoscaling-and-admission-control",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-autoscaling-and-admission-control",
+  "pagePath": "ml-systems/inference-autoscaling-and-admission-control.md",
+  "title": "Inference Autoscaling and Admission Control",
+  "estimatedDuration": "8m",
+  "script": "Inference autoscaling is usually misunderstood as a pure capacity problem. In practice it is a control-loop problem with two very different speeds. Autoscaling is the slow loop that changes available capacity. Admission control is the fast loop that decides which work may enter right now. If you confuse those roles, the fleet will spend money scaling while still missing the latency objective.\n\nThe first mental model is that average GPU utilization is a weak primary scale signal. A fleet can be healthy and busy, or overloaded and busy, and utilization alone does not distinguish them. User-visible pain usually appears first in queue time, queued tokens, KV pressure, prefill backlog, or time to first token. That means scaling must key off the signals that move before the user SLO is already lost.\n\nBut even perfect scale signals cannot save you from cold-start reality. Model load time, image start time, and warmup delay mean autoscaling is usually too slow to absorb abrupt bursts. That is why admission control is not an optional add-on. It is the immediate protection boundary. If the fleet cannot meet the policy for a class of request now, the system has to queue, downgrade, reject, or steer that request deliberately rather than accepting it into silent latency collapse.\n\nThe design gets harder in multi-model or multi-tenant fleets. Some models are expensive to warm. Some requests consume far more KV or prompt budget than others. Some tenants matter more when the system is stressed. Good admission and autoscaling policy therefore depend on budgets that are closer to real serving cost: queued tokens, active sequences, request shape, per-tenant quota, and warm-capacity availability. Replica count alone is too coarse.\n\nOperationally, the real question is not whether the fleet can scale. It is whether the slow loop and the fast loop cooperate. Autoscaling without admission control converts bursts into long queues while waiting for new capacity. Admission control without realistic warm-capacity policy turns overload into brittle rejection. A mature serving platform knows which loop protects the next thirty seconds and which loop protects the next fifteen minutes.",
+  "sections": [
+    {
+      "title": "There Are Two Coupled Control Loops",
+      "text": "Autoscaling changes capacity slowly, while admission control protects the fleet immediately, so they must be designed as complementary systems.",
+      "startPercent": 0
+    },
+    {
+      "title": "Scale On Latency-Correlated Signals",
+      "text": "Queue age, token backlog, and KV pressure usually reveal user pain sooner than average GPU utilization or raw replica count.",
+      "startPercent": 28
+    },
+    {
+      "title": "Admission Control Protects The Gap Before Scale-Out",
+      "text": "Because cold starts and model warmup are slow, the fleet needs explicit queue, rejection, downgrade, and quota policy long before new replicas are ready.",
+      "startPercent": 58
+    },
+    {
+      "title": "Serving Cost Is Shape-Aware",
+      "text": "Multi-model fleets need budgets based on request shape, tenant policy, and warm-capacity reality rather than on coarse replica counts alone.",
+      "startPercent": 82
+    }
+  ]
+}

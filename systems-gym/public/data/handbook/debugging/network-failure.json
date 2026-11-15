@@ -1,0 +1,68 @@
+{
+  "id": "debugging/network-failure",
+  "topic": "debugging",
+  "pageId": "debugging/network-failure",
+  "pagePath": "debugging/network-failure.md",
+  "title": "Network Failure",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Network Failure\n\n## Scenario\nConnection timeouts, resets, retransmit spikes, DNS lookup failures, or InfiniBand/RoCE throughput collapse.\n\nUseful calibration:\n- Linux TCP connect attempts can stretch toward roughly `~127s` total with default SYN retransmit behavior, so \"it eventually times out\" is not a useful diagnosis by itself.\n- `nf_conntrack_max` varies by distro and memory size, but a count pinned near the configured ceiling is a common reason for intermittent new-connection failures.\n- MTU mismatches often show up as \"small requests work, large transfers or TLS handshakes stall.\"\n\n## Fast Triage\n- First 5 minutes:\n  - Identify failing layer (L2/L3/L4/L7).\n  - Confirm whether issue is broad or scoped (host, subnet, region).\n- First 15 minutes:\n  - Capture TCP state/retransmit evidence and interface error counters.\n  - Validate DNS and policy/firewall paths.\n- First hour:\n  - Confirm root cause class (routing, conntrack, DNS, policy, IB/RoCE fabric).\n  - Apply mitigation (reroute, policy fix, drain faulty nodes, restore DNS path).\n\n## Decision Tree\n1. Link/interface-level errors.\n2. Routing/path failure or MTU mismatch.\n3. TCP/session state exhaustion (conntrack, backlog, buffer pressure).\n4. DNS resolution path failure.\n5. Firewall/network policy drop.\n6. InfiniBand/RoCE fabric degradation (PFC/ECN/symbol errors).\n\n## High-Signal Commands\n1. Determine failing layer quickly.\n\n```bash\nping -c 3 <target_ip>\ntraceroute <target_ip>\nnc -vz <target_host> <port>\ncurl -v --max-time 5 https://<service>\n```\n\nInterpretation:\n- Ping fails and traceroute fails early -> lower-layer/path issue.\n- Ping works but TCP port fails -> L4/policy/service path.\n- TCP works but curl fails -> L7/app/protocol path.\n\nIf you need path quality rather than just reachability, prefer:\n\n```bash\nmtr -rwzbc 20 <target_host>\n```\n\nUse this to separate steady packet loss from transient route changes.\n\n2. Inspect TCP state and retransmits.\n\n```bash\nss -tin\nnetstat -s | egrep -i 'retrans|reset|listen|drop'\n```\n\nIf retransmits and send queues increase, suspect path loss/congestion or receiver pressure.\n\n3. Capture packet-level evidence (targeted).\n\n```bash\ntcpdump -i <iface> -nn host <peer_ip> and tcp -c 200\n```\n\nIf repeated SYN retransmits with no SYN-ACK, path/firewall/listener issue.\nIf RST packets appear, identify sender IP to distinguish app vs middlebox reset.\n\n4. Check interface counters.\n\n```bash\nip -s link show <iface>\ncat /proc/net/dev\n```\n\nIf RX/TX drops or errors climb rapidly, host NIC queue/ring or link problem.\n\n5. Check DNS path.\n\n```bash\ndig +trace <name>\nresolvectl status\nresolvectl statistics\n```\n\nIf lookup latency high or NXDOMAIN spikes, inspect resolver config, search domains, and DNS service health.\n\n6. Check conntrack exhaustion.\n\n```bash\nsysctl net.netfilter.nf_conntrack_max\nconntrack -C\ncat /proc/sys/net/netfilter/nf_conntrack_count\ndmesg -T | grep -i 'nf_conntrack: table full'\n```\n\nIf count near max and kernel logs drops, new connections will fail sporadically.\n\n7. Check firewall/policy state.\n\n```bash\niptables -nvL\nip6tables -nvL\n```\n\nIf drop counters increase on relevant chain/rule, policy path is cause.\n\n8. For Kubernetes DNS/network policy context (if applicable).\n\n```bash\nkubectl -n kube-system get pods -l k8s-app=kube-dns\nkubectl get networkpolicy -A\n```\n\nIf CoreDNS unhealthy or restrictive policy newly applied, prioritize rollback/fix.\n\n9. InfiniBand/RoCE checks (HPC/GPU clusters).\n\n```bash\nibstat\nperfquery -x\nibdiagnet\n```\n\nIf symbol errors/link down counters rise, fabric degradation likely.\nFor RoCE, validate PFC/ECN settings and pause storm indicators.\n\n10. MTU and path mismatch check.\n\n```bash\nip link show <iface>\nping -M do -s 1472 <peer_ip>\n```\n\nIf PMTU probes fail at expected sizes, MTU mismatch or ICMP blackhole likely.\nIf TCP connects succeed but larger responses, uploads, or TLS-heavy paths stall, move MTU mismatch higher in the hypothesis list.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| MTU mismatch / PMTU blackhole | Large packets fail, retransmits rise, PMTU probes fail | Align MTU, allow ICMP frag-needed, MSS clamp if needed | MTU conformance checks in rollout |\n| Conntrack exhaustion | `table full` logs, conntrack count near max | Increase table, reduce connection churn, tune timeouts | Conntrack saturation alerts |\n| DNS amplification/health failure | High lookup latency/NXDOMAIN, CoreDNS stress | Fix resolver config, scale DNS, reduce ndots/search overhead | DNS SLO + config linting |\n| Firewall/policy drops | Rule counters show drops on target path | Correct rule/policy, rollback misconfig | Policy staging and automated tests |\n| IB/RoCE fabric issue | perfquery/ibdiagnet error counters rise | Drain affected links/nodes, fix fabric config | Fabric telemetry and proactive health checks |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- Multi-service connectivity impact persists >10 minutes.\n- Packet loss/reset root cause not isolated after layer split.\n- Fabric/hardware counters indicate widespread transport issue.\n\nEscalate to:\n- Network team for routing/ACL/fabric actions.\n- Platform team for host/NIC/conntrack tuning.\n- Service owner for app-level retry/backoff behavior.\n\nBring:\n- Layer isolation results.\n- TCP/pcap evidence.\n- Interface and conntrack counters.\n- DNS/fabric health outputs.\n\n## Debrief\n- Was layer identification done first or delayed?\n- Which signal was decisive (pcap, conntrack, DNS stats, fabric counters)?\n- Did retry behavior amplify impact?\n- Are MTU/policy configs now covered by preflight tests?\n- Which alerts should be added (RST spikes, conntrack headroom, DNS latency)?\n\n## References\n- [linux/network-stack-internals.md](../linux/network-stack-internals.md)\n- [networking/tcp-internals.md](../networking/tcp-internals.md)\n- [networking/dns.md](../networking/dns.md)\n- [hardware/network-hardware.md](../hardware/network-hardware.md)\n- [compute-platforms/gpu-clusters.md](../compute-platforms/gpu-clusters.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "id": "linux/foundations",
+  "topic": "linux",
+  "pageId": "linux/foundations",
+  "pagePath": "linux/foundations.md",
+  "title": "Linux Foundations",
+  "type": "reference",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Linux Foundations\n\n## Purpose\nCompact Linux reference for baseline concepts that the rest of the section assumes.\n\n## When To Use This\nUse this before the deeper Linux pages if any basic process, filesystem, permission, or systemd concept is not fully mechanical yet.\n\n## Reference\n\nThis page is a compact reference for the Linux fundamentals that the rest of this section assumes. If a topic here is unfamiliar, read this page before the deeper files. If it is familiar, use it as a quick reference for precise definitions and command syntax.\n\n## Core Mental Model\nLinux is a resource multiplexer before it is a syscall catalog.\n\n- The scheduler multiplexes CPU time.\n- The virtual memory subsystem multiplexes DRAM and address space.\n- The VFS multiplexes storage and namespace.\n- Namespaces and cgroups multiplex isolation and limits.\n\nUseful calibration:\n- A simple syscall on a modern x86 server often lands in roughly the `~100-200 ns` class when it stays on the fast path.\n- Busy production nodes can handle interrupt rates in the `~1M+/s` class, which is why `/proc/interrupts`, softirq load, and driver placement matter operationally.\n- `/proc` and `/sys` are not \"files on disk\"; they are live kernel data structures rendered through file semantics for tooling and automation.\n\n---\n\n## Filesystem Hierarchy\n\nThe Linux filesystem is a single rooted tree. Key top-level directories:\n\n| Path | Contents |\n|------|----------|\n| `/bin`, `/sbin`, `/usr/bin` | User and system executables |\n| `/lib`, `/usr/lib` | Shared libraries |\n| `/etc` | System-wide configuration files |\n| `/var` | Variable data: logs, spools, runtime state that persists across reboots |\n| `/run` | Runtime state for the current boot (tmpfs; cleared on reboot) |\n| `/tmp` | Temporary files (tmpfs or disk-backed, cleared on reboot or periodically) |\n| `/home` | User home directories |\n| `/root` | Root user's home directory |\n| `/dev` | Device nodes (block devices, char devices, pseudo-devices like `/dev/null`, `/dev/urandom`) |\n| `/proc` | Kernel-exported process and system state (virtual; no disk backing) |\n| `/sys` | Kernel object model: devices, drivers, buses, cgroups, power, topology |\n| `/boot` | Kernel images, initramfs, bootloader files |\n| `/mnt`, `/media` | Mount points for temporary or removable storage |\n\nSpecial filesystems:\n\n- `/proc`: populated by the kernel, not stored on disk. Reading `/proc/meminfo` queries the kernel directly.\n- `/sys` (sysfs): exposes the kernel device model. Writing to `/sys/block/<dev>/queue/scheduler` changes I/O scheduler at runtime.\n- `/dev` (devtmpfs + udev): device nodes are created/removed as hardware is detected.\n- `/run` (tmpfs): replaces older `/var/run`. Fast and always present after early boot.\n\n---\n\n## Process Fundamentals\n\nEvery running program is a process. Key identifiers:\n\n- **PID**: unique process ID.\n- **PPID**: parent process ID. Processes form a tree rooted at PID 1 (init/systemd).\n- **PGID**: process group ID. Shell pipelines share a process group for signal delivery.\n- **SID**: session ID. A login session and its children.\n\nStandard file descriptors every process inherits:\n\n- FD 0: `stdin`\n- FD 1: `stdout`\n- FD 2: `stderr`\n\nProcess lifecycle:\n\n1. Parent calls `fork()` or `clone()` to create a child.\n2. Child calls `exec()` to replace its image with a new program.\n3. Child exits with an exit code (0 = success, non-zero = error).\n4. Parent calls `wait()` to collect exit status; until then, child is a **zombie** (entry in process table only).\n5. If parent exits first, PID 1 adopts orphaned children and reaps them.\n\nProcess states visible in `ps` or `/proc/<pid>/status`:\n\n| State | Meaning |\n|-------|---------|\n| `R` | Running or runnable |\n| `S` | Interruptible sleep (waiting for event, can be woken by signal) |\n| `D` | Uninterruptible sleep (usually blocked on I/O or kernel resource; cannot be killed) |\n| `Z` | Zombie (exited, not yet reaped) |\n| `T` | Stopped (by signal or debugger) |\n\n---\n\n## User and Session Model\n\nEvery process runs under a user identity:\n\n- **UID 0** (root): bypasses most permission checks; can do almost anything.\n- **Real UID**: who the process actually belongs to (set at login).\n- **Effective UID**: what is checked for permission decisions. Differs from real UID when setuid binaries are involved.\n- **Supplementary groups**: a process can belong to multiple groups beyond its primary GID.\n\nKey identity files:\n\n- `/etc/passwd`: username, UID, GID, home, shell. Passwords not here on modern systems.\n- `/etc/shadow`: hashed passwords (root-readable only).\n- `/etc/group`: group name, GID, member list.\n\nLogin session flow:\n\n1. User authenticates (PAM modules verify credentials).\n2. Shell starts as login shell; reads `/etc/profile`, `~/.profile`, `~/.bashrc` etc.\n3. Environment variables are inherited by child processes.\n4. Session ends when shell exits; kernel cleans up session state.\n\n`sudo` executes a command with elevated privilege based on `/etc/sudoers` policy.\n`su` switches to another user identity in the current terminal.\n\n---\n\n## File Types\n\n`ls -l` shows file type as the first character of the permission string:\n\n| Char | Type |\n|------|------|\n| `-` | Regular file |\n| `d` | Directory |\n| `l` | Symbolic link |\n| `b` | Block device (e.g. `/dev/sda`) |\n| `c` | Character device (e.g. `/dev/tty`) |\n| `p` | Named pipe (FIFO) |\n| `s` | Unix domain socket |\n\nSymbolic links: a file containing a path to another target. Broken if target is deleted.\nHard links: a directory entry pointing to the same inode as another entry. Inode's link count tracks references; space is freed only when link count reaches zero AND no open FDs remain.\n\n---\n\n## Basic Permissions\n\nEvery file has:\n\n- **Owner** (user)\n- **Group**\n- **Mode bits**: read (`r`), write (`w`), execute (`x`) for each of owner / group / other\n\n```\n-rwxr-x---  1 alice devs  4096 Jan 1 00:00 script.sh\n ^^^           owner: rwx (7)\n    ^^^        group: r-x (5)\n       ^^^     other: --- (0)\n```\n\nOctal: `chmod 750 file` sets owner=7 (rwx), group=5 (r-x), other=0 (---).\n\nCommon patterns:\n\n- `644`: files readable by everyone, writable by owner only.\n- `755`: executable/directory accessible by all, writable by owner.\n- `600`: private file (SSH keys, secrets).\n- `700`: private directory.\n\n`chown user:group file` changes ownership.\n`chown -R` recurses into directories.\n\nSpecial bits (covered in depth in [permissions.md](permissions.md)):\n- SUID (`4xxx`): execute as file owner.\n- SGID (`2xxx`): execute as file group; on directories, new files inherit group.\n- Sticky (`1xxx`): on directories, only owner can remove own files (used on `/tmp`).\n\n---\n\n## systemd Basics\n\nsystemd is the init system (PID 1) on most modern Linux distributions. It manages services, mounts, timers, sockets, and dependencies.\n\n### Unit types\n\n| Type | Extension | Purpose |\n|------|-----------|---------|\n| service | `.service` | A daemon or one-shot process |\n| socket | `.socket` | Socket activation (starts service on first connection) |\n| timer | `.timer` | Cron-like scheduled execution |\n| mount | `.mount` | Filesystem mount point |\n| target | `.target` | Grouping/dependency anchor (like runlevels) |\n| path | `.path` | Triggers unit on filesystem path changes |\n| slice | `.slice` | cgroup resource hierarchy node |\n\n### Essential `systemctl` commands\n\n```bash\nsystemctl status nginx          # show unit state, recent log lines\nsystemctl start nginx           # start unit now\nsystemctl stop nginx            # stop unit now\nsystemctl restart nginx         # stop then start\nsystemctl reload nginx          # send SIGHUP to reload config without restart\nsystemctl enable nginx          # create symlink to start at boot\nsystemctl disable nginx         # remove boot symlink\nsystemctl daemon-reload         # re-read unit files after editing\nsystemctl list-units --type=service --state=running\nsystemctl list-units --failed\nsystemctl show nginx -p ExecStart,MainPID,ActiveState\n```\n\n### Unit file anatomy\n\n```ini\n[Unit]\nDescription=My Service\nAfter=network.target          # start after this dependency is active\nWants=network.target          # soft dependency (won't fail if missing)\n\n[Service]\nType=simple                   # forking | simple | notify | oneshot | idle\nExecStart=/usr/bin/myservice --config /etc/myservice.conf\nExecReload=/bin/kill -HUP $MAINPID\nUser=myservice\nRestart=on-failure\nRestartSec=5s\nEnvironment=LOG_LEVEL=info\n\n[Install]\nWantedBy=multi-user.target    # target that pulls this in at boot\n```\n\n`Type=notify` means the service calls `sd_notify(READY=1)` when ready; systemd waits for this before declaring it active.\n`Type=forking` means the process forks and the parent exits; systemd tracks the child PID.\n\n### journald\n\njournald is systemd's structured log collector. It receives stdout/stderr from services plus kernel messages.\n\n```bash\njournalctl -u nginx                    # logs for one unit\njournalctl -u nginx -f                 # follow (tail -f style)\njournalctl -b                          # logs from current boot\njournalctl -b -1                       # logs from previous boot\njournalctl --since \"1 hour ago\"\njournalctl -p err                      # errors and above\njournalctl -k                          # kernel messages only (dmesg equivalent)\njournalctl --disk-usage\n```\n\n---\n\n## Shell and Environment\n\n### Environment variables\n\nInherited by child processes from parent. Set in shell:\n\n```bash\nexport VAR=value          # available to child processes\nVAR=value command         # set only for one command\nprintenv VAR              # show one variable\nenv                       # show all\n```\n\nKey variables:\n\n| Variable | Meaning |\n|----------|---------|\n| `PATH` | Colon-separated list of directories searched for executables |\n| `HOME` | Current user's home directory |\n| `USER`, `LOGNAME` | Current username |\n| `SHELL` | Path to current shell |\n| `LD_LIBRARY_PATH` | Additional shared library search paths (use carefully) |\n| `LD_PRELOAD` | Libraries to load before all others (powerful; security-sensitive) |\n| `TERM` | Terminal type |\n| `LANG`, `LC_ALL` | Locale settings (affect sorting, encoding, tool output) |\n\n### Pipes and redirection\n\n```bash\ncommand > file            # redirect stdout to file (overwrite)\ncommand >> file           # redirect stdout to file (append)\ncommand 2> file           # redirect stderr\ncommand 2>&1 | tee log    # merge stderr into stdout, tee to log and terminal\ncommand < file            # stdin from file\ncmd1 | cmd2               # pipe stdout of cmd1 to stdin of cmd2\n```\n\n### Job control\n\n```bash\ncommand &                 # run in background\nCtrl-Z                    # suspend foreground job\nbg                        # continue suspended job in background\nfg                        # bring background job to foreground\njobs                      # list background jobs\n```\n\n---\n\n## Essential Commands Reference\n\n### Process inspection\n\n```bash\nps aux                    # all processes, user-oriented output\nps -eo pid,ppid,stat,comm,cmd --sort=-%cpu\npgrep nginx               # find PIDs by name\npkill nginx               # signal processes by name\nkill -9 <pid>             # SIGKILL (immediate, uncatchable)\nkill -15 <pid>            # SIGTERM (graceful shutdown request)\nkill -HUP <pid>           # SIGHUP (conventionally: reload config)\ntop                       # interactive process monitor\nhtop                      # improved top (if installed)\n```\n\n### File and filesystem\n\n```bash\nls -lah                   # long listing, human sizes, hidden files\nstat file                 # inode, permissions, timestamps, size\nfile file                 # identify file type from content\nfind /path -name \"*.log\" -mtime +7 -delete\ndu -sh /var/log/*         # directory sizes\ndf -h                     # filesystem capacity\ndf -i                     # inode usage\nlsof -p <pid>             # open files for process\nlsof +D /path             # what has files open under directory\n```\n\n### Text tools\n\n```bash\ngrep -r \"pattern\" /path   # recursive search\ngrep -E \"regex\" file      # extended regex\ngrep -v \"exclude\"         # invert match\nawk '{print $1, $3}'      # print columns\nsed 's/old/new/g' file    # substitute\nsort | uniq -c | sort -rn # count and rank unique lines\nwc -l file                # line count\nhead -20 / tail -20       # first/last lines\ntail -f /var/log/syslog   # follow log\nless +F file              # follow with scroll-back capability\n```\n\n### Network\n\n```bash\nip addr                   # show interfaces and IP addresses\nip link                   # interface state (up/down, MAC, MTU)\nip route                  # routing table\nss -tulpen                # all sockets with process info\nss -s                     # socket summary\nping host                 # ICMP reachability\ncurl -v url               # HTTP request with verbose headers\ndig hostname              # DNS query\n```\n\n### System state\n\n```bash\nuname -r                  # kernel version\nuname -a                  # full system info\nhostname                  # system hostname\nuptime                    # load averages and uptime\ndate                      # system time\ntimedatectl               # NTP/timezone status\nfree -h                   # memory usage\nvmstat 1                  # CPU, memory, I/O, swap summary\ndmesg -T | tail -50       # recent kernel messages with timestamps\nlscpu                     # CPU topology\nlsmem                     # memory layout\nlspci                     # PCI devices\nlsblk                     # block device tree\n```\n\n### Permissions and identity\n\n```bash\nid                        # current UID, GID, groups\nwhoami                    # current username\ngroups                    # current group memberships\nchmod 755 file            # set permissions\nchown user:group file     # change ownership\nsudo command              # run as root\nsudo -u alice command     # run as alice\n```\n\n---\n\n## Key Files and Paths\n\n| Path | Purpose |\n|------|---------|\n| `/etc/hostname` | System hostname |\n| `/etc/hosts` | Static hostname-to-IP mappings |\n| `/etc/resolv.conf` | DNS resolver configuration |\n| `/etc/fstab` | Filesystem mount table (consulted at boot) |\n| `/etc/passwd` | User accounts (username:x:UID:GID:comment:home:shell) |\n| `/etc/shadow` | Password hashes (root-only) |\n| `/etc/group` | Group definitions |\n| `/etc/sudoers` | sudo policy (edit with `visudo`) |\n| `/etc/ssh/sshd_config` | SSH daemon configuration |\n| `/etc/systemd/system/` | Local unit files and overrides |\n| `/usr/lib/systemd/system/` | Distribution-provided unit files |\n| `/var/log/` | Log files (syslog, auth.log, kern.log, etc.) |\n| `/proc/cpuinfo` | CPU model, cores, flags |\n| `/proc/meminfo` | Memory counters (total, free, available, cached, etc.) |\n| `/proc/loadavg` | 1/5/15 minute load averages, running/total tasks |\n| `/proc/version` | Kernel version string |\n| `/proc/cmdline` | Kernel boot parameters |\n| `/proc/mounts` | Currently mounted filesystems |\n\n---\n\n## What to Read Next\n\nThe deeper files assume this foundation:\n\n- [processes-and-threads.md](processes-and-threads.md) — `task_struct`, `fork`/`clone`/`exec`, CoW, threading model\n- [permissions.md](permissions.md) — capabilities, seccomp, SELinux/AppArmor, ACLs\n- [boot-process.md](boot-process.md) — UEFI, GRUB, initramfs, systemd init sequence\n- [file-descriptors.md](file-descriptors.md) — FD table, epoll, sendfile, splice\n- [monitoring.md](monitoring.md) — USE method, /proc metrics, PSI, cgroup telemetry\n- [debugging.md](debugging.md) — strace, perf, bpftrace, gdb, incident workflow\n\n---\n\n## References\n\n- `man hier(7)`: filesystem hierarchy description\n- `man 5 proc`: `/proc` filesystem documentation\n- `man 1 systemctl`, `man 5 systemd.unit`, `man 5 systemd.service`\n- `man 8 journalctl`\n- systemd documentation: https://systemd.io/\n- Filesystem Hierarchy Standard: https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html\n- `man 7 credentials`: UID/GID/capability credential overview\n- `man 7 signal`: signal list and default actions\n- `man 1 bash`: shell reference\n\n## Where To Go Next\nOnce the basics are clear, move to the deeper Linux pages for scheduler, memory, I/O, networking, or observability mechanisms.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "core-mental-model",
+      "title": "Core Mental Model",
+      "level": 2
+    },
+    {
+      "id": "filesystem-hierarchy",
+      "title": "Filesystem Hierarchy",
+      "level": 2
+    },
+    {
+      "id": "process-fundamentals",
+      "title": "Process Fundamentals",
+      "level": 2
+    },
+    {
+      "id": "user-and-session-model",
+      "title": "User and Session Model",
+      "level": 2
+    },
+    {
+      "id": "file-types",
+      "title": "File Types",
+      "level": 2
+    },
+    {
+      "id": "basic-permissions",
+      "title": "Basic Permissions",
+      "level": 2
+    },
+    {
+      "id": "systemd-basics",
+      "title": "systemd Basics",
+      "level": 2
+    },
+    {
+      "id": "unit-types",
+      "title": "Unit types",
+      "level": 3
+    },
+    {
+      "id": "essential-systemctl-commands",
+      "title": "Essential `systemctl` commands",
+      "level": 3
+    },
+    {
+      "id": "unit-file-anatomy",
+      "title": "Unit file anatomy",
+      "level": 3
+    },
+    {
+      "id": "journald",
+      "title": "journald",
+      "level": 3
+    },
+    {
+      "id": "shell-and-environment",
+      "title": "Shell and Environment",
+      "level": 2
+    },
+    {
+      "id": "environment-variables",
+      "title": "Environment variables",
+      "level": 3
+    },
+    {
+      "id": "pipes-and-redirection",
+      "title": "Pipes and redirection",
+      "level": 3
+    },
+    {
+      "id": "job-control",
+      "title": "Job control",
+      "level": 3
+    },
+    {
+      "id": "essential-commands-reference",
+      "title": "Essential Commands Reference",
+      "level": 2
+    },
+    {
+      "id": "process-inspection",
+      "title": "Process inspection",
+      "level": 3
+    },
+    {
+      "id": "file-and-filesystem",
+      "title": "File and filesystem",
+      "level": 3
+    },
+    {
+      "id": "text-tools",
+      "title": "Text tools",
+      "level": 3
+    },
+    {
+      "id": "network",
+      "title": "Network",
+      "level": 3
+    },
+    {
+      "id": "system-state",
+      "title": "System state",
+      "level": 3
+    },
+    {
+      "id": "permissions-and-identity",
+      "title": "Permissions and identity",
+      "level": 3
+    },
+    {
+      "id": "key-files-and-paths",
+      "title": "Key Files and Paths",
+      "level": 2
+    },
+    {
+      "id": "what-to-read-next",
+      "title": "What to Read Next",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

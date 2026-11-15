@@ -1,0 +1,112 @@
+{
+  "id": "release-engineering/schema-and-data-migrations",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/schema-and-data-migrations",
+  "pagePath": "release-engineering/schema-and-data-migrations.md",
+  "title": "Schema and Data Migrations",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "release-engineering/foundations.md",
+    "data-systems/operational-patterns.md"
+  ],
+  "keyQuestions": [
+    "Why are schema changes often riskier than code deploys?",
+    "How do you design migrations that are forward-compatible, backward-compatible, and rollback-safe?",
+    "When should a migration be online, offline, dual-write, or backfilled asynchronously?",
+    "What does “expand and contract” actually protect against in production?",
+    "How do you prevent large backfills from becoming hidden load tests against critical databases?",
+    "What is the safe ordering between application rollout and schema rollout?",
+    "How do metadata or model-catalog changes fit the same migration discipline as relational schema changes?",
+    "Which signals show a migration is safe to continue to the next phase?"
+  ],
+  "rawMarkdown": "# Schema and Data Migrations\n\n## Key Questions\n1. Why are schema changes often riskier than code deploys?\n2. How do you design migrations that are forward-compatible, backward-compatible, and rollback-safe?\n3. When should a migration be online, offline, dual-write, or backfilled asynchronously?\n4. What does “expand and contract” actually protect against in production?\n5. How do you prevent large backfills from becoming hidden load tests against critical databases?\n6. What is the safe ordering between application rollout and schema rollout?\n7. How do metadata or model-catalog changes fit the same migration discipline as relational schema changes?\n8. Which signals show a migration is safe to continue to the next phase?\n\n## Mental Model\nSchema and data migrations change the meaning of persisted state. That makes them more dangerous than ordinary deploys because rollback is often asymmetric: code can go back quickly, but data writes may already have changed shape or semantics. Safe migrations therefore separate compatibility, backfill, and cleanup into phases instead of treating them as one transaction.\n\n## Control Flow / Architecture\nSafe migration path:\n\n1. expand schema or metadata surface without breaking old readers\n2. deploy code that can read old and new forms\n3. backfill or dual-write as needed\n4. validate convergence and load impact\n5. switch read path if required\n6. contract old schema only after old writers are gone\n\nThis same pattern applies to:\n- relational columns and indexes\n- Kafka topic or event schema changes\n- model metadata catalogs\n- shard-map or config-structure evolution\n\n## Internal Mechanics\n### Expand and contract\n- expand:\n  - add nullable column\n  - add new topic field\n  - add new metadata version\n- contract:\n  - remove old writes\n  - delete old field or index\n  - retire old readers\n\nSkipping expand-and-contract makes rollback unsafe because mixed-version fleets are normal.\n\n### Backfill strategy\nBackfills should be:\n- rate-limited\n- resumable\n- observable\n- safe to rerun\n\nBackfills compete with production traffic, so they need their own capacity and error budget.\n\n### Dual-write and dual-read\nUse when:\n- old and new stores or schemas must coexist temporarily\n- cutover needs validation\n\nRisks:\n- divergence\n- write amplification\n- operational confusion about source of truth\n\nIf dual-write exists, define exactly which store is authoritative during each phase.\n\n### Rollback semantics\nRollback-safe means:\n- old binaries can still run\n- new writes do not break old readers\n- cutover can pause without corrupting data\n\nMany migration incidents happen because teams plan rollout, not rollback.\n\n## Operational Relevance\n- Migration discipline is required for reliable production change, not just for databases.\n- AI and HPC platforms also migrate metadata catalogs, queue schemas, model registries, and checkpoint manifests.\n- Backfills should be treated like production workloads with rate controls and monitoring.\n- Schema work belongs inside release engineering because sequencing and rollback are the real risks.\n\n## Debugging / Failure Scenarios\n### Scenario: application deploy rolled back, but errors continue\n- Likely migration incompatibility:\n  - new data already written\n  - old code cannot read it\n  - dual-write divergence persists\n\n### Scenario: migration looks healthy, then primary DB saturates\n- Backfill or index build exceeded safe load envelope.\n- Check:\n  - migration QPS\n  - lock behavior\n  - replication lag\n\n### Scenario: only some consumers fail after event-schema change\n- Mixed-version compatibility bug, not random consumer fragility.\n\n## Observability\n- migration phase and progress\n- migration-generated read/write QPS\n- replication lag and lock wait\n- dual-write divergence count\n- old-reader and old-writer population\n- rollback readiness signal\n- cutover error rate and latency\n\nHigh-signal views:\n- application version versus schema version\n- migration traffic versus production traffic\n- compatibility errors by consumer version\n\n## References\n- [data-systems/postgresql.md](../data-systems/postgresql.md)\n- [data-systems/kafka.md](../data-systems/kafka.md)\n- [service-architecture/sharding-discovery-and-config.md](../service-architecture/sharding-discovery-and-config.md)\n- [release-engineering/deployment-strategies.md](deployment-strategies.md)\n- [sre/change-management.md](../sre/change-management.md)\n\n## Labs\n- Design prompt: write a migration plan for one real schema or metadata change using explicit expand, backfill, cutover, rollback, and contract phases.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "expand-and-contract",
+      "title": "Expand and contract",
+      "level": 3
+    },
+    {
+      "id": "backfill-strategy",
+      "title": "Backfill strategy",
+      "level": 3
+    },
+    {
+      "id": "dual-write-and-dual-read",
+      "title": "Dual-write and dual-read",
+      "level": 3
+    },
+    {
+      "id": "rollback-semantics",
+      "title": "Rollback semantics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-application-deploy-rolled-back-but-errors-continue",
+      "title": "Scenario: application deploy rolled back, but errors continue",
+      "level": 3
+    },
+    {
+      "id": "scenario-migration-looks-healthy-then-primary-db-saturates",
+      "title": "Scenario: migration looks healthy, then primary DB saturates",
+      "level": 3
+    },
+    {
+      "id": "scenario-only-some-consumers-fail-after-event-schema-change",
+      "title": "Scenario: only some consumers fail after event-schema change",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

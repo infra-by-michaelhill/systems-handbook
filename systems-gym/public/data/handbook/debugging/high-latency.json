@@ -1,0 +1,68 @@
+{
+  "id": "debugging/high-latency",
+  "topic": "debugging",
+  "pageId": "debugging/high-latency",
+  "pagePath": "debugging/high-latency.md",
+  "title": "Compare p99 with raw histogram buckets and request volume",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Compare p99 with raw histogram buckets and request volume\n\n## Scenario\np99 latency is above SLO for a sustained window (not a single transient spike), and users report slowness.\n\nUseful calibration:\n- A p99/p50 ratio under ~2x usually means a fairly uniform slow path.\n- A p99/p50 ratio around `2-5x` usually means an occasional slow branch, queue, or dependency hiccup.\n- A p99/p50 ratio above ~10x usually means bimodality or real queueing, not \"slightly slow code.\"\n- Local lock/scheduler delays usually live in the microsecond-to-low-millisecond range; dependency, storage, and network regressions more often show up in the multi-millisecond-to-second range.\n\n## Fast Triage\n- First 5 minutes:\n  - Confirm metric is trustworthy (no scrape gaps, no query bug).\n  - Scope blast radius (endpoint, region, instance class).\n- First 15 minutes:\n  - Decompose latency (service-internal vs downstream vs network wait).\n  - Check saturation (CPU, memory, I/O, network) and queue depth.\n- First hour:\n  - Confirm root cause class and apply mitigation (rollback, dependency failover, pool tuning, load shed).\n  - Capture before/after evidence for postmortem.\n\n## Decision Tree\n1. Metric artifact (false positive).\n2. Single endpoint or tenant path regression.\n3. Local saturation (CPU, GC, lock contention, I/O wait, network buffer pressure).\n4. Queueing bottleneck (thread pool, connection pool, accept backlog).\n5. Downstream dependency slowdown.\n6. Runtime/platform issue (node degradation, noisy neighbor).\n\nPattern clues:\n- Tail spikes on a fixed cadence (`~30-60s`, `5m`, cron-like windows) usually point to GC, compaction, checkpoints, or periodic maintenance rather than random user traffic.\n- Latency that rises mainly with connection rate or handshake rate, even before business QPS rises much, usually points to accept backlog, TLS/session setup, or connection-pool churn.\n\n## High-Signal Commands\n1. Verify latency signal correctness.\n\n```promql\n# Compare p99 with raw histogram buckets and request volume\nsum(rate(http_request_duration_seconds_count{service=\"<svc>\"}[5m]))\nhistogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket{service=\"<svc>\"}[5m])))\n```\n\nIf request count is near zero or bucket data missing, latency quantile is unreliable. Fix telemetry first.\n\n2. Scope by route/instance/region.\n\n```promql\nhistogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket{service=\"<svc>\"}[5m])))\nhistogram_quantile(0.99, sum by (le, instance) (rate(http_request_duration_seconds_bucket{service=\"<svc>\"}[5m])))\nhistogram_quantile(0.99, sum by (le, region) (rate(http_request_duration_seconds_bucket{service=\"<svc>\"}[5m])))\n```\n\nIf isolated to one route/instance/region, narrow investigation there.\n\n3. Decompose latency with traces.\n\n- Query top slow traces by route and inspect span waterfall.\n- If parent span mostly waiting on one child span, bottleneck is downstream.\n- If parent span has long self-time, bottleneck is local compute/lock/GC.\n\n4. Check local CPU and run queue on affected instance.\n\n```bash\nvmstat 1 5\npidstat -u -p <pid> 1 5\nperf top -p <pid>\n```\n\nIf run queue high and hot function visible, CPU-bound path. If CPU low with high latency, look at waits/queues.\n\n5. Check memory pressure and swap/GC correlation.\n\n```bash\nfree -h\nvmstat 1 5\n# JVM example\njstat -gcutil <pid> 1s 10\n```\n\nIf swap activity or GC pause spikes align with latency, memory/runtime path is likely.\n\n6. Check I/O and network wait.\n\n```bash\niostat -xz 1 5\nss -tin '( sport = :<port> )' | head -n 40\nip -s link\n```\n\nInterpretation:\n- High disk `await` and iowait => storage path.\n- High retransmits/send-q growth/RX drops => network path.\n\n7. Check queueing bottlenecks.\n\n```bash\nss -lnt sport = :<port>\n# app metrics: thread pool queue depth, active threads, connection pool wait\n```\n\nIf accept queue full or app worker queue rising, queueing is causing tail latency.\n\n8. Check lock contention.\n\n```bash\nperf lock record -p <pid> -- sleep 10\nperf lock report\nperf sched record -p <pid> -- sleep 10\nperf sched latency\n```\n\nIf lock hold/wait dominates, investigate contended critical sections.\n\n9. Validate downstream dependency latency.\n\n- Compare this service outbound dependency span latency to dependency's own ingress metrics.\n- If dependency metrics normal but client spans slow, suspect network path or connection pool behavior.\n\n10. Decide mitigation based on branch.\n- Local saturation: scale out or shed load.\n- Queue exhaustion: increase pool/backlog cautiously and fix root contention.\n- Downstream issue: failover, timeout/circuit breaker, partial feature disable.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| Downstream degradation | Trace child span dominates; dependency latency elevated | Failover/rollback dependency, tighten timeout | Dependency SLOs and circuit breakers |\n| Thread/connection pool exhaustion | Queue depth rising, wait time high, low CPU headroom | Increase capacity, tune pool, reduce concurrency hotspots | Capacity testing and queue alerts |\n| GC/runtime pauses | GC pause timeline aligned with p99 spikes | Tune heap/allocation patterns, GC settings | Allocation profiling and GC SLOs |\n| Lock contention | `perf lock` shows hot lock wait | Refactor lock scope/shard state | Contention profiling in perf tests |\n| Network retransmits | `ss -tin` retransmits, interface drops | Fix path/MTU/buffer tuning | Network error SLO and host tuning baselines |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- p99 exceeds SLO with user impact for >15 minutes and root branch unresolved.\n- Multiple dependencies implicated with conflicting evidence.\n- Need cross-team actions (DB/network/platform) to mitigate.\n\nEscalate to:\n- Dependency owner if trace points downstream.\n- Platform team if node/network saturation likely.\n- Runtime specialist for GC/lock path issues.\n\nBring:\n- Route/instance/region scope data.\n- Trace decomposition screenshots.\n- USE metrics and queue metrics.\n- What branches are already ruled out.\n\n## Debrief\n- Was p99 metric calculation correct and robust?\n- Did traces include enough span detail to localize quickly?\n- Which queue or resource saturation alert should have fired earlier?\n- Were timeout/retry settings amplifying latency?\n- Did mitigation reduce user impact before root cause fix?\n- Which playbook step was missing or out of order?\n\n## References\n- [linux/debugging.md](../linux/debugging.md)\n- [linux/scheduler.md](../linux/scheduler.md)\n- [linux/synchronization.md](../linux/synchronization.md)\n- [distributed-systems/distributed-failures.md](../distributed-systems/distributed-failures.md)\n- [observability/distributed-tracing.md](../observability/distributed-tracing.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

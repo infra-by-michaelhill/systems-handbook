@@ -1,0 +1,31 @@
+{
+  "id": "compute-platforms-nccl-topology-and-failure-modes",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/nccl-topology-and-failure-modes",
+  "pagePath": "compute-platforms/nccl-topology-and-failure-modes.md",
+  "title": "NCCL Topology and Failure Modes",
+  "estimatedDuration": "9m",
+  "script": "NCCL failures are easy to misclassify because they show up inside a training job but originate in the communication substrate underneath it. A useful way to think about NCCL is as the layer where parallelism strategy, node topology, transport selection, and rank synchronization finally meet. When those layers disagree, the symptom may look like a library hang even though the real problem is path selection or locality.\n\nThe core mental model is simple and brutal: a collective is limited by the weakest participant in the communication graph that NCCL actually built. NCCL inspects GPUs, links, NICs, CPU sockets, and visibility rules, then chooses channels, algorithms, and transports from that discovered graph. If that graph is asymmetric, partially hidden, or mismatched to the job layout, the library can make a technically legal choice that is still operationally terrible.\n\nThat is why link speed by itself explains almost nothing. The real question is how ranks are mapped onto the hardware graph. Are GPUs that should talk over NVLink now crossing PCIe or sockets? Did one rank bind to the wrong NIC? Did the runtime fall back from InfiniBand or GPUDirect paths to sockets? Did one node land on a slower firmware, driver, or cable path? Because collective operations synchronize progress, one weak edge turns into everybody waiting. The cluster experiences one shared slowdown even though the defect may live on one rank or one host.\n\nThis is also why hangs and slowdowns belong in the same family. A slowdown often means progress is still happening on a poor path. A hang often means one participant stopped making forward progress entirely, or the job hit a timeout while waiting for the weakest participant to catch up. The debugging move is not to treat them as different classes first. It is to ask whether the communication graph is healthy, symmetric, and using the intended transport.\n\nEnvironment variables, NCCL debug logs, and topology dumps are useful only if you know what question they answer. The most important question is: what path did NCCL really choose? Not what the architecture diagram says should happen. Not what the cluster image is supposed to allow. What path did this exact job, on this exact placement, with this exact runtime, select? Once you can answer that, you can compare intended and observed topology and decide whether the issue is expected communication cost, a straggler rank, or a bad path choice.\n\nChange management matters here more than people expect. Scheduler policy changes, interface renaming, container rebuilds, CUDA or NCCL upgrades, HCA enumeration drift, or BIOS changes can all alter the communication graph without touching model code. Teams often blame the framework because the training command did not change, when the real change was below the framework and above the wire.\n\nThe operational lesson is to make topology and transport observable enough that NCCL becomes explainable. If you can see rank placement, chosen transport, and the slowest edges, then NCCL incidents stop looking mystical. They become normal systems problems about symmetry, locality, and failure containment.",
+  "sections": [
+    {
+      "title": "NCCL Is Where Topology Meets Collectives",
+      "text": "NCCL performance and failure behavior are driven by the hardware graph and transport choices it discovers, not by abstract link speed alone.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Slowest Path Owns The Collective",
+      "text": "One bad rank, wrong transport, or weak locality path can force every participant to pay the cost because collectives synchronize to the weakest edge.",
+      "startPercent": 32
+    },
+    {
+      "title": "Change Often Alters The Chosen Path",
+      "text": "Driver, container, interface, or scheduler changes can silently change NCCL transport behavior even when the training code did not move.",
+      "startPercent": 62
+    },
+    {
+      "title": "Observability Turns Nccl Into A Systems Problem",
+      "text": "Operators need evidence about the topology NCCL saw and the transport it chose so hangs and slowdowns can be explained instead of guessed at.",
+      "startPercent": 84
+    }
+  ]
+}

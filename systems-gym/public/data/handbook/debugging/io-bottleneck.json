@@ -1,0 +1,68 @@
+{
+  "id": "debugging/io-bottleneck",
+  "topic": "debugging",
+  "pageId": "debugging/io-bottleneck",
+  "pagePath": "debugging/io-bottleneck.md",
+  "title": "Io Bottleneck",
+  "type": "playbook",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "linux/foundations.md",
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Io Bottleneck\n\n## Scenario\nElevated `iowait`, increased request latency correlated with disk operations, and degraded storage throughput/latency (`iostat` high `await`, high `%util`, or NVMe health anomalies).\n\n## Fast Triage\n- First 5 minutes:\n  - Confirm whether bottleneck is actually storage I/O.\n  - Identify affected device(s) and workload process(es).\n- First 15 minutes:\n  - Determine I/O pattern (random/sequential, read/write, buffered/direct).\n  - Check writeback/page-cache pressure and fsync hotspots.\n- First hour:\n  - Confirm root cause class (device saturation, fsync path, cache storm, filesystem/journal, hardware health).\n  - Apply mitigation and protect data durability.\n\n## Decision Tree\n1. True block device saturation.\n2. Writeback/page-cache storm misattributed as app slowness.\n3. Fsync/journal overhead in hot path.\n4. NVMe media/controller degradation or thermal throttling.\n5. Application I/O pattern regression (small random sync writes).\n6. Filesystem or scheduler misconfiguration.\n\n## High-Signal Commands\n1. Verify iowait context.\n\n```bash\nvmstat 1 5\n```\n\nHigh `wa` alone is not proof. Continue with device-level metrics.\n\n2. Identify device pressure.\n\n```bash\niostat -xz 1 10\n```\n\nInterpretation:\n- High `await` + sustained queue depth (`aqu-sz`) indicates latency pressure.\n- `%util` near 100% suggests saturation for some devices; for NVMe multi-queue, trust latency and queue depth more than `%util`.\n- Healthy local NVMe often sits around `~100us` average latency with p99 still below the low-millisecond range; if `await` is above `~2ms` on NVMe, treat that as abnormal until proven otherwise.\n\n3. Identify top I/O processes.\n\n```bash\niotop -oPa\npidstat -d 1 5\n```\n\nIf one process dominates I/O, scope to that service first.\n\n4. Determine read/write and block-size characteristics.\n\n```bash\niostat -xk 1 5\n```\n\nCompare `r/s`, `w/s`, `rkB/s`, `wkB/s`, `r_await`, `w_await`.\nIf write latency dominates, inspect fsync/journal path.\n\n5. Check page cache and writeback pressure.\n\n```bash\nfree -h\ngrep -E 'Dirty|Writeback|Cached' /proc/meminfo\n```\n\nIf Dirty/Writeback high and growing, writeback storm likely impacting latency.\n\n6. Inspect syscall-level I/O behavior for suspect process.\n\n```bash\nstrace -tt -T -p <pid> -e trace=read,write,pread64,pwrite64,fsync -f\n```\n\nIf frequent `fsync()` calls with high latency, app durability policy is hotspot.\n\n7. Inspect open files and hot paths.\n\n```bash\nlsof -p <pid> | head -n 50\n```\n\nIf logging/temp files dominate writes, investigate log volume/rotation path.\n\n8. NVMe health and media checks.\n\n```bash\nnvme smart-log /dev/nvme0\n```\n\nIf media errors, critical warnings, temperature or throttling indicators appear, hardware path is suspect.\n\n9. Check filesystem and scheduler settings.\n\n```bash\ncat /sys/block/nvme0n1/queue/scheduler\nmount | egrep ' xfs | ext4 '\n```\n\nMismatch between workload and scheduler/fs mount options can amplify latency.\n\nPeriodic spike clue:\n- Latency spikes on a fixed cadence such as `~5s`, `30s`, or `60s` often implicate journal commits, checkpoint flushes, or batched writeback rather than random device wear.\n\n10. Optional deep block tracing (targeted window only).\n\n```bash\nblktrace -d /dev/nvme0n1 -w 10 -o - | blkparse -i - | head -n 200\n```\n\nUse when prior steps cannot distinguish app vs device queue behavior.\n\n11. Compare against a known-good baseline only on drained or isolated nodes.\n\n```bash\n# BPF path, if available\nbiosnoop\n\n# Never run a synthetic load test on a hot production volume\nfio --name=randread-baseline --filename=/dev/nvme0n1 --rw=randread --bs=4k --iodepth=32 --runtime=30 --time_based\n```\n\nUse `biosnoop` to separate a few very slow requests from a uniformly slow device. Use `fio` only to compare a suspicious device against a known baseline when the node is already out of service.\n\n## Likely Root Causes\n| Cause | Confirming Evidence | Remediation | Prevention |\n|---|---|---|---|\n| Device queue saturation | High `await` and queue depth under sustained load | Throttle workload, scale devices, tune concurrency | Capacity planning with queue-depth SLO |\n| Writeback storm | High Dirty/Writeback memory and latency spikes | Tune flush behavior, smooth write bursts | Write pattern and cache policy controls |\n| Fsync in hot path | `strace` shows frequent slow `fsync` | Batch/async durability, WAL tuning | Durability design review and benchmarks |\n| NVMe degradation | SMART warnings/errors, thermal throttling | Drain node/device, replace hardware | SMART alerting and lifecycle replacement |\n| Small random sync writes | High IOPS, low throughput, poor latency | Redesign I/O batching/layout | Workload-aware storage design |\n\n## Recovery\nUse the smallest reversible mitigation first. Preserve evidence, reduce blast radius, and avoid changes that make later diagnosis harder.\n\n## Escalation\nEscalate when:\n- Latency remains above SLO >15 minutes and device health uncertain.\n- Potential hardware degradation or data integrity risk.\n- Storage issue impacts multiple services/tenants.\n\nEscalate to:\n- Storage/platform team for device and filesystem actions.\n- Service owner for write-pattern and fsync policy changes.\n- Hardware operations for NVMe replacement/escalation.\n\nBring:\n- `iostat` time series.\n- `iotop/pidstat` process attribution.\n- `nvme smart-log` output.\n- Filesystem/scheduler config and hypothesis status.\n\n## Debrief\n- Was iowait misinterpreted initially?\n- Which metric gave earliest reliable detection (`await`, queue depth, writeback)?\n- Did logging or checkpoint bursts contribute?\n- Were fsync/durability settings appropriate for SLO?\n- What capacity/model updates are required?\n\n## References\n- [linux/io-subsystem.md](../linux/io-subsystem.md)\n- [linux/filesystem-internals.md](../linux/filesystem-internals.md)\n- [hardware/storage-hardware.md](../hardware/storage-hardware.md)\n- [compute-platforms/hpc-storage.md](../compute-platforms/hpc-storage.md)",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "fast-triage",
+      "title": "Fast Triage",
+      "level": 2
+    },
+    {
+      "id": "decision-tree",
+      "title": "Decision Tree",
+      "level": 2
+    },
+    {
+      "id": "high-signal-commands",
+      "title": "High-Signal Commands",
+      "level": 2
+    },
+    {
+      "id": "likely-root-causes",
+      "title": "Likely Root Causes",
+      "level": 2
+    },
+    {
+      "id": "recovery",
+      "title": "Recovery",
+      "level": 2
+    },
+    {
+      "id": "escalation",
+      "title": "Escalation",
+      "level": 2
+    },
+    {
+      "id": "debrief",
+      "title": "Debrief",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    }
+  ]
+}

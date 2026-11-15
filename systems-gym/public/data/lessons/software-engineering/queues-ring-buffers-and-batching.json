@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-queues-ring-buffers-and-batching",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/queues-ring-buffers-and-batching",
+  "pagePath": "software-engineering/queues-ring-buffers-and-batching.md",
+  "title": "Queues, Ring Buffers, and Batching",
+  "estimatedDuration": "7m",
+  "script": "Queues, ring buffers, and batching are control surfaces for rate mismatch. They answer three questions: how much work can wait, in what order should it be handled, and what happens when capacity is full. If those answers are implicit, overload behavior is implicit too.\n\nA bounded queue is backpressure made concrete. A ring buffer trades never dropping for fixed memory and predictable overwrite behavior. Batching spends latency to buy throughput, so it needs explicit flush thresholds and observability around delay and occupancy. Priority queues add another dimension by trading simple fairness for policy-driven ordering.\n\nThe practical lesson is to decide full-buffer policy in advance. Block, drop new, drop old, or fail loudly are all legitimate choices depending on the workload. What is not legitimate is letting the system discover its policy through memory growth and surprise latency.",
+  "sections": [
+    {
+      "title": "Rate Mismatch Needs Policy",
+      "text": "Buffers and queues are useful only when capacity, ordering, and overflow behavior are chosen deliberately rather than discovered during failure.",
+      "startPercent": 0
+    },
+    {
+      "title": "Bounded Queue Versus Ring Buffer",
+      "text": "A queue delays work, while a ring buffer protects memory first, and that difference should match the value of old versus new items.",
+      "startPercent": 37
+    },
+    {
+      "title": "Batching Buys Throughput With Latency",
+      "text": "Flush thresholds, occupancy metrics, and full-buffer policy determine whether batching helps or simply hides a growing problem.",
+      "startPercent": 73
+    }
+  ]
+}

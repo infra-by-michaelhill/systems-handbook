@@ -1,0 +1,65 @@
+{
+  "id": "foundational-texts/reading-guide",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/reading-guide",
+  "pagePath": "foundational-texts/reading-guide.md",
+  "title": "Systems Reading Guide",
+  "type": "reference",
+  "tier": "appendix",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [],
+  "keyQuestions": [],
+  "rawMarkdown": "# Systems Reading Guide\n\n## Purpose\nCurated supporting material that deepens judgment and gives historical or conceptual context for the handbook.\n\n## When To Use This\nUse this after the core handbook pages when you want to deepen a model, trace an idea to its source, or build longer-range technical judgment.\n\n## Choose Your First Book\nIf you are not sure where to start, choose based on the gap you are trying to close:\n\n1. **You need a better distributed-systems tradeoff model**: start with DDIA, then read Raft, Dynamo, and Spanner with that vocabulary already in your head.\n2. **You need a better OS/runtime/process model**: start with OSTEP, then use APUE and TLPI as the API and Linux-semantics references.\n3. **You need a better evidence-driven debugging method**: start with *Systems Performance*, then pair it with the Linux, hardware, and networking handbook sections you use most often.\n4. **You need a better machine-level performance model**: start with CS:APP, then read Roofline and architecture-specific references when you have a concrete bottleneck to explain.\n\n## Reference\n\n## Tier 1: Read Every Word\nNon-negotiable for Staff/Principal systems engineers. If you skip these, your mental model will have holes.\n\n1. **Lamport (1978) — \"Time, Clocks, and the Ordering of Events in a Distributed System\"**  \nRead this because it gives you the only precise language for causality in distributed systems (`happened-before`, partial order, logical time). Irreplaceable.\n\n2. **Lamport (2001) — \"Paxos Made Simple\"**  \nRead this because consensus arguments without quorum intersection intuition turn into cargo-cult \"leader election lore.\" This paper gives the safety core, compactly.\n\n3. **Ongaro & Ousterhout (2014) — \"In Search of an Understandable Consensus Algorithm\" (Raft)**  \nRead this because it is the best operational bridge from consensus theory to production replication mechanics. Do not skim membership-change sections.\n\n4. **Gilbert & Lynch (2002) + Brewer (2012) — CAP theorem and \"CAP Twelve Years Later\"**  \nRead these together because the original theorem is often quoted incorrectly, and the 2012 revisit explains what you actually choose in real systems: behavior under partition and latency tradeoffs outside partition.\n\n5. **DeCandia et al. (2007) — \"Dynamo: Amazon's Highly Available Key-Value Store\"**  \nRead this because it is still the clearest production argument for \"availability first\" design, including sloppy quorums, hinted handoff, and anti-entropy in one coherent system.\n\n6. **Brendan Gregg — *Systems Performance***  \nRead this because it teaches you how to reason from evidence across CPU, memory, disk, and network without guessing. This is the operational method book.\n\n7. **Martin Kleppmann (2017) — *Designing Data-Intensive Applications***  \nRead this because it connects consistency, replication, storage engines, streams, and transactions into one decision framework you can actually use in architecture reviews.\n\n## Tier 2: Read Core Sections\nRead the listed sections carefully; skim the rest unless you are implementing the mechanism.\n\n1. **Fischer, Lynch, Paterson (1985) — FLP**  \nRead model assumptions and impossibility result; skim proof details on first pass.  \nWhy: prevents bad \"consensus is impossible/solved\" arguments.\n\n2. **Corbett et al. (2012) — Spanner**  \nRead TrueTime and commit-wait sections first; skim implementation details until needed.  \nWhy: global consistency claims are meaningless without uncertainty bounds.\n\n3. **Hunt et al. (2010) — ZooKeeper**  \nRead ZAB, ephemeral/sequential znodes, and watch semantics; skim deployment anecdotes.  \nWhy: coordination bugs often come from misunderstood read/write guarantees.\n\n4. **Ghemawat et al. (2003) — GFS**  \nRead metadata/master and append semantics deeply; skim non-critical implementation details.  \nWhy: teaches failure-first storage design.\n\n5. **Chang et al. (2006) — Bigtable**  \nRead SSTable/tablet/compaction sections; skim product-specific context.  \nWhy: foundational for LSM-tree operational behavior.\n\n6. **Rosenblum & Ousterhout (1992) — LFS**  \nRead log layout + segment cleaning policy; skim historical performance comparisons.  \nWhy: write amplification and cleaning tradeoffs still recur in SSD-era systems.\n\n7. **Cardwell et al. (2016) — BBR**  \nRead BtlBw/RTprop model and probe phases; skim validation graphs after understanding control loop.  \nWhy: congestion control decisions directly shape p99 latency and fairness.\n\n8. **Langley et al. (2017) — QUIC**  \nRead connection ID, stream semantics, handshake sections; skim wire-format minutiae unless implementing.  \nWhy: modern transport behavior moved to userspace.\n\n9. **Williams, Waterman, Patterson (2009) — Roofline model**  \nRead arithmetic-intensity and roof construction sections; skim benchmark setup details.  \nWhy: fastest way to classify compute-bound vs bandwidth-bound workloads.\n\n10. **Amdahl (1967) + Gustafson (1988)**  \nRead both; do not read one without the other.  \nWhy: strong-scaling and weak-scaling arguments are routinely mixed up in infra planning.\n\n11. **Arpaci-Dusseau & Arpaci-Dusseau — *Operating Systems: Three Easy Pieces (OSTEP)***  \nRead virtualization, concurrency, and persistence in that order.  \nWhy: it is the cleanest first-principles bridge from \"I use Linux every day\" to \"I can predict what the kernel is doing under pressure.\"\n\n## Tier 3: Reference When Needed\nKnow these exist. Read targeted sections when a concrete design/incident demands it.\n\n1. **RFC 793 + RFC 5681 + RFC 9000** — TCP and QUIC transport behavior references.\n2. **RFC 1191 + RFC 4821** — PMTUD and black-hole diagnosis.\n3. **RFC 4271 + RFC 7938** — BGP fundamentals and data-center BGP guidance.\n4. **RFC 2992** — ECMP hashing behavior and disruption analysis.\n5. **Weil et al. (2006) — Ceph** — CRUSH and placement groups when evaluating distributed storage.\n6. **Lu et al. (2016) — WiscKey** — key-value separation tradeoffs for LSM engines.\n7. **Google SRE Book (load balancing, monitoring, incident response chapters)** — operations doctrine; skip organizational chapters if you only need technical mechanics.\n8. **Kerrisk — *The Linux Programming Interface*** — read chapters as needed; indispensable syscall behavior reference.\n9. **Stevens/Rago — *APUE*** — process/signals/files I/O reference; consult per API class.\n10. **Patterson & Hennessy — *Computer Organization and Design*** — cache/pipeline/memory sections when debugging hardware-bound behavior.\n11. **Intel/AMD optimization manuals** — use when you need proof for microarchitectural bottlenecks.\n12. **Linux kernel docs (`docs.kernel.org`) for networking, memory, conntrack, BPF** — primary source for behavior that blog posts often simplify incorrectly.\n13. **Kubernetes docs (Services, EndpointSlices, Topology Manager)** — read exactly when debugging service routing/placement behavior.\n14. **Cloudflare and vendor deep-dive engineering postmortems** — useful for realistic failure patterns; treat as case studies, not standards.\n\n## Reading Order\nDependency-first path for someone starting from scratch:\n\n1. Lamport 1978 (logical clocks) — vocabulary for everything that follows.\n2. CAP (Gilbert/Lynch + Brewer 2012) — tradeoff framing before database papers.\n3. Paxos Made Simple — consensus safety core.\n4. Raft paper — operational consensus design.\n5. Dynamo — availability-first distributed storage design.\n6. DDIA (Part I–II first) — unify consistency/replication/storage mental model.\n7. FLP — limits of consensus assumptions.\n8. Spanner — strong consistency under bounded time uncertainty.\n9. ZooKeeper — practical coordination patterns.\n10. GFS -> Bigtable -> LFS -> WiscKey — storage lineage and write-amplification intuition.\n11. Systems Performance (read continuously, not once) — evidence-driven diagnosis method.\n12. Roofline + Amdahl/Gustafson + Memory Wall — performance modeling toolkit.\n13. BBR + QUIC + core routing RFCs — network behavior under load and failure.\n14. Tier 3 references on demand, tied to current incidents/design work.\n\nOpinionated advice:\n\n- If short on time, do **not** skip Tier 1.\n- In Tier 2, skip implementation appendices first, not model assumptions.\n- In Tier 3, read only when you have a live question; otherwise you will forget details and retain none of the useful parts.\n\n## Where To Go Next\nRead the corresponding handbook section first, then come back here for source material and historical depth.",
+  "sections": [
+    {
+      "id": "purpose",
+      "title": "Purpose",
+      "level": 2
+    },
+    {
+      "id": "when-to-use-this",
+      "title": "When To Use This",
+      "level": 2
+    },
+    {
+      "id": "choose-your-first-book",
+      "title": "Choose Your First Book",
+      "level": 2
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "level": 2
+    },
+    {
+      "id": "tier-1-read-every-word",
+      "title": "Tier 1: Read Every Word",
+      "level": 2
+    },
+    {
+      "id": "tier-2-read-core-sections",
+      "title": "Tier 2: Read Core Sections",
+      "level": 2
+    },
+    {
+      "id": "tier-3-reference-when-needed",
+      "title": "Tier 3: Reference When Needed",
+      "level": 2
+    },
+    {
+      "id": "reading-order",
+      "title": "Reading Order",
+      "level": 2
+    },
+    {
+      "id": "where-to-go-next",
+      "title": "Where To Go Next",
+      "level": 2
+    }
+  ]
+}

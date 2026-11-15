@@ -1,0 +1,1169 @@
+{
+  "topic": "networking",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "questions": [
+    {
+      "id": "networking-foundations-q01",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "What is the fastest useful split when a packet is 'dropped somewhere' between two hosts?",
+      "answer": "Split the problem by plane: link, network, transport, and application or control plane. First determine whether frames can move locally, then whether packets can be routed end-to-end, then whether the transport flow is behaving correctly, and only then whether naming or higher-level policy is involved. That layered split shortens fault isolation far more than jumping straight to one favorite tool.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "layering",
+        "fault-isolation",
+        "packet-path",
+        "triage"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/network-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "separate link, network, transport, and application/control planes",
+        "test the lowest plausible failing plane first"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-foundations-q02",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "Why can blocking ICMP break production traffic even when TCP and UDP are still allowed?",
+      "answer": "Because ICMP carries control feedback that IP and transport stacks depend on, especially for path MTU discovery and some reachability diagnostics. If fragmentation-needed or packet-too-big messages are blocked, connections can establish and small payloads can work while larger transfers silently blackhole. ICMP is not just diagnostic noise. It is part of how the path communicates constraints.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "icmp",
+        "pmtud",
+        "blackhole",
+        "control-plane"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/network-reliability.md",
+        "networking/tcp-internals.md"
+      ],
+      "sourceSections": [
+        "ICMP",
+        "Operational Relevance",
+        "Internal Mechanics"
+      ],
+      "answerChecklist": [
+        "ICMP carries path feedback such as fragmentation-needed",
+        "blocking it can create partial reachability and MTU blackholes"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-foundations-q03",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "Why can jumbo frames improve throughput and still create outages in mixed-MTU environments?",
+      "answer": "Because larger frames reduce per-packet overhead when every hop supports them, but any lower-MTU segment on the path can force fragmentation or packet-too-big behavior. If that control path is broken or inconsistent, larger packets are silently dropped while smaller ones succeed. Jumbo frames therefore help only when the end-to-end path is engineered consistently.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "mtu",
+        "jumbo-frames",
+        "pmtud",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/network-reliability.md"
+      ],
+      "sourceSections": [
+        "Ethernet and link layer",
+        "IP packet structure",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "jumbo frames help only if every hop supports the larger MTU",
+        "mixed MTUs create blackholes or fragmentation pathologies"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-foundations-q04",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "What does the socket 5-tuple explain about NAT, conntrack, and flow stickiness?",
+      "answer": "It defines the identity of a transport flow as protocol, source IP, source port, destination IP, and destination port. NAT and conntrack use that identity to map and track state, and hash-based balancing often uses it to keep packets from the same flow on the same path. If one element changes, the network may treat the traffic as an entirely different flow with different state ownership.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "5-tuple",
+        "nat",
+        "conntrack",
+        "flow-affinity"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/load-balancing.md",
+        "networking/routing.md"
+      ],
+      "sourceSections": [
+        "Transport layer overview",
+        "Socket identity",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "the 5-tuple defines transport flow identity",
+        "NAT, conntrack, and many hashing decisions are built around it"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-foundations-q05",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "If a service works within one subnet but fails across subnets, what should you suspect before blaming the application?",
+      "answer": "Suspect issues above pure local adjacency first: routing, ACL or firewall policy, next-hop resolution for routed traffic, or path-MTU behavior across the routed path. Success within one subnet usually means the local link and host stack are fundamentally functional. The failure is more likely at the L3 boundary or some policy attached to crossing it.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "routing",
+        "acl",
+        "subnets",
+        "triage"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/routing.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "IP addressing and subnetting",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "local L2 probably works if same-subnet traffic succeeds",
+        "check routing, policy, and MTU at the inter-subnet boundary"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-tcp-internals-q01",
+      "topic": "networking",
+      "pageId": "networking/tcp-internals",
+      "pagePath": "networking/tcp-internals.md",
+      "pageTitle": "TCP Internals",
+      "question": "What is the most useful mental model for TCP when debugging production behavior?",
+      "answer": "Think of TCP as three coupled control loops: reliability, flow control, and congestion control. Sequence numbers and retransmits protect correctness, receiver window protects the receiver, and congestion window reacts to path conditions. Most incidents reduce to one of those loops behaving badly or receiving misleading path signals.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "tcp",
+        "control-loops",
+        "reliability",
+        "congestion-control"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/tcp-internals.md",
+        "networking/network-reliability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Connection lifecycle",
+        "Congestion control"
+      ],
+      "answerChecklist": [
+        "TCP has reliability, flow-control, and congestion-control loops",
+        "problems usually map to one of those loops or their signals"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-tcp-internals-q02",
+      "topic": "networking",
+      "pageId": "networking/tcp-internals",
+      "pagePath": "networking/tcp-internals.md",
+      "pageTitle": "TCP Internals",
+      "question": "Why does a service accumulating `CLOSE_WAIT` usually point to an application bug rather than a network outage?",
+      "answer": "`CLOSE_WAIT` means the peer has already closed and the local kernel has delivered that fact, but the local application has not closed its own socket yet. The network successfully carried the FIN and the protocol state advanced. The stuck state is in the application's close path or resource handling.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "close_wait",
+        "socket-state",
+        "tcp",
+        "application-bugs"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/tcp-internals.md",
+        "linux/file-descriptors.md"
+      ],
+      "sourceSections": [
+        "Connection lifecycle",
+        "CLOSE_WAIT meaning",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "peer already closed successfully",
+        "the local application failed to close or drain properly"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-tcp-internals-q03",
+      "topic": "networking",
+      "pageId": "networking/tcp-internals",
+      "pagePath": "networking/tcp-internals.md",
+      "pageTitle": "TCP Internals",
+      "question": "How can low packet loss still create large p99 latency spikes for TCP applications?",
+      "answer": "Because TCP is an ordered byte stream, so a single missing segment can block later bytes behind it and trigger retransmission delay, fast-retransmit behavior, or even RTO backoff. The average loss rate can look tiny while the tail impact on unlucky flows is large. Small amounts of loss matter a lot more than their percentage suggests.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "tail-latency",
+        "packet-loss",
+        "hol-blocking",
+        "tcp"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/tcp-internals.md",
+        "networking/network-reliability.md"
+      ],
+      "sourceSections": [
+        "Head-of-line blocking",
+        "Retransmit interpretation",
+        "Mental Model"
+      ],
+      "answerChecklist": [
+        "one missing segment can stall later data",
+        "small loss rates can create disproportionately bad p99 behavior"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-routing-q01",
+      "topic": "networking",
+      "pageId": "networking/routing",
+      "pagePath": "networking/routing.md",
+      "pageTitle": "Routing",
+      "question": "Why can a BGP session look healthy while traffic still blackholes?",
+      "answer": "Because control-plane session health only proves that peers are exchanging reachability, not that the selected route was programmed correctly into the data plane, that next-hop reachability is intact, or that downstream stateful devices still accept the flow. Many routing incidents are mismatches between control-plane appearance and forwarding reality.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "bgp",
+        "control-plane",
+        "data-plane",
+        "blackhole"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/routing.md",
+        "networking/network-observability.md",
+        "networking/network-reliability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Control Flow / Architecture",
+        "BGP internals"
+      ],
+      "answerChecklist": [
+        "BGP session up does not prove data-plane correctness",
+        "check FIB, adjacency, next-hop reachability, and stateful devices"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-routing-q02",
+      "topic": "networking",
+      "pageId": "networking/routing",
+      "pagePath": "networking/routing.md",
+      "pageTitle": "Routing",
+      "question": "Why can ECMP help capacity and still break stateful flows during topology change?",
+      "answer": "Because ECMP spreads traffic by hash across equal-cost next-hops, but changes in membership can rehash existing flows onto different paths. If any middlebox, NAT, or service state assumes path affinity, those flows can reset or fail even though overall reachability and capacity improved. The tradeoff is between distribution and state stability.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "ecmp",
+        "hashing",
+        "stateful-flows",
+        "rehash"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/routing.md",
+        "networking/load-balancing.md"
+      ],
+      "sourceSections": [
+        "ECMP (Equal-Cost Multi-Path)",
+        "Failure behavior",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "ECMP membership changes can move existing flows",
+        "stateful devices or services may drop remapped traffic"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-routing-q03",
+      "topic": "networking",
+      "pageId": "networking/routing",
+      "pagePath": "networking/routing.md",
+      "pageTitle": "Routing",
+      "question": "When should you reach for policy routing instead of just adding more routes to the main table?",
+      "answer": "Use policy routing when forwarding decisions need to depend on source, interface, fwmark, or another policy attribute rather than only destination prefix. The main table handles ordinary destination-based forwarding well. Policy routing exists for cases where destination alone is not enough to preserve the intended path or return symmetry.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "policy-routing",
+        "ip-rule",
+        "multi-homing",
+        "symmetry"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/routing.md",
+        "networking/network-reliability.md"
+      ],
+      "sourceSections": [
+        "Route table mechanics",
+        "Policy routing",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "policy routing is for source- or policy-dependent forwarding",
+        "the main table is only destination-oriented"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-dns-q01",
+      "topic": "networking",
+      "pageId": "networking/dns",
+      "pagePath": "networking/dns.md",
+      "pageTitle": "DNS",
+      "question": "Why does lowering a TTL right before a cutover often fail to deliver the fast convergence teams expect?",
+      "answer": "Because caches may already hold the old answer for the old TTL, and there may be multiple cache layers in play: recursive resolvers, OS caches, runtime caches, and app-local behavior. Lowering TTL only helps if it is done early enough for the old cached entries to expire before the cutover. DNS convergence is governed by existing cache state, not the new TTL alone.",
+      "tier": "core",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "dns",
+        "ttl",
+        "cutover",
+        "caching"
+      ],
+      "difficulty": 1,
+      "relatedPages": [
+        "networking/dns.md",
+        "networking/load-balancing.md"
+      ],
+      "sourceSections": [
+        "Caching semantics",
+        "TTL propagation math",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "old caches keep serving the old TTL until they expire",
+        "lower TTLs must be set ahead of the cutover window"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-dns-q02",
+      "topic": "networking",
+      "pageId": "networking/dns",
+      "pagePath": "networking/dns.md",
+      "pageTitle": "DNS",
+      "question": "What is the operational difference between `NXDOMAIN` and `NODATA`, and why does it matter in incidents?",
+      "answer": "`NXDOMAIN` means the name itself does not exist, while `NODATA` means the name exists but not for the requested record type. That difference matters because they imply different blast radius and different fixes. One is usually a naming or delegation error, while the other can be a record-set completeness problem that affects only certain clients or protocols.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "dns",
+        "nxdomain",
+        "nodata",
+        "incident-triage"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/dns.md",
+        "networking/udp-and-quic.md"
+      ],
+      "sourceSections": [
+        "Recursive resolution mechanics",
+        "Negative responses",
+        "Common DNS failure patterns"
+      ],
+      "answerChecklist": [
+        "NXDOMAIN means the name is absent",
+        "NODATA means the name exists but lacks that record type"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-dns-q03",
+      "topic": "networking",
+      "pageId": "networking/dns",
+      "pagePath": "networking/dns.md",
+      "pageTitle": "DNS",
+      "question": "Why does `ndots:5` in Kubernetes often create surprising DNS latency and resolver load?",
+      "answer": "Because names that are not already absolute can be tried through several search-domain expansions before the resolver finally asks for the intended fully qualified name. That means one logical lookup can generate multiple DNS queries and extra delay, especially when early search-path expansions fail. The result is more query traffic and slower resolution than operators expect from the application-level call.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "dns",
+        "ndots",
+        "latency"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/dns.md",
+        "orchestration/foundations.md"
+      ],
+      "sourceSections": [
+        "Key Questions",
+        "Nominal resolution flow",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "search-domain expansion can cause many queries per logical lookup",
+        "Kubernetes defaults can amplify latency and query volume"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-load-balancing-q01",
+      "topic": "networking",
+      "pageId": "networking/load-balancing",
+      "pagePath": "networking/load-balancing.md",
+      "pageTitle": "Load Balancing",
+      "question": "When is L4 load balancing objectively the better choice even though L7 gives richer routing features?",
+      "answer": "L4 is better when the workload needs very high throughput or low hop overhead and does not need application-aware routing decisions. If the service is uniform across backends and the main problem is moving connections cheaply, L4 avoids the CPU, memory, and state complexity of full proxy termination. The price is giving up per-request protocol awareness.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "load-balancing",
+        "l4",
+        "l7",
+        "throughput"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/load-balancing.md",
+        "networking/kernel-bypass-and-userspace-networking.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Load balancing layers",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "L4 is best when low overhead matters more than app-aware routing",
+        "L7 adds flexibility but also more state and CPU cost"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-load-balancing-q02",
+      "topic": "networking",
+      "pageId": "networking/load-balancing",
+      "pagePath": "networking/load-balancing.md",
+      "pageTitle": "Load Balancing",
+      "question": "Why can healthy probes pass while real user latency is already bad behind a load balancer?",
+      "answer": "Because binary health checks usually prove only that a backend can answer a simple probe, not that it still has enough headroom or dependency health to serve real traffic well. A backend can remain 'healthy' while already exhibiting outlier latency, queue growth, or partial dependency failure. That is why outlier detection and real-traffic signals matter alongside basic probes.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "health-checks",
+        "outliers",
+        "latency",
+        "load-balancing"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/load-balancing.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Health checking",
+        "Operational Relevance",
+        "Failure handling"
+      ],
+      "answerChecklist": [
+        "probe success does not prove low-latency user service",
+        "outlier and latency-aware ejection is needed for real protection"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-network-reliability-q01",
+      "topic": "networking",
+      "pageId": "networking/network-reliability",
+      "pagePath": "networking/network-reliability.md",
+      "pageTitle": "Network Reliability",
+      "question": "Why are gray failures more dangerous than clean link-down failures in production networks?",
+      "answer": "Because traffic still moves often enough to evade simple up or down monitoring, but not predictably enough for application SLOs to hold. Partial loss, asymmetric paths, or intermittent corruption can trigger retransmits, queue growth, and tail collapse without obvious binary alarms. They are harder to detect and easier to misattribute.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gray-failures",
+        "latency",
+        "reliability",
+        "incident-response"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/network-reliability.md",
+        "networking/network-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Failure taxonomy",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "gray failures preserve partial reachability",
+        "they hurt predictability and evade simple up/down checks"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-network-reliability-q02",
+      "topic": "networking",
+      "pageId": "networking/network-reliability",
+      "pagePath": "networking/network-reliability.md",
+      "pageTitle": "Network Reliability",
+      "question": "How do you distinguish congestion loss from random or hardware-induced loss fast enough to matter operationally?",
+      "answer": "Compare physical and driver error counters with queue and congestion signals. Congestion tends to correlate with high utilization, queue pressure, or ECN marks, while random or hardware loss shows up without that utilization pressure and often with CRC, symbol, or related path-quality errors. The fix path is completely different, so the distinction matters early.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "hpc-systems-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "congestion",
+        "packet-loss",
+        "hardware-errors",
+        "triage"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/network-reliability.md",
+        "networking/network-observability.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "sourceSections": [
+        "Packet loss vs congestion: distinguishing signals",
+        "Retransmit interpretation",
+        "Observability"
+      ],
+      "answerChecklist": [
+        "congestion aligns with queue or ECN evidence",
+        "hardware loss aligns with physical or driver-path errors"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-network-observability-q01",
+      "topic": "networking",
+      "pageId": "networking/network-observability",
+      "pagePath": "networking/network-observability.md",
+      "pageTitle": "Network Observability",
+      "question": "Why is no single network tool authoritative enough to diagnose most real incidents by itself?",
+      "answer": "Because each layer only exposes part of the truth. Interface counters show queue and error behavior, sockets show flow state, application metrics show user-visible impact, and control-plane events show topology change. Reliable diagnosis comes from correlating evidence across those layers rather than trusting one counter or one capture point in isolation.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "observability",
+        "correlation",
+        "packet-capture",
+        "counters"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/network-observability.md",
+        "networking/network-reliability.md",
+        "observability/foundations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Observability layers",
+        "Practical observability workflow"
+      ],
+      "answerChecklist": [
+        "each tool sees only one layer",
+        "real diagnosis requires cross-layer correlation"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-network-observability-q02",
+      "topic": "networking",
+      "pageId": "networking/network-observability",
+      "pagePath": "networking/network-observability.md",
+      "pageTitle": "Network Observability",
+      "question": "What does rising `rx_dropped` with no obvious hardware errors usually imply?",
+      "answer": "It usually implies receive-path pressure rather than a wire-quality problem. The host is getting traffic faster than some receive queue, ring, or software path can drain it, so packets are being dropped after they arrived successfully enough to avoid CRC-style errors. That points you toward queueing and host path pressure, not cabling.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "rx_dropped",
+        "queues",
+        "nic",
+        "host-path"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/network-observability.md",
+        "linux/network-stack-internals.md",
+        "linux/interrupts-and-nic-tuning.md"
+      ],
+      "sourceSections": [
+        "Interface counters and NIC statistics",
+        "Drop interpretation",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "drops occurred after receipt, not on the physical wire",
+        "suspect host receive rings, software queues, or drain rate issues"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-tls-and-certificates-q01",
+      "topic": "networking",
+      "pageId": "networking/tls-and-certificates",
+      "pagePath": "networking/tls-and-certificates.md",
+      "pageTitle": "TLS and Certificates",
+      "question": "Why does enabling TLS 1.3 reduce handshake latency but not automatically solve peak TLS CPU pressure?",
+      "answer": "Because TLS 1.3 shortens the handshake round-trip path and simplifies some negotiation, but the endpoints still have to perform real cryptographic work, certificate validation, and often substantial connection management. If the workload is dominated by many new handshakes per second, CPU can remain the bottleneck even after RTT cost improves.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "tls",
+        "tls1.3",
+        "handshakes",
+        "cpu"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/tls-and-certificates.md",
+        "networking/load-balancing.md"
+      ],
+      "sourceSections": [
+        "TLS 1.3 handshake mechanics",
+        "TLS performance at scale",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "TLS 1.3 reduces RTT but not all handshake computation",
+        "connection-rate pressure can still be CPU-bound"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-tls-and-certificates-q02",
+      "topic": "networking",
+      "pageId": "networking/tls-and-certificates",
+      "pagePath": "networking/tls-and-certificates.md",
+      "pageTitle": "TLS and Certificates",
+      "question": "Why can a certificate chain work in browsers but fail in `curl` or Java clients?",
+      "answer": "Because different client stacks use different trust stores, chain-building behavior, policy defaults, and revocation handling. A browser may have the necessary intermediates or root trust while another client does not, or they may disagree on hostname, EKU, or chain-construction rules. 'Works in one client' is not proof that PKI is correct everywhere.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "tls",
+        "trust-stores",
+        "certificate-chain",
+        "client-differences"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/tls-and-certificates.md",
+        "security/foundations.md"
+      ],
+      "sourceSections": [
+        "Certificate chains and PKI",
+        "Trust stores",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "clients can use different trust stores and chain logic",
+        "browser success does not prove universal trust correctness"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-time-synchronization-q01",
+      "topic": "networking",
+      "pageId": "networking/time-synchronization",
+      "pagePath": "networking/time-synchronization.md",
+      "pageTitle": "Time Synchronization",
+      "question": "Why can only a few milliseconds of clock drift materially damage distributed incident debugging?",
+      "answer": "Because those milliseconds are enough to scramble event order, distort causality, and make traces or logs from different systems disagree about what happened first. In tightly timed distributed systems, that is enough to hide the triggering sequence or make the wrong component look guilty. Time quality is therefore part of observability quality, not just an infrastructure nicety.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "time-sync",
+        "clock-drift",
+        "tracing",
+        "causality"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/time-synchronization.md",
+        "linux/timekeeping-and-clocks.md",
+        "observability/distributed-tracing.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Application implications",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "small drift can scramble event ordering",
+        "time quality directly affects incident reconstruction"
+      ],
+      "practiceMode": "recall"
+    },
+    {
+      "id": "networking-rdma-and-hpc-fabric-q01",
+      "topic": "networking",
+      "pageId": "networking/rdma-and-hpc-fabric",
+      "pagePath": "networking/rdma-and-hpc-fabric.md",
+      "pageTitle": "RDMA and HPC Fabric",
+      "question": "Why does RDMA performance depend so heavily on preserving lossless behavior?",
+      "answer": "Because reliable RDMA transports expect the fabric to avoid ordinary packet loss. A single dropped packet on a reliable connected flow can stall progress while retransmission and receive-side ordering constraints propagate delay into a whole collective or tightly coupled job. What looks like one bad port can therefore degrade a large distributed run.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "rdma",
+        "lossless",
+        "collectives",
+        "fabric"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/rdma-and-hpc-fabric.md",
+        "networking/infiniband-and-roce-operations.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "RDMA transport types",
+        "HPC fabric failure modes"
+      ],
+      "answerChecklist": [
+        "reliable RDMA transports degrade badly under packet loss",
+        "one loss event can stall wider distributed work"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-rdma-and-hpc-fabric-q02",
+      "topic": "networking",
+      "pageId": "networking/rdma-and-hpc-fabric",
+      "pagePath": "networking/rdma-and-hpc-fabric.md",
+      "pageTitle": "RDMA and HPC Fabric",
+      "question": "Why does PCIe topology between GPUs and NICs matter so much for GPUDirect RDMA?",
+      "answer": "Because the data path is fastest when the GPU and NIC share a favorable PCIe root or locality relationship. If traffic has to cross CPU interconnect boundaries, latency rises and effective bandwidth falls. A cluster can therefore have nominally excellent NICs and GPUs yet underperform simply because the local topology is wrong.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "gpudirect",
+        "pcie",
+        "topology",
+        "rdma"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/rdma-and-hpc-fabric.md",
+        "hardware/pcie-and-interconnects.md",
+        "hardware/numa-and-topology.md"
+      ],
+      "sourceSections": [
+        "GPUDirect RDMA",
+        "PCIe topology requirement",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "GPU and NIC locality determines DMA efficiency",
+        "cross-root or cross-socket paths can cut RDMA performance materially"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-kernel-bypass-and-userspace-networking-q01",
+      "topic": "networking",
+      "pageId": "networking/kernel-bypass-and-userspace-networking",
+      "pagePath": "networking/kernel-bypass-and-userspace-networking.md",
+      "pageTitle": "Kernel Bypass and Userspace Networking",
+      "question": "When does kernel bypass become justified instead of just tuning the ordinary kernel network stack?",
+      "answer": "It becomes justified when there is strong evidence that packet-path overhead, copies, interrupts, or queueing jitter in the standard kernel path are the dominant bottleneck and the workload is valuable enough to justify the extra operational ownership. If the bottleneck is application logic, storage, serialization, or downstream latency, bypass only adds complexity without solving the real limit.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "kernel-bypass",
+        "dpdk",
+        "af_xdp",
+        "tradeoffs"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/kernel-bypass-and-userspace-networking.md",
+        "linux/network-stack-internals.md",
+        "linux/interrupts-and-nic-tuning.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Decision boundary",
+        "When not to bypass"
+      ],
+      "answerChecklist": [
+        "prove the packet path is the real bottleneck first",
+        "bypass shifts more queueing, visibility, and safety responsibility into userspace"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-udp-and-quic-q01",
+      "topic": "networking",
+      "pageId": "networking/udp-and-quic",
+      "pagePath": "networking/udp-and-quic.md",
+      "pageTitle": "UDP and QUIC",
+      "question": "Why can an HTTP/3 or QUIC rollout perform worse than TCP plus TLS on the same path even when packet loss is low?",
+      "answer": "Because QUIC moves congestion control, pacing, retransmission bookkeeping, and crypto into userspace, so the bottleneck can shift from the network path to endpoint CPU and scheduling behavior. A path that looks healthy at the packet level can still produce worse tail latency if the QUIC stack is underpaced, poorly batched, or fighting userspace wakeups and crypto cost. Middleboxes that treat UDP differently can also create timer, policing, or fallback pathologies that do not show up with TCP. The right comparison is therefore end-to-end transport behavior, not just whether packets were dropped.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "udp",
+        "quic",
+        "http3",
+        "tail-latency"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/udp-and-quic.md",
+        "linux/network-stack-internals.md",
+        "linux/file-descriptors.md",
+        "service-architecture/timeouts-retries-idempotency.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "QUIC operational characteristics",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "QUIC shifts transport work into userspace",
+        "endpoint CPU, pacing, and wakeup behavior can dominate before loss does",
+        "UDP-specific middlebox policy can make QUIC look worse than TCP on the same path"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-udp-and-quic-q02",
+      "topic": "networking",
+      "pageId": "networking/udp-and-quic",
+      "pagePath": "networking/udp-and-quic.md",
+      "pageTitle": "UDP and QUIC",
+      "question": "Why do long-idle UDP or QUIC sessions often fail in a way that looks like random application timeout rather than an explicit network error?",
+      "answer": "Because NATs and stateful firewalls usually model UDP as short-lived pseudo-state keyed on the 5-tuple and often expire that state silently. Once the mapping disappears, the next datagram can be dropped without the rich feedback operators expect from connection-oriented protocols. Retries may then worsen the symptom by creating bursty recovery traffic or triggering a new mapping on one side while the peer still assumes continuity. The failure is therefore often in middlebox state lifetime, not in the application logic that happened to be idle.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "udp",
+        "quic",
+        "nat",
+        "timeouts"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/udp-and-quic.md",
+        "networking/load-balancing.md",
+        "networking/network-reliability.md",
+        "linux/network-stack-internals.md"
+      ],
+      "sourceSections": [
+        "UDP operational failure modes",
+        "QUIC protocol architecture",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "UDP state in middleboxes is often short-lived and silent on expiry",
+        "idle-timeout failure commonly presents as application-level timeout",
+        "retry behavior can amplify or mask the real state-lifetime bug"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-infiniband-and-roce-operations-q01",
+      "topic": "networking",
+      "pageId": "networking/infiniband-and-roce-operations",
+      "pagePath": "networking/infiniband-and-roce-operations.md",
+      "pageTitle": "InfiniBand and RoCE Operations",
+      "question": "Why does RoCE usually demand more active operational discipline than InfiniBand even though both deliver RDMA semantics to applications?",
+      "answer": "Because RoCE inherits Ethernet's congestion, QoS, and flow-control responsibilities instead of receiving a fabric-native RDMA environment by default. The application still sees RDMA verbs, but the operators now have to make ECN, PFC, CNP, and priority policy behave well enough for the transport to stay predictable. InfiniBand can fail explicitly through fabric signals, while RoCE often degrades ambiguously through pause behavior or QoS drift. The verbs look similar, but the operational burden is not.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "infiniband",
+        "roce",
+        "rdma",
+        "operations"
+      ],
+      "difficulty": 2,
+      "relatedPages": [
+        "networking/infiniband-and-roce-operations.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "hardware/network-hardware.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "InfiniBand versus RoCE",
+        "Congestion and flow control"
+      ],
+      "answerChecklist": [
+        "RoCE depends on Ethernet congestion and QoS policy being correct",
+        "InfiniBand provides a more fabric-native RDMA model",
+        "operational burden differs even when application verbs look similar"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-infiniband-and-roce-operations-q02",
+      "topic": "networking",
+      "pageId": "networking/infiniband-and-roce-operations",
+      "pagePath": "networking/infiniband-and-roce-operations.md",
+      "pageTitle": "InfiniBand and RoCE Operations",
+      "question": "Why can one bad port or path degrade many jobs at once without looking like a classic network outage?",
+      "answer": "Because RDMA workloads are tightly coupled to the slowest or least predictable communication path in their collective graph. A single marginal port can inject retransmit pressure, pause behavior, or completion delays that spread across multiple synchronous jobs, even while interface-level liveness still looks normal. The fabric is not fully down; it is selectively untrustworthy under pressure. That is enough to hurt many jobs at the same time without tripping simple 'link down' expectations.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "infiniband",
+        "roce",
+        "fabric-health",
+        "collectives"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/infiniband-and-roce-operations.md",
+        "compute-platforms/collective-communication.md",
+        "hardware/hardware-observability.md"
+      ],
+      "sourceSections": [
+        "Mental Model",
+        "Common fabric failure signatures",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "one marginal path can hurt many synchronous RDMA jobs",
+        "RDMA incidents often present as degraded progress rather than simple outage",
+        "liveness metrics alone are too weak for fabric-health judgment"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-infiniband-and-roce-operations-q03",
+      "topic": "networking",
+      "pageId": "networking/infiniband-and-roce-operations",
+      "pagePath": "networking/infiniband-and-roce-operations.md",
+      "pageTitle": "InfiniBand and RoCE Operations",
+      "question": "Your RDMA fabric shows increasing retransmits but no link errors. What are the possible causes and how do you isolate them?",
+      "answer": "Treat retransmits as a path-quality symptom, not proof of a bad cable. In RDMA fabrics, rising retransmits with clean link state often point to congestion behavior, ECN or PFC problems, buffer pressure, routing asymmetry, or one marginal queue or optic that still passes ordinary liveness checks. They can also come from host-side issues such as NIC or GPU locality mismatches, overloaded poll or completion-processing CPUs, or mischosen transport paths in the communication stack. Isolation therefore has to move layer by layer: confirm whether the symptom is fabric-wide or path-local, correlate it with specific jobs or leaf-spine domains, and then compare switch counters, host queue depth, completion timing, and application-level collective behavior. The goal is to decide whether the retransmit is caused by transport policy, queueing, or endpoint pressure rather than by a simple physical link fault.",
+      "tier": "advanced",
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "rdma",
+        "retransmits",
+        "fabric",
+        "congestion",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/infiniband-and-roce-operations.md",
+        "networking/rdma-and-hpc-fabric.md",
+        "hardware/network-hardware.md",
+        "compute-platforms/collective-communication.md"
+      ],
+      "sourceSections": [
+        "Common fabric failure signatures",
+        "Congestion and flow control",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "treat retransmits without link errors as a queueing or path-quality clue, not only a cable clue",
+        "check congestion-control and flow-control behavior such as ECN, PFC, and shared-buffer pressure",
+        "separate fabric-localized symptoms from host-localized completion or CPU processing issues",
+        "correlate retransmits with topology domains, job placement, and collective slowdown",
+        "use host, switch, and application evidence together before blaming physical media"
+      ],
+      "practiceMode": "analysis"
+    },
+    {
+      "id": "networking-foundations-q06",
+      "topic": "networking",
+      "pageId": "networking/foundations",
+      "pagePath": "networking/foundations.md",
+      "pageTitle": "Networking Foundations",
+      "question": "Why does enabling jumbo frames sometimes make performance worse, and what's the full diagnostic path?",
+      "answer": "Because MTU changes only help when the whole path, endpoint stack, and workload benefit from carrying more bytes per packet. Jumbo frames can reduce per-packet overhead, but they can also increase serialization delay, magnify buffer occupancy, expose MTU mismatches, and create PMTUD or black-hole failures if any part of the path does not truly support the larger size. The diagnostic path starts by confirming end-to-end MTU consistency, then checking whether the bottleneck was actually per-packet overhead or instead queueing, latency sensitivity, or offload behavior. After that, inspect NIC, switch, and host counters for fragmentation, drops, or black-hole symptoms and compare throughput and tail-latency effects under real workload patterns. Jumbo frames are therefore a path-wide systems tuning decision, not a universal throughput upgrade.",
+      "tier": "advanced",
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "mtu",
+        "jumbo-frames",
+        "path-mtu",
+        "performance",
+        "synthesis"
+      ],
+      "difficulty": 3,
+      "relatedPages": [
+        "networking/foundations.md",
+        "networking/tcp-internals.md",
+        "hardware/network-hardware.md",
+        "linux/network-stack-internals.md"
+      ],
+      "sourceSections": [
+        "Packet size and overhead",
+        "Path consistency",
+        "Operational Relevance"
+      ],
+      "answerChecklist": [
+        "verify end-to-end MTU support instead of assuming local NIC configuration is enough",
+        "decide whether the real bottleneck is per-packet overhead or something else such as queueing or latency sensitivity",
+        "inspect PMTUD, black-hole, fragmentation, and drop evidence across host and network layers",
+        "measure both throughput and tail-latency effects because larger frames change queueing behavior",
+        "treat jumbo frames as a workload- and path-specific tradeoff rather than a default win"
+      ],
+      "practiceMode": "analysis"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "security-network-security",
+  "topic": "security",
+  "pageId": "security/network-security",
+  "pagePath": "security/network-security.md",
+  "title": "Network Security",
+  "estimatedDuration": "8m",
+  "script": "Network security is the discipline of requiring explicit authorization for communication rather than assuming reachability implies trust. In Kubernetes especially, the dangerous default is openness. Without policy, many pods can talk to many other pods on many ports. That is the opposite of least privilege.\n\nA strong posture starts with default-deny on ingress and egress, then adds only known-good paths. But segmentation alone is not enough. Network access should not mean identity trust. That is where authenticated transport such as mTLS matters. NetworkPolicy reduces lateral movement. mTLS proves who is talking. Egress controls limit data theft and accidental internet reachability.\n\nOperationally, you should think in traffic paths and enforcement boundaries. Which namespace or service may talk to which destination, over which ports, and through which control point? If a service mesh is still in permissive mode, or the CNI cannot enforce the policy semantics you wrote, the intended security model does not exist yet. Security here depends on implementation details, not YAML alone.",
+  "sections": [
+    {
+      "title": "Default Deny As The Baseline",
+      "text": "A secure network posture starts by assuming no path should exist until a justified path is declared explicitly.",
+      "startPercent": 0
+    },
+    {
+      "title": "Segmentation Is Not Authentication",
+      "text": "NetworkPolicy limits who can reach a service, while mTLS or equivalent identity checks determine whether that reachability should be trusted.",
+      "startPercent": 36
+    },
+    {
+      "title": "Validate The Enforcement Layer",
+      "text": "The security model only exists if the actual dataplane and mesh settings enforce the policy semantics you believe you deployed.",
+      "startPercent": 72
+    }
+  ]
+}

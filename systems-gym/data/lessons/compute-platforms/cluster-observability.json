@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-cluster-observability",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/cluster-observability",
+  "pagePath": "compute-platforms/cluster-observability.md",
+  "title": "Cluster Observability",
+  "estimatedDuration": "14m",
+  "script": "GPU utilization dropped from 85 percent to 50 percent. No hardware changed. Nobody modified the scheduler configuration. Is this a demand collapse, policy drift, or hidden node health degradation? Answering that question in minutes instead of hours is what cluster observability is for, and answering it wrong is how organizations spend millions on GPU capacity to solve a software problem.\n\nCluster observability is a closed-loop control system, not a dashboard pile. The loop is: measure demand, supply, and loss. Explain variance by layer — scheduler, node, GPU, storage, network. Act — policy changes, node drain, repair, capacity add. Then re-measure to confirm impact. The critical mental model is that allocated capacity is not delivered value. A fleet can look busy while producing poor results because jobs fail, stall, restart, or run in the wrong placement. Delivered value is successful, efficient job progress per unit time. High utilization can coexist with poor output if the allocated GPU-hours are being wasted inside the jobs.\n\nThe first diagnostic split is between utilization metrics and shape metrics, because they tell different stories. High queue wait plus high utilization usually means real capacity pressure — demand exceeds supply. High queue wait with moderate utilization usually means fragmentation or scheduler policy drift — the resources exist but they are in the wrong shape or blocked by governance rules. Low queue with low utilization usually means demand shortage or an admission bottleneck. Each of those combinations leads to a completely different action. Buying more hardware solves only the first one.\n\nGPU health telemetry needs to be collected at 1 to 10 second cadences because hardware and job-health problems compound quickly. The DCGM metrics that matter most are SM utilization, memory utilization, temperature and power draw, ECC error counters, and NVLink throughput and error indicators. But the value is not in collecting them. The value is in the alert thresholds that map to action. Any fatal XID or ECC double-bit error should trigger an immediate drain page. Sustained GPU temperature above 80 degrees Celsius under a stable workload should trigger a cooling or throttle-risk investigation — not as an academic statistic but because thermal throttling creates stragglers that degrade every synchronous job on the node. Rising correctable ECC counts far above the normal background for that fleet cohort should flag a maintenance candidate. The key word is above normal background — ECC correctable errors happen at a baseline rate, and the alert should fire on growth rate, not raw count.\n\nHealthy-node percentage above roughly 97 percent is a common sanity target for mature fleets. A sudden drop after a rollout is operationally meaningful even if total capacity still looks high, because it usually signals a cohort or rollout problem rather than random failures. And when utilization or throughput dips in synchronized roughly 5-minute intervals across many jobs, suspect checkpoint or storage pressure before assuming the compute plane got weaker.\n\nJob efficiency metrics connect hardware telemetry to actual delivered value. MFU — model FLOPS utilization — measures actual FLOPS divided by theoretical peak. Step-time stability shows whether iteration duration is predictable or jittery. Communication fraction reveals how much time is spent in collectives per step. And requested versus actual walltime ratio exposes over-reservation behavior that degrades scheduler backfill quality. Without these job-level signals, organizations often buy more GPUs to hide software or data-path bottlenecks because the hardware dashboards say the cluster is busy.\n\nNode health scoring turns multiple signals into actionable decisions. A practical score combines hardware reliability events — XID, ECC double-bit, NIC resets — with performance anomalies like persistent straggler behavior, health check pass/fail streak, and recent job failure attribution. Use score thresholds for automatic drain and manual review gating. Canary jobs should validate the full stack: GPU compute, NCCL communication, storage read/write path, and scheduler launch and cleanup behavior. A canary that only tests compute misses the exact class of cross-stack failures that are most expensive.\n\nDelivered efficiency — delivered GPU-hours divided by allocated GPU-hours — is often more informative than raw utilization because it captures the gap between busy and productive. Straggler index — p99 step time divided by median step time — reveals whether one node or rack is dragging synchronous jobs. Health volatility — node state flips per day per node — quantifies the operational cost of flapping nodes that cycle between drained and active.\n\nCapacity planning closes the outer loop. The expansion signal should combine demand growth trends with sustained SLO breach, not one-week spikes. The metrics are demand in requested GPU-hours per week, supply in available GPU-hours after maintenance windows, failure-adjusted supply subtracting lost GPU-hours, and queue wait SLO attainment at p50 and p95. If queue wait SLOs are violated but utilization is only moderate, check resource shape mismatch and fragmentation, reservation overhang, and partition or QOS policy drift before recommending hardware expansion.\n\nThe staff-level lesson is that the point of cluster observability is deciding what to do next, not proving that the cluster was active. The answer to the utilization drop from the opening is in the loop: check queue depth and submission rate first for demand-side drop. Check pending reasons. Check node state transitions and health-check churn. Correlate with recent config deploys and maintenance windows. One of those will explain the drop, and the explanation determines whether you need more capacity, a policy fix, or a node repair — three very different responses to the same dashboard number.",
+  "sections": [
+    {
+      "title": "Observability Is A Control Loop",
+      "text": "Measure demand, supply, and loss. Explain variance by layer. Act. Re-measure. The goal is deciding what to do next, not proving the cluster was busy.",
+      "startPercent": 0
+    },
+    {
+      "title": "Utilization Plus Shape Tells The Story",
+      "text": "High queue plus high utilization means capacity pressure. High queue plus moderate utilization means fragmentation or policy drift. Each combination leads to a different fix.",
+      "startPercent": 12
+    },
+    {
+      "title": "Alert Thresholds That Map To Action",
+      "text": "Fatal XID triggers immediate drain. Sustained 80C triggers thermal investigation. ECC growth above cohort baseline flags maintenance. Alerts must drive action, not just notification.",
+      "startPercent": 24
+    },
+    {
+      "title": "Synchronized Dips Are Storage, Not Compute",
+      "text": "When utilization dips in 5-minute intervals across many jobs, suspect checkpoint or storage pressure. Healthy-node percentage dropping after a rollout signals a cohort problem.",
+      "startPercent": 38
+    },
+    {
+      "title": "Job Efficiency Reveals What Hardware Dashboards Hide",
+      "text": "MFU, step-time stability, communication fraction, and walltime accuracy connect hardware telemetry to delivered value. Without them, organizations buy GPUs to solve software problems.",
+      "startPercent": 50
+    },
+    {
+      "title": "Derived Metrics That Change Decisions",
+      "text": "Delivered efficiency, straggler index, and health volatility quantify the gap between busy and productive, identify synchronization anchors, and measure the cost of flapping nodes.",
+      "startPercent": 66
+    },
+    {
+      "title": "Capacity Planning Uses Sustained SLO Breach",
+      "text": "Expansion signals should combine demand trends with persistent queue wait SLO violations. Queue pressure with moderate utilization usually means policy or fragmentation, not hardware shortage.",
+      "startPercent": 82
+    }
+  ]
+}

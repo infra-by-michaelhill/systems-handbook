@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-inference-control-plane",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-control-plane",
+  "pagePath": "ml-systems/inference-control-plane.md",
+  "title": "Inference Control Plane",
+  "estimatedDuration": "7m",
+  "script": "Inference serving is not just one process answering requests. It is a control plane that decides routing, model placement, version rollout, health policy, and capacity usage for a fleet of stateful workers.\n\nThat control plane has to answer hard questions quickly: which model instance is warm, which node has memory headroom, which request should be queued or rejected, and which version should receive traffic right now. Those are state-management and safety problems, not just RPC plumbing.\n\nThis is why direct worker health is not enough. The control plane must reason about model state, memory admission, topology, rollout policy, and sometimes tenant or priority policy. A worker can be alive but still be the wrong place to send a request because loading cost, cache residency, or rollout status makes it unsafe.\n\nOperationally, strong inference systems separate data-plane token generation from control-plane placement and policy. That is what keeps model fleets predictable when latency, memory, and rollout constraints collide.",
+  "sections": [
+    {
+      "title": "Serving Needs A Real Control Plane",
+      "text": "Routing, placement, rollout, and health policy are separate concerns from the worker process that actually generates tokens.",
+      "startPercent": 0
+    },
+    {
+      "title": "Alive Does Not Mean Admissible",
+      "text": "A worker can be healthy yet still be the wrong destination if model state, memory, or rollout constraints make placement unsafe.",
+      "startPercent": 36
+    },
+    {
+      "title": "Keep Policy Separate From Generation",
+      "text": "Operational stability comes from explicitly separating fleet control decisions from the token-generation data plane.",
+      "startPercent": 72
+    }
+  ]
+}

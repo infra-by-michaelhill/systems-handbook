@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-concurrency-and-parallelism",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/concurrency-and-parallelism",
+  "pagePath": "software-engineering/concurrency-and-parallelism.md",
+  "title": "Concurrency and Parallelism",
+  "estimatedDuration": "7m",
+  "script": "Concurrency is about overlapping waiting work. Parallelism is about doing compute work at the same time. In Python, that usually means threads for I O overlap, processes for real CPU parallelism, `asyncio` for large numbers of cooperative tasks, and queues or semaphores as the control surface for bounded work.\n\nThe biggest mistake is not choosing the wrong library. It is choosing a model without a clear story for ownership, cancellation, timeouts, and backpressure. The GIL matters for CPU-bound Python code, but it matters less when threads mostly wait on external I O or when native code releases it. Bounded queues and worker limits are not just throughput tools. They are blast-radius tools.\n\nThe practical rule is to identify whether the work is CPU-bound or I O-bound, choose the simplest model that matches the failure story, and expose enough task progress and failure signals that the system remains debuggable.",
+  "sections": [
+    {
+      "title": "Overlap Versus Parallel Compute",
+      "text": "Python concurrency choices become clearer once you separate waiting work from actual CPU work that needs parallel execution.",
+      "startPercent": 0
+    },
+    {
+      "title": "Bounds Matter More Than Buzzwords",
+      "text": "Queues, semaphores, and worker caps are what keep concurrent systems from turning load into unbounded hidden debt.",
+      "startPercent": 37
+    },
+    {
+      "title": "Pick The Model That Matches Failure",
+      "text": "Threads, processes, and asyncio differ less by fashion than by how well they support cancellation, timeouts, and observability for the workload.",
+      "startPercent": 73
+    }
+  ]
+}

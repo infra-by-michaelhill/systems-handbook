@@ -1,0 +1,26 @@
+{
+  "id": "hardware-numa-and-topology",
+  "topic": "hardware",
+  "pageId": "hardware/numa-and-topology",
+  "pagePath": "hardware/numa-and-topology.md",
+  "title": "Numa and Topology",
+  "estimatedDuration": "8m",
+  "script": "NUMA means memory and devices are not equally far from every core. Once a machine spans multiple sockets or root complexes, placement becomes part of performance.\n\nThe key rule is simple: keep threads, memory, and devices local when possible. Remote DRAM, cross-socket coherence traffic, and remote DMA all consume shared interconnect bandwidth and add latency. Those costs can be large enough that a host appears underutilized in aggregate while one workload is suffering badly.\n\nFirst-touch allocation, cpusets, task affinity, and device placement all matter because they decide where pages and interrupts land. Pinning only CPUs without controlling memory can lock in a bad topology. Likewise, placing a NIC or GPU workload on the wrong socket can silently route large transfers across inter-socket links.\n\nOperationally, topology is one of the fastest ways to explain why identical hardware behaves differently. When throughput is unstable or tail latency is bad on multisocket systems, ask whether the path is local before you assume the software changed.",
+  "sections": [
+    {
+      "title": "Distance Becomes Performance",
+      "text": "On NUMA systems, memory and devices have locality, so remote access can dominate latency and shared-fabric bandwidth use.",
+      "startPercent": 0
+    },
+    {
+      "title": "Placement Is A Policy Choice",
+      "text": "Thread affinity, first-touch behavior, memory binding, and DMA locality all shape whether a workload lives on the fast or slow side of the topology.",
+      "startPercent": 36
+    },
+    {
+      "title": "Check Topology Early",
+      "text": "When identical nodes behave differently, NUMA and root-complex placement are often faster explanations than application-level theories.",
+      "startPercent": 72
+    }
+  ]
+}

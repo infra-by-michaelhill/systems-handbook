@@ -1,0 +1,26 @@
+{
+  "id": "ml-systems-model-parallelism",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/model-parallelism",
+  "pagePath": "ml-systems/model-parallelism.md",
+  "title": "Model Parallelism",
+  "estimatedDuration": "8m",
+  "script": "Model parallelism exists because one accelerator is often too small for the model or too slow for the desired throughput. The three main axes are data parallelism, tensor parallelism, and pipeline parallelism, and each introduces a different communication and topology cost.\n\nData parallelism is conceptually simplest: replicate the model and synchronize gradients. Tensor parallelism splits the work inside a layer and therefore needs fast low-latency interconnect during forward and backward passes. Pipeline parallelism splits layers across devices and pays in bubbles and activation movement instead. Large training runs combine these dimensions because no single one solves both memory and efficiency alone.\n\nThe operational lesson is that topology and communication shape are inseparable from algorithm choice. Tensor parallelism without strong local fabric becomes expensive fast. Pipeline parallelism without enough micro-batches wastes capacity in bubbles. FSDP and ZeRO alter memory economics again by changing where parameters and optimizer state live.\n\nThis is why model parallelism design should start from communication path and memory budget, not from whichever technique is currently fashionable. The right strategy is the one that fits both the model and the fabric you actually have.",
+  "sections": [
+    {
+      "title": "Parallelism Solves Different Constraints",
+      "text": "Data, tensor, and pipeline parallelism each address different combinations of memory fit, communication overhead, and throughput.",
+      "startPercent": 0
+    },
+    {
+      "title": "Topology Decides What Works Well",
+      "text": "The value of a parallelism strategy depends heavily on whether the underlying interconnect matches the communication pattern it requires.",
+      "startPercent": 36
+    },
+    {
+      "title": "Choose From Budget And Fabric",
+      "text": "Model parallelism should be selected from memory and communication economics, not from abstract preference for one training stack.",
+      "startPercent": 72
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-systems-tooling",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/systems-tooling",
+  "pagePath": "systems-programming/systems-tooling.md",
+  "title": "Systems Tooling",
+  "estimatedDuration": "9m",
+  "script": "The strong mental model for systems tooling is a layered assurance pipeline. Build systems control determinism and dependency shape. Static analysis gives cheap broad coverage. Sanitizers trade runtime cost for correctness signal. Fuzzing explores input space over time. Debuggers, replay, and tracing extract root cause from concrete failures. No single tool covers the whole bug surface, so the important design choice is how the layers reinforce each other.\n\nThe anchors explain why the workflow has to be staged. A practical assurance path has 5 stages: fast compile and lint, sanitizer matrix, continuous fuzzing, performance regression checks, and incident debugging or replay. ASan carries roughly 2x-class overhead, which is why it is powerful but not the answer for every production path. Mature systems-code pipelines also split into about 4 lanes: fast per-PR checks, nightly heavy validation, performance regression runs, and architecture portability checks. Those numbers make it obvious that one tool cannot do every job on every change.\n\nFailure usually looks like a TSan race that only appears under load, a fuzzer crash with no minimization or triage path, Bazel remote cache that still misses because the build is not hermetic, or an operator reaching for a high-overhead tool on a latency-sensitive workload and perturbing the system. The first diagnostic move is to choose the lowest-overhead tool that can still answer the question. Start from a symbolized core for a crash, ASan and UBSan for memory corruption, TSan for reproducible races, `perf` or `bpftrace` for low-overhead production hotspots, and `rr` when nondeterministic timing blocks root cause.\n\nDecision guidance is scope-driven. Use static analysis for cheap broad checks. Use sanitizers in CI and nightly lanes. Use fuzzing for parser and input-heavy surfaces. Use debuggers, replay, and targeted tracing once you have a concrete failure to inspect. Tooling starts paying back only when builds are deterministic enough that every artifact, symbol set, and failure capture can be replayed and trusted.",
+  "sections": [
+    {
+      "title": "Use The Layered Pipeline",
+      "text": "Build systems, analyzers, sanitizers, fuzzers, and debugging tools each cover a different failure surface, so reliability comes from composition rather than a favorite tool.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Workflow Anchors",
+      "text": "The 5-stage assurance path, about 2x ASan overhead, and 4 common CI lanes explain why tooling has to be sequenced instead of piled together.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Load-sensitive races, untriaged fuzz crashes, non-hermetic cache misses, and over-instrumented production debugging are the common signs that the tooling strategy is wrong.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Pick the least intrusive tool that can answer the immediate question so the investigation preserves the failure instead of destroying it.",
+      "startPercent": 80
+    }
+  ]
+}

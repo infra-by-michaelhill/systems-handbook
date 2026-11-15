@@ -1,0 +1,26 @@
+{
+  "id": "compute-platforms-environment-modules-and-reproducibility",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/environment-modules-and-reproducibility",
+  "pagePath": "compute-platforms/environment-modules-and-reproducibility.md",
+  "title": "Environment Modules and Reproducibility",
+  "estimatedDuration": "7m",
+  "script": "This lesson explains reproducibility as hidden cluster state management. In compute environments, jobs do not only depend on source code. They depend on compiler versions, MPI stacks, CUDA runtimes, fabric libraries, modules, container images, shell state, and environment propagation.\n\nModules still matter because containers do not erase every host and cluster dependency. Fabric libraries, GPU drivers, MPI builds, and login-node shell state can leak into runtime behavior in ways that are operationally real even when the workload is containerized. That is why reproducibility failures often show up first as performance regressions instead of clean crashes.\n\nThe operator goal is to make runtime state explicit. Capture which environment was selected, which versions were active, and which artifacts were actually used. Without that, rerunning a job days later becomes guesswork.\n\nThe practical design choice is not modules versus containers as an ideology. It is choosing the combination that makes the environment legible, versioned, and repeatable enough that operators can explain drift.",
+  "sections": [
+    {
+      "title": "Runtime State Extends Beyond Code",
+      "text": "Reproducibility in compute platforms depends on versions and environment state that often live outside the application repository.",
+      "startPercent": 0
+    },
+    {
+      "title": "Containers Do Not Remove Every Dependency",
+      "text": "Fabric libraries, drivers, and host assumptions still shape job behavior even when workloads are containerized.",
+      "startPercent": 39
+    },
+    {
+      "title": "Make The Environment Explicit",
+      "text": "Operators need environment metadata and version discipline to turn reruns and regressions into explainable events.",
+      "startPercent": 75
+    }
+  ]
+}

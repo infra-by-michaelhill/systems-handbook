@@ -1,0 +1,26 @@
+{
+  "id": "networking-time-synchronization",
+  "topic": "networking",
+  "pageId": "networking/time-synchronization",
+  "pagePath": "networking/time-synchronization.md",
+  "title": "Time Synchronization",
+  "estimatedDuration": "7m",
+  "script": "Time synchronization is a control loop that aligns local clocks to a reference closely enough for the workload’s needs. The real question is not whether a daemon says synchronized. It is whether the resulting timestamps are accurate and stable enough for leases, logs, tracing, or low-latency measurement.\n\nNTP is often enough for general fleet use. PTP becomes necessary when sub-millisecond or microsecond-grade alignment matters and the environment supports hardware timestamping and disciplined reference distribution. Offset, skew, and jitter are different problems and must be observed separately.\n\nThe network matters because asymmetry and queueing distort measurements. A healthy daemon on a noisy or asymmetric path can still produce misleading time. That is why source quality, timestamping method, and host behavior all matter together.\n\nOperationally, poor time quality is a systems problem, not just a daemon problem. It makes incident reconstruction worse, can break distributed correctness assumptions, and can make performance data untrustworthy.",
+  "sections": [
+    {
+      "title": "Synchronized Is Not A Sufficient Answer",
+      "text": "Time quality must be judged by offset, skew, jitter, and timestamp path, not by daemon liveness alone.",
+      "startPercent": 0
+    },
+    {
+      "title": "Ntp And Ptp Serve Different Needs",
+      "text": "General fleet alignment and high-precision timing have different infrastructure requirements and different operational failure modes.",
+      "startPercent": 36
+    },
+    {
+      "title": "Bad Time Breaks More Than Logs",
+      "text": "Weak time discipline damages tracing, benchmark credibility, lease safety, and distributed incident reconstruction all at once.",
+      "startPercent": 72
+    }
+  ]
+}

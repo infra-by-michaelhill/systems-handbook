@@ -1,0 +1,26 @@
+{
+  "id": "linux-file-descriptors",
+  "topic": "linux",
+  "pageId": "linux/file-descriptors",
+  "pagePath": "linux/file-descriptors.md",
+  "title": "File Descriptors",
+  "estimatedDuration": "7m",
+  "script": "A file descriptor is not a file. It is a process-local handle to an open file description that may represent a file, socket, pipe, device, eventfd, or many other kernel objects. That distinction explains a surprising number of leaks, hangs, and accidental sharing bugs.\n\nDescriptor tables live per process, but the underlying open file description can be shared across forks or duplicated descriptors. Flags like close-on-exec matter because they decide whether children inherit resources they should never see. File position, access mode, and readiness behavior live at different layers of this model.\n\nOperationally, descriptor problems often show up as exhaustion, leaked sockets, blocked writers, or bizarre process interaction after exec. `/proc/<pid>/fd` and `fdinfo` are powerful because they tell you what the process actually has open and with what state. That turns descriptor debugging from guesswork into direct evidence.\n\nThe right mental model is ownership and lifetime. Which process owns the handle, what object is behind it, what survives fork or exec, and what closes it? Once you answer those, many Linux I O mysteries get much simpler.",
+  "sections": [
+    {
+      "title": "Descriptors Are Handles To Kernel Objects",
+      "text": "A file descriptor is a per-process reference to an underlying open object, not just a path on disk.",
+      "startPercent": 0
+    },
+    {
+      "title": "Lifetime And Inheritance Matter",
+      "text": "Duplication, fork, exec, and close-on-exec behavior decide whether resources are shared intentionally or leaked accidentally.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug With `/proc`",
+      "text": "Descriptor state becomes tractable when you inspect actual open handles and their metadata rather than reasoning from source code alone.",
+      "startPercent": 72
+    }
+  ]
+}

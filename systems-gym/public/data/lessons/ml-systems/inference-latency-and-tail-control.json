@@ -1,0 +1,31 @@
+{
+  "id": "ml-systems-inference-latency-and-tail-control",
+  "topic": "ml-systems",
+  "pageId": "ml-systems/inference-latency-and-tail-control",
+  "pagePath": "ml-systems/inference-latency-and-tail-control.md",
+  "title": "Inference Latency and Tail Control",
+  "estimatedDuration": "8m",
+  "script": "Inference latency is not one number and it is rarely one bottleneck. A user-visible slow request is usually the sum of queueing delay, prefill work, decode work, and output-path overhead. The first operational lesson is that p99 gets easier to manage the moment you stop talking about latency as one opaque symptom.\n\nThe most useful mental split is between prefill and decode. Prefill is prompt ingestion. It is bursty, expensive, and strongly shaped by context length. Decode is iterative and usually constrained by scheduler policy, memory bandwidth, and KV-cache residency. A serving stack can have excellent average decode throughput and still be terrible at time to first token because prefill requests are arriving in the wrong shape or waiting behind other work.\n\nTail latency is mostly a queueing and scheduling problem before it is a model-speed problem. If you let one expensive request shape monopolize scheduler turns, cache budget, or admission slots, then many smaller requests inherit that delay even when average utilization still looks healthy. This is why prompt-length distribution, target output distribution, tenant burstiness, and cold-start frequency are capacity inputs, not trivia for later tuning.\n\nGood tail control comes from policy. You need bounded queues, explicit admission rules, and enough observability to tell whether the tail begins before execution, during prefill, during decode, or after generation on the control or output path. The design question is never just how to make the model fast. It is how to keep expensive request shapes from forcing the rest of the fleet into head-of-line suffering.\n\nThat is also why many throughput optimizations hurt p99. Bigger batches and higher utilization targets often look efficient in the mean while silently increasing wait time variance. A strong serving design knows which metrics protect user experience and which metrics only flatter the hardware. Tail control is therefore not an afterthought to throughput. It is the discipline that keeps throughput optimizations from becoming user-facing incidents.",
+  "sections": [
+    {
+      "title": "Latency Is A Path, Not A Number",
+      "text": "Queueing, prefill, decode, and output handling each add latency differently, so p99 only becomes actionable once those phases are separated.",
+      "startPercent": 0
+    },
+    {
+      "title": "Prefill And Decode Have Different Economics",
+      "text": "Long prompts dominate prefill while decode depends on iteration policy and cache residency, which is why one service can have healthy throughput but terrible time to first token.",
+      "startPercent": 32
+    },
+    {
+      "title": "Tail Control Is Mostly Scheduling And Admission",
+      "text": "Tail collapse usually starts when request shape and queueing policy interact badly, so bounded queues and explicit admission matter more than vanity utilization metrics.",
+      "startPercent": 66
+    },
+    {
+      "title": "Throughput Wins Can Create P99 Losses",
+      "text": "Bigger batches and more aggressive utilization can improve averages while worsening queueing variance, so serving policy has to optimize for user experience, not only hardware occupancy.",
+      "startPercent": 84
+    }
+  ]
+}

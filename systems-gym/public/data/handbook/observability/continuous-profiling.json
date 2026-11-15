@@ -1,0 +1,163 @@
+{
+  "id": "observability/continuous-profiling",
+  "topic": "observability",
+  "pageId": "observability/continuous-profiling",
+  "pagePath": "observability/continuous-profiling.md",
+  "title": "continuous-profiling",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [
+    "A service has high p99 latency but low CPU utilization. Why is an on-CPU profile the wrong first tool, and what should you collect instead?",
+    "What does a wide frame in a flame graph actually mean, and what does it not mean?",
+    "Why do missing frame pointers or stripped symbols make continuous profiling look broken?",
+    "How do `perf`, eBPF profilers, and language-specific profilers differ in data quality and operational safety?",
+    "Why can `nvidia-smi` report 95% GPU utilization while Nsight still shows large idle gaps?",
+    "What does off-CPU profiling reveal that metrics, traces, and on-CPU profiles often miss?",
+    "When is a CPU profile showing `pthread_mutex_lock` or `futex` the start of the investigation instead of the answer?",
+    "How do you decide whether a profile change with no current SLO impact is worth acting on?",
+    "What profiling signals distinguish a memory leak from high allocation churn with effective garbage collection?",
+    "How do you attach continuous profiling evidence to incident response and postmortems without turning profiling into an ad hoc specialist-only tool?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A service has high p99 latency but low CPU utilization. Why is an on-CPU profile the wrong first tool, and what should you collect instead?\n2. What does a wide frame in a flame graph actually mean, and what does it not mean?\n3. Why do missing frame pointers or stripped symbols make continuous profiling look broken?\n4. How do `perf`, eBPF profilers, and language-specific profilers differ in data quality and operational safety?\n5. Why can `nvidia-smi` report 95% GPU utilization while Nsight still shows large idle gaps?\n6. What does off-CPU profiling reveal that metrics, traces, and on-CPU profiles often miss?\n7. When is a CPU profile showing `pthread_mutex_lock` or `futex` the start of the investigation instead of the answer?\n8. How do you decide whether a profile change with no current SLO impact is worth acting on?\n9. What profiling signals distinguish a memory leak from high allocation churn with effective garbage collection?\n10. How do you attach continuous profiling evidence to incident response and postmortems without turning profiling into an ad hoc specialist-only tool?\n\n## Mental Model\nContinuous profiling is time-series observability for code execution paths.\n\nInstead of counting requests or tracing one request path, profiling repeatedly samples where a process spends time or allocates memory:\n\n- on-CPU:\n  - what code is actively executing\n- off-CPU:\n  - what code is waiting on I/O, locks, or scheduler delays\n- memory and allocation:\n  - what code is creating pressure, not just what code is alive in the heap\n\nThe core value is retrospective diagnosis. Metrics tell you that latency got worse. Profiles tell you what the process was actually doing during that interval.\n\n## Control Flow / Architecture\n### Continuous profiling pipeline\n1. Agent samples stacks at low frequency, commonly around `~99 Hz` for CPU.\n2. Stack samples are symbolized and aggregated by process, binary, container, service, or tenant labels.\n3. Profiles are pushed or scraped into a profiling backend.\n4. Query layer compares time ranges, labels, and deltas between versions or incidents.\n5. Engineers inspect flame graphs, top tables, or diff profiles during incident response and optimization work.\n\n### On-demand vs continuous profiling\n- On-demand:\n  - `perf record`, debugger attach, one-off `py-spy` or Nsight session\n  - good for deep targeted debugging\n  - bad when the incident already ended or cannot be safely reproduced\n- Continuous:\n  - always-on low-overhead sampling\n  - enables \"what changed at 14:03?\" analysis after the fact\n  - lower fidelity than a highly tailored one-off session, but much better incident coverage\n\n### Production integration path\nTypical production deployment:\n\n- node-level agent:\n  - eBPF or `perf_event_open`-based collector\n- language/runtime support:\n  - native unwinding, JVM safepoints, Python sampling helpers where needed\n- backend:\n  - Parca, Pyroscope, or vendor profiler store\n- workflow:\n  - incident dashboards link metrics, traces, and profiles by the same service labels\n\n## Internal Mechanics\n### Sampling model\nContinuous profiling is sampling, not tracing.\n\nFor CPU profiling:\n\n- kernel timer or perf events interrupt execution periodically\n- current user/kernel call stack is captured\n- repeated samples approximate where CPU time accumulates\n\nImportant consequences:\n\n- very short functions may be under-sampled\n- wide bars represent cumulative sample weight, not wall-clock sequence\n- profiles are statistical and become more trustworthy with enough sample volume\n\n### On-CPU vs off-CPU profiling\nOn-CPU profiles answer:\n\n- what code consumed scheduled CPU time\n\nOff-CPU profiles answer:\n\n- where code was blocked while not running\n\nTypical off-CPU causes:\n\n- lock contention\n- disk or network I/O waits\n- scheduler delay\n- futex sleep\n- condition variable waits\n\nIf latency is high but CPU is low, on-CPU profiles may show very little. That is not a clean bill of health. It often means the bottleneck is waiting, not computing.\n\n### `perf`, eBPF, and runtime-specific profilers\n- `perf`:\n  - kernel-native sampling via `perf_event_open`\n  - strong for native stacks and system-wide visibility\n  - requires symbol resolution and sufficient permissions\n- eBPF-based profilers:\n  - use BPF to sample and aggregate with low overhead\n  - good for always-on host-wide collection\n  - quality depends on unwinding support and symbols\n- runtime profilers:\n  - Go `pprof`, JVM async-profiler, `py-spy` for Python\n  - often better symbolization for managed runtimes\n  - narrower scope than host-wide system profilers\n\nOperational rule:\n\n- prefer host-wide profilers for fleet visibility\n- fall back to runtime-specific profilers when unwinding quality is poor or language semantics matter\n\n### Stack unwinding and missing frames\nStack traces are only as good as the unwinder can reconstruct.\n\nCommon failure causes:\n\n- binary stripped of symbols\n- frame pointers omitted\n- DWARF unwind info unavailable or too expensive to use continuously\n- JIT or interpreter runtime without profiler-aware symbol export\n\nSymptoms:\n\n- `[unknown]` frames\n- truncated stacks\n- missing user-space leaves\n\nMitigations:\n\n- install debug symbols\n- keep frame pointers when performance policy allows\n- use runtime-aware profiler such as async-profiler or `py-spy`\n- validate unwinding quality before trusting optimization conclusions\n\n### Flame graph interpretation\nA flame graph is an aggregated stack visualization.\n\nRules:\n\n- x-axis:\n  - merged stacks laid out for readability, not time order\n- y-axis:\n  - call depth\n- width:\n  - cumulative sample weight\n- color:\n  - usually decorative unless a tool encodes semantics\n\nHow to read it:\n\n- look for wide leaves:\n  - hot functions\n- look for wide middle frames:\n  - hot call paths or expensive common parents\n- compare diffs:\n  - what became wider after a deploy or incident window\n\nWhat flame graphs do not show directly:\n\n- request latency distribution\n- exact sequencing over time\n- whether the time was productive or waiting unless the profile type is clear\n\n### Profiling backends: Parca and Pyroscope\n- Parca:\n  - always-on profiling backend with eBPF-oriented collection model and time-range/diff workflow\n- Pyroscope:\n  - continuous profiling backend with multi-language agent support and strong Grafana integration\n\nBoth store profile snapshots over time and support:\n\n- by-label filtering\n- diff views\n- regression comparison across deploys\n\nThe operational value is not the UI. It is that profiles become queryable historical telemetry instead of one-off files on an engineer laptop.\n\n### GPU profiling\nGPU profiling splits into two layers:\n\n- lightweight continuous telemetry:\n  - DCGM metrics, device memory, power, clocks, SM occupancy proxies\n- deep timeline or kernel profiling:\n  - Nsight Systems for timeline gaps, CPU-GPU synchronization, transfer overlap\n  - Nsight Compute for kernel-level occupancy, memory behavior, and roofline analysis\n\nImportant correction to common intuition:\n\n- `nvidia-smi` utilization means some kernel ran during the sample window\n- it does not mean the GPU was efficiently fed or fully occupied\n\nA training job can show high GPU utilization while still suffering:\n\n- host-side launch gaps\n- input-pipeline stalls\n- PCIe or NVLink transfer serialization\n- collective wait time between kernels\n\n### Common findings and what they imply\n- wide busy-loop leaf:\n  - CPU spin or poor polling behavior\n- `pthread_mutex_lock`, `futex`, or lock-library hotspots:\n  - lock contention, convoying, or poor critical-section design\n- allocator and GC-heavy profile:\n  - high allocation churn rather than necessarily a leak\n- kernel-heavy stacks:\n  - syscall overhead, page faults, network stack, or I/O path cost\n- GPU idle gaps between kernels:\n  - input starvation, synchronization bottleneck, or launch orchestration overhead\n\n### Sampling bias and decision quality\nProfiles are a decision input, not proof in isolation.\n\nYou still need to ask:\n\n- was the sample window representative?\n- were enough samples collected?\n- did symbols resolve correctly?\n- is the hotspot actually user-impacting or just more visible after a code-path shift?\n\nA profile delta without SLO regression may still matter if:\n\n- it consumes new headroom\n- it predicts future scaling cost\n- it exposes a newly dominant inefficient path\n\n## Operational Relevance\n- Continuous profiling closes the gap between symptom telemetry and code-path diagnosis.\n- On-CPU and off-CPU profiles should be treated as separate signals, not interchangeable views.\n- Profiling belongs in incident response:\n  - profile captures around incidents should be first-class evidence in postmortems.\n- GPU and CPU profiles often explain utilization mismatches that dashboard counters hide.\n\nUseful commands:\n\n```bash\nperf record -F 99 -g -p <pid> -- sleep 30\nperf script\nbpftrace -e 'profile:hz:99 /pid == 1234/ { @[ustack] = count(); }'\npy-spy top --pid <pid>\npy-spy record -o profile.svg --pid <pid> --duration 30\n```\n\n## Debugging / Failure Scenarios\n### Scenario: high p99 latency, low CPU\nFirst question:\n\n- is the process waiting rather than running?\n\nBest next signal:\n\n- off-CPU profile or blocking profile\n\nThen correlate with:\n\n- lock metrics\n- I/O latency\n- scheduler pressure\n\n### Scenario: flame graph shows 40% in `pthread_mutex_lock`\nInterpretation:\n\n- many samples are spending time contending on a mutex path\n\nNext steps:\n\n1. identify which lock and protecting code path\n2. inspect contention frequency and lock hold time\n3. reduce shared critical section or change concurrency model\n\n### Scenario: `nvidia-smi` 95%, Nsight shows idle gaps\nInterpretation:\n\n- utilization counter is coarse\n- kernels are launching often enough to look busy overall, but there are meaningful bubbles\n\nLikely causes:\n\n- CPU launch bottleneck\n- data-loader stall\n- synchronization barrier\n- transfer overlap failure\n\n### Scenario: broken or missing frames in eBPF profiler\nLikely causes:\n\n- no frame pointers\n- missing symbols\n- incompatible unwinding for the runtime\n\nMitigations:\n\n- install debug symbols\n- switch profiler or unwinder mode\n- use runtime-specific profiler without recompiling when available, for example `py-spy` for Python\n\n### Scenario: profile changed after library upgrade, metrics unchanged\nDecision questions:\n\n1. did CPU cost or allocation cost increase materially?\n2. is headroom reduced for future traffic?\n3. does the diff expose a path that could regress later under scale?\n\nNot every profile change is urgent, but it is legitimate capacity intelligence even without immediate p99 pain.\n\n## Observability\n- Profiling pipeline health:\n  - sample ingestion success\n  - symbolization failure rate\n  - profile freshness by service\n- CPU and blocking insight:\n  - top stacks over time\n  - on-CPU vs off-CPU proportions\n  - kernel vs user-space share\n- Memory insight:\n  - allocation hotspots\n  - heap growth by code path\n  - GC-related frames\n- GPU insight:\n  - Nsight timeline gaps\n  - DCGM throughput/utilization correlation\n  - kernel launch cadence and idle periods\n\nHigh-signal derived indicators:\n\n- profiling blind spot rate:\n  - percent of profiles dominated by unknown frames\n- code-path regression:\n  - hot stack diff after deploy vs previous version\n- utilization mismatch:\n  - high resource utilization counter with profile evidence of waiting or bubbles\n\n## References\n- Brendan Gregg, *Systems Performance*.\n- Gregg, \"The Flame Graph.\" https://www.brendangregg.com/flamegraphs.html\n- Gregg, *BPF Performance Tools*.\n- Linux `perf` documentation: https://perf.wiki.kernel.org/\n- Parca documentation: https://www.parca.dev/docs/overview/\n- Pyroscope documentation: https://grafana.com/oss/pyroscope/\n- NVIDIA Nsight Systems documentation: https://docs.nvidia.com/nsight-systems/\n- NVIDIA Nsight Compute documentation: https://docs.nvidia.com/nsight-compute/\n- NVIDIA DCGM documentation: https://docs.nvidia.com/datacenter/dcgm/\n\n## Labs\n**Hands-on Lab**\nCapture an on-CPU profile for a CPU-bound workload using `perf` or `bpftrace`, generate a flame graph, then repeat with a runtime-aware profiler such as `py-spy` for Python. Compare the top frames and identify where symbol quality changes the conclusion.\n\nValidation criteria:\n- You can identify the dominant hot path from the flame graph.\n- You can explain whether missing frames are a profiler limitation or an application behavior clue.\n\n**Incident Drill**\nTake a service with elevated latency and no obvious CPU saturation. Collect one on-CPU view and one off-CPU or blocking view, then decide whether the incident is compute-bound, lock-bound, or I/O-bound.\n\n**Design Prompt**\nDesign a continuous profiling deployment for a mixed fleet: Go APIs, Python control-plane services, and GPU training jobs. Explain agent placement, backend choice, symbol strategy, overhead budget, and how profile data is attached to incident response.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "continuous-profiling-pipeline",
+      "title": "Continuous profiling pipeline",
+      "level": 3
+    },
+    {
+      "id": "on-demand-vs-continuous-profiling",
+      "title": "On-demand vs continuous profiling",
+      "level": 3
+    },
+    {
+      "id": "production-integration-path",
+      "title": "Production integration path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "sampling-model",
+      "title": "Sampling model",
+      "level": 3
+    },
+    {
+      "id": "on-cpu-vs-off-cpu-profiling",
+      "title": "On-CPU vs off-CPU profiling",
+      "level": 3
+    },
+    {
+      "id": "perf-ebpf-and-runtime-specific-profilers",
+      "title": "`perf`, eBPF, and runtime-specific profilers",
+      "level": 3
+    },
+    {
+      "id": "stack-unwinding-and-missing-frames",
+      "title": "Stack unwinding and missing frames",
+      "level": 3
+    },
+    {
+      "id": "flame-graph-interpretation",
+      "title": "Flame graph interpretation",
+      "level": 3
+    },
+    {
+      "id": "profiling-backends-parca-and-pyroscope",
+      "title": "Profiling backends: Parca and Pyroscope",
+      "level": 3
+    },
+    {
+      "id": "gpu-profiling",
+      "title": "GPU profiling",
+      "level": 3
+    },
+    {
+      "id": "common-findings-and-what-they-imply",
+      "title": "Common findings and what they imply",
+      "level": 3
+    },
+    {
+      "id": "sampling-bias-and-decision-quality",
+      "title": "Sampling bias and decision quality",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-high-p99-latency-low-cpu",
+      "title": "Scenario: high p99 latency, low CPU",
+      "level": 3
+    },
+    {
+      "id": "scenario-flame-graph-shows-40-in-pthread_mutex_lock",
+      "title": "Scenario: flame graph shows 40% in `pthread_mutex_lock`",
+      "level": 3
+    },
+    {
+      "id": "scenario-nvidia-smi-95-nsight-shows-idle-gaps",
+      "title": "Scenario: `nvidia-smi` 95%, Nsight shows idle gaps",
+      "level": 3
+    },
+    {
+      "id": "scenario-broken-or-missing-frames-in-ebpf-profiler",
+      "title": "Scenario: broken or missing frames in eBPF profiler",
+      "level": 3
+    },
+    {
+      "id": "scenario-profile-changed-after-library-upgrade-metrics-unchanged",
+      "title": "Scenario: profile changed after library upgrade, metrics unchanged",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

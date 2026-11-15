@@ -1,0 +1,26 @@
+{
+  "id": "software-engineering-recursion-search",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/recursion-search",
+  "pagePath": "software-engineering/recursion-search.md",
+  "title": "Recursion and Search",
+  "estimatedDuration": "7m",
+  "script": "Recursion is a structured way to solve a problem in smaller copies of itself. Binary search applies the same discipline to a monotonic search space. Backtracking extends recursion by exploring a choice, then undoing state so the next branch starts clean.\n\nMost failures here are invariant failures. The base case is wrong, the bounds do not actually shrink, or shared state is not restored after a recursive branch. In Python there is a second practical concern: recursion depth. Elegant recursive code may still be the wrong operational choice for deep trees, long chains, or large graph traversals.\n\nThe practical rule is simple. If you can state the subproblem, the base case, and the shrinking step clearly, recursion is probably appropriate. If not, or if depth is large enough to threaten robustness, an explicit stack or queue is usually the better engineering answer.",
+  "sections": [
+    {
+      "title": "Smaller Copy Reasoning",
+      "text": "Recursion works when the subproblem, base case, and shrink step are all explicit and mechanically correct.",
+      "startPercent": 0
+    },
+    {
+      "title": "Backtracking Needs Undo",
+      "text": "Choice, recurse, and undo is the core discipline that keeps shared state from contaminating later branches.",
+      "startPercent": 37
+    },
+    {
+      "title": "Elegance Versus Robustness",
+      "text": "Recursive code is expressive, but Python stack limits and large inputs often make iterative traversal the safer choice.",
+      "startPercent": 73
+    }
+  ]
+}

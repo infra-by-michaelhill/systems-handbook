@@ -1,0 +1,26 @@
+{
+  "id": "foundational-texts-reading-guide",
+  "topic": "foundational-texts",
+  "pageId": "foundational-texts/reading-guide",
+  "pagePath": "foundational-texts/reading-guide.md",
+  "title": "Reading Guide",
+  "estimatedDuration": "6m",
+  "script": "This guide exists to stop random reading from masquerading as progress. The useful mental model is dependency-first reading. You read foundational material to acquire vocabulary and tradeoff models before you read narrower papers for mechanism depth. If you reverse that order, you can memorize names and still fail to build a reusable model.\n\nThe handbook gives a simple entry rule: choose your first book by the gap you are trying to close. If your weakness is distributed-systems tradeoffs, start with DDIA. If it is OS and runtime behavior, start with OSTEP and then use APUE or TLPI as the contract references. If it is evidence-driven debugging, start with Systems Performance. If it is machine-level performance reasoning, start with CS:APP. Then respect the tiers. Tier 1 is the language of the field and should be read deeply. Tier 2 is depth with selective focus. Tier 3 is consult-on-demand reference material.\n\nThe retention rule is the real point: read one paper deeply, not ten shallowly. Extract the assumptions, the mechanism, and the operational implication. Skip appendices before you skip model assumptions. Use the handbook first, then come here for historical depth and source material. The outcome you want is not a longer reading list. It is faster design judgment and fewer hand-wavy arguments in real engineering work.",
+  "sections": [
+    {
+      "title": "Read In Dependency Order",
+      "text": "Foundational reading compounds only when vocabulary and tradeoff models come before mechanism-heavy papers.",
+      "startPercent": 0
+    },
+    {
+      "title": "Choose By Gap",
+      "text": "Start with DDIA, OSTEP, Systems Performance, or CS:APP based on the specific weakness you are trying to fix, then use the tiering deliberately.",
+      "startPercent": 36
+    },
+    {
+      "title": "Depth Beats Breadth",
+      "text": "Read one work deeply enough to extract assumptions, mechanism, and operational implication instead of skimming many titles without retention.",
+      "startPercent": 74
+    }
+  ]
+}

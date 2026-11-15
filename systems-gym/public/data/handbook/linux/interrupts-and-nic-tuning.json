@@ -1,0 +1,112 @@
+{
+  "id": "linux/interrupts-and-nic-tuning",
+  "topic": "linux",
+  "pageId": "linux/interrupts-and-nic-tuning",
+  "pagePath": "linux/interrupts-and-nic-tuning.md",
+  "title": "Interrupts and NIC Tuning",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering",
+    "site-reliability-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "linux/network-stack-internals.md",
+    "hardware/network-hardware.md"
+  ],
+  "keyQuestions": [
+    "When do interrupts help latency, and when do they simply burn CPU at packet rate?",
+    "How do RSS, IRQ affinity, RPS, and XPS interact on multi-core hosts?",
+    "Why can one badly placed interrupt queue create cross-host p99 regressions?",
+    "What does interrupt moderation trade for lower CPU overhead?",
+    "How do NUMA locality and NIC queue placement affect throughput and jitter?",
+    "When should a workload busy-poll or spin instead of relying on interrupts?",
+    "Which counters prove the problem is at the NIC or IRQ layer instead of TCP or application logic?",
+    "How do you tune without accidentally improving benchmarks while hurting mixed production traffic?"
+  ],
+  "rawMarkdown": "# Interrupts and NIC Tuning\n\n## Key Questions\n1. When do interrupts help latency, and when do they simply burn CPU at packet rate?\n2. How do RSS, IRQ affinity, RPS, and XPS interact on multi-core hosts?\n3. Why can one badly placed interrupt queue create cross-host p99 regressions?\n4. What does interrupt moderation trade for lower CPU overhead?\n5. How do NUMA locality and NIC queue placement affect throughput and jitter?\n6. When should a workload busy-poll or spin instead of relying on interrupts?\n7. Which counters prove the problem is at the NIC or IRQ layer instead of TCP or application logic?\n8. How do you tune without accidentally improving benchmarks while hurting mixed production traffic?\n\n## Mental Model\nNIC tuning is queue and CPU placement work. Packets arrive on hardware queues, interrupts or polling move them into CPU execution, and the scheduler and memory topology determine what happens next. Good tuning aligns NIC queues, interrupts, CPUs, and consuming threads. Bad tuning creates cache misses, remote NUMA access, IRQ hotspots, or bursty latency.\n\n## Control Flow / Architecture\nReceive-side path:\n\n1. packet lands on NIC receive queue\n2. interrupt or NAPI poll runs on some CPU\n3. softirq processing moves packet up the stack\n4. application thread consumes data, ideally on a CPU local to that queue and memory\n\nControl points:\n- queue count\n- RSS hash distribution\n- IRQ affinity\n- interrupt moderation\n- busy polling\n- CPU isolation and NUMA placement\n\n## Internal Mechanics\n### RSS and affinity\n- RSS spreads flows across hardware queues\n- IRQ affinity pins those queues to CPUs\n- RPS can further steer processing in software\n- XPS influences transmit-side CPU-to-queue mapping\n\nBest results usually come from keeping the hot path local:\n- NIC queue\n- IRQ CPU\n- application thread\n- memory domain\n\n### Interrupt moderation\nNICs often batch interrupts to reduce CPU load. That helps throughput but adds waiting time before packets are processed. The right setting depends on workload:\n- low-latency RPC or market-like traffic often wants lower moderation\n- bulk transfer or large-message traffic can tolerate more batching\n\n### Busy polling\nBusy polling can cut wake-up latency by spending CPU cycles waiting for packets rather than sleeping. It is useful only when:\n- latency matters more than CPU efficiency\n- cores are dedicated\n- packet path is otherwise clean\n\n### NUMA and queue locality\nCross-socket queue handling adds:\n- cache penalties\n- remote memory access\n- extra jitter\n\nNIC tuning without NUMA awareness frequently moves work around instead of making it faster.\n\n## Operational Relevance\n- IRQ and queue placement materially affect p99 even when aggregate throughput looks fine.\n- Shared AI and HPC nodes with RDMA, storage, and service traffic can experience interference if queueing and affinity are not explicit.\n- Tuning must be validated under representative mixed traffic, not just synthetic single-flow tests.\n\n## Debugging / Failure Scenarios\n### Scenario: one CPU is saturated, overall host CPU looks fine\n- Check IRQ distribution and queue affinity first.\n\n### Scenario: throughput acceptable, p99 unstable\n- Often moderation, NUMA, or busy-poll mismatch rather than raw bandwidth shortage.\n\n### Scenario: latency improved in one benchmark but overall fleet regressions appeared\n- Likely overtuning for one traffic pattern at the expense of mixed workloads.\n\n## Observability\n- per-queue packet and drop counters\n- IRQ rate and CPU affinity\n- softirq usage by CPU\n- RX/TX ring utilization and errors\n- NUMA locality of NIC and worker threads\n- p99 and jitter under different moderation settings\n\nHigh-signal evidence:\n- queue-to-CPU mapping\n- one-core hotspots\n- whether packets and application threads are crossing sockets unnecessarily\n\n## References\n- [linux/network-stack-internals.md](network-stack-internals.md)\n- [hardware/network-hardware.md](../hardware/network-hardware.md)\n- [networking/kernel-bypass-and-userspace-networking.md](../networking/kernel-bypass-and-userspace-networking.md)\n- [networking/rdma-and-hpc-fabric.md](../networking/rdma-and-hpc-fabric.md)\n- NIC vendor tuning documentation\n\n## Labs\n- Design prompt: document the queue, IRQ, and CPU-placement strategy for one high-throughput host class you operate, and explain what evidence would make you change it.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "rss-and-affinity",
+      "title": "RSS and affinity",
+      "level": 3
+    },
+    {
+      "id": "interrupt-moderation",
+      "title": "Interrupt moderation",
+      "level": 3
+    },
+    {
+      "id": "busy-polling",
+      "title": "Busy polling",
+      "level": 3
+    },
+    {
+      "id": "numa-and-queue-locality",
+      "title": "NUMA and queue locality",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-one-cpu-is-saturated-overall-host-cpu-looks-fine",
+      "title": "Scenario: one CPU is saturated, overall host CPU looks fine",
+      "level": 3
+    },
+    {
+      "id": "scenario-throughput-acceptable-p99-unstable",
+      "title": "Scenario: throughput acceptable, p99 unstable",
+      "level": 3
+    },
+    {
+      "id": "scenario-latency-improved-in-one-benchmark-but-overall-fleet-regressions-appeared",
+      "title": "Scenario: latency improved in one benchmark but overall fleet regressions appeared",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

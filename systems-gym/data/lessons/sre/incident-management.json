@@ -1,0 +1,26 @@
+{
+  "id": "sre-incident-management",
+  "topic": "sre",
+  "pageId": "sre/incident-management",
+  "pagePath": "sre/incident-management.md",
+  "title": "Incident Management",
+  "estimatedDuration": "8m",
+  "script": "An incident is a time-compressed decision process under uncertainty. The main failure mode is usually not missing technical talent. It is process collapse. People chase different hypotheses without coordination, nobody records decisions, communications drift, and the team loses the ability to reason about what is happening in real time.\n\nThat is why the Incident Commander model matters. The IC owns the process. The technical lead owns the technical investigation. When the same person tries to do both during a serious event, the process usually degrades because deep debugging crowds out coordination and timekeeping. The value of incident management is not bureaucracy. It is preserving decision quality while the system is noisy and incomplete.\n\nThe practical habit is to assign roles early, communicate severity aggressively, keep a live timeline, and be willing to reset hypotheses when the current path is stalled. Good incident management shortens mean time to clarity even before it shortens mean time to recovery.",
+  "sections": [
+    {
+      "title": "Process Failure Is The Common Failure",
+      "text": "During major incidents, coordination and communication usually break down before technical skill does.",
+      "startPercent": 0
+    },
+    {
+      "title": "Separate Process Owner From Debugger",
+      "text": "Incident command works because it keeps one person responsible for the operating process while responders stay focused on the technical problem.",
+      "startPercent": 37
+    },
+    {
+      "title": "Run The Timeline Actively",
+      "text": "Severity, role assignment, status cadence, and hypothesis resets are what keep the team from turning uncertainty into confusion.",
+      "startPercent": 73
+    }
+  ]
+}

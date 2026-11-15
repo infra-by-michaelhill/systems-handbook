@@ -1,0 +1,51 @@
+{
+  "id": "debugging-io-bottleneck",
+  "topic": "debugging",
+  "pageId": "debugging/io-bottleneck",
+  "pagePath": "debugging/io-bottleneck.md",
+  "title": "Io Bottleneck",
+  "estimatedDuration": "14m",
+  "script": "A database is slow. The team checks CPU — 20 percent. They check memory — plenty free. They check the network — no retransmits. Someone notices iowait is at 45 percent and announces the disk is slow. They file a ticket to replace the NVMe drive. Three days later the new drive is installed. The database is still slow. The actual problem was that the application was calling fsync after every single row insert because of a configuration change made the previous week. The drive was healthy. The workload was asking the storage layer to do something expensive — flush to durable media on every write — and the latency was in the fsync path, not in the device. This is the most common misdiagnosis in I/O debugging: jumping from iowait to the disk is slow without asking where in the storage stack the latency actually lives.\n\nStorage I/O latency can live in several different places, and the diagnosis depends on correctly identifying which one. The block device queue — the device is genuinely saturated and cannot service requests fast enough. Writeback and page cache — dirty pages are accumulating in memory and the writeback flush is creating latency pressure. The fsync and journal path — the application is requesting durable writes, and the cost of forcing data to media is the bottleneck. The filesystem layer — journal commits, metadata operations, or mount options are amplifying latency. Or the hardware itself — the NVMe controller is degrading, thermal throttling is reducing throughput, or media errors are causing retries. Each of these is a different problem with a different fix.\n\nThe first calibration point is that high iowait alone is weak evidence. iowait tells you that CPUs are idle while I/O is outstanding, but it does not tell you whether the I/O is abnormal, which device is involved, or whether the latency is in the application, the filesystem, or the device. You need device-level metrics to make progress. The second calibration point is about NVMe specifically: percent utilization is especially misleading on parallel NVMe devices because they can handle many concurrent requests. Trust latency and queue depth more than utilization percentage. Healthy local NVMe often sits around roughly 100 microseconds average latency with p99 still below the low-millisecond range. If await climbs above about 2 milliseconds on NVMe, treat that as abnormal until you prove otherwise. And fixed-cadence latency spikes — every 5 seconds, 30 seconds, or 60 seconds — usually implicate journal commits, checkpoint flushes, or batched writeback rather than random media wear.\n\nThe diagnostic workflow starts by confirming device pressure and then attributing it to a specific workload. Run vmstat 1 5 to see overall iowait context. Then run iostat -xz 1 10 for device-level metrics. High await combined with sustained queue depth — the aqu-sz column — indicates real latency pressure at the device level. Compare read versus write latency: if r_await is normal but w_await is elevated, the write path is the bottleneck. Then attribute the I/O to a process: run iotop -oPa or pidstat -d 1 5 to identify which process is generating the writes.\n\nOnce you know which process is causing the I/O, determine the I/O characteristics. Is it random or sequential? Small or large block sizes? Buffered or direct? The distinction between buffered and direct I/O matters enormously because buffered writes go through the page cache and may not hit the device immediately, while direct writes bypass the cache and hit the device on every call. Check page cache and writeback pressure by inspecting Dirty and Writeback values in /proc/meminfo. If Dirty and Writeback memory is high and growing, a writeback storm is likely — the kernel is flushing dirty pages to disk in bursts, creating latency spikes that correlate with writeback flush events.\n\nThe fsync path deserves special attention because it is the most common source of write latency that is attributed to the hardware but actually lives in the application's durability policy. Use strace -tt -T -e trace=read,write,pread64,pwrite64,fsync on the suspect process. If frequent fsync calls appear with high latency — each one taking several milliseconds — the application is requesting durable writes on a hot path. That is not a broken disk. It is a design decision that has a measurable cost. The fix is usually batching fsync calls, using group commit, or adjusting the durability policy to match the actual reliability requirements.\n\nInspect the open files and hot paths with lsof -p <pid>. If logging or temporary files dominate the write volume, investigate log rotation, verbosity, and whether the log path is on the same device as the critical data path. Logs and data competing for the same device is a common source of I/O contention that looks like device saturation but is really a layout problem.\n\nNVMe health and media checks are the hardware branch. Run nvme smart-log to inspect media errors, critical warnings, temperature, and wear indicators. If media errors are accumulating, critical temperature warnings have fired, or throttling indicators appear, the hardware path is suspect and the node should be drained to protect data integrity. Use biosnoop — a BPF-based tool — to separate a few very slow requests from a uniformly slow device. If biosnoop shows that most I/O completes quickly but a handful of requests take 50 to 100 milliseconds, suspect specific media locations or garbage collection events. If all requests are uniformly slow, the device is likely saturated or degrading.\n\nFilesystem and scheduler configuration can amplify latency without any hardware fault. Check the I/O scheduler — cat /sys/block/<device>/queue/scheduler — and mount options. A mismatch between the workload pattern and the scheduler or filesystem mount options can add unnecessary overhead. For example, some journal modes are more expensive for fsync-heavy workloads, and barrier settings affect the tradeoff between durability and throughput.\n\nThe mitigation decision depends on which layer you proved. If the device queue is genuinely saturated with legitimate I/O, throttle the workload, redistribute across devices, or scale storage capacity. If writeback storms are causing periodic latency spikes, tune dirty_ratio and dirty_background_ratio or smooth write bursts in the application. If fsync in the hot path is the cost, redesign the durability policy — batch commits, async durability, or WAL tuning. If NVMe SMART shows degradation, drain the node and replace the device — retries do not repair bad media. And if the workload pattern is the problem — many small random synchronous writes — redesign the I/O batching or layout rather than buying faster storage.\n\nThe staff-level lesson is that I/O debugging is mostly about proving whether the queue is full, the application is asking badly, or the hardware is no longer trustworthy. The database from the opening had a healthy drive being tortured by per-row fsync. The fix was a one-line configuration change that batched commits. The three-day drive replacement achieved nothing. Strong I/O debugging is attribution — determining which layer in the storage stack is setting the latency — before it is remediation.",
+  "sections": [
+    {
+      "title": "iowait Is Not A Diagnosis",
+      "text": "High iowait says CPUs are idle during I/O but does not identify the device, the process, or the layer. Device-level latency and queue depth are needed to make progress.",
+      "startPercent": 0
+    },
+    {
+      "title": "Latency Can Live In Five Different Places",
+      "text": "Block device queue, writeback flush, fsync path, filesystem journal, or hardware degradation. Each is a different problem with a different fix. The first job is proving which layer.",
+      "startPercent": 10
+    },
+    {
+      "title": "NVMe Calibration: Trust Latency Over Utilization",
+      "text": "Healthy NVMe averages about 100 microseconds. await above 2 milliseconds is abnormal. Percent utilization is misleading on parallel devices. Fixed-cadence spikes implicate journals or writeback.",
+      "startPercent": 22
+    },
+    {
+      "title": "Attribute I/O To A Process And Pattern",
+      "text": "iostat shows device pressure. iotop and pidstat attribute it to a process. /proc/meminfo shows writeback pressure. Random versus sequential and buffered versus direct determine the investigation path.",
+      "startPercent": 34
+    },
+    {
+      "title": "fsync Is The Most Common Misattributed Bottleneck",
+      "text": "strace reveals whether frequent fsync calls with high latency are the real cost. Per-write fsync is a durability design decision, not a broken disk. The fix is batching, not hardware replacement.",
+      "startPercent": 46
+    },
+    {
+      "title": "Separate Slow Requests From A Slow Device",
+      "text": "biosnoop distinguishes a few very slow requests from uniform device slowness. A handful of 50-100ms outliers suggests garbage collection or media spots. Uniform slowness suggests saturation or degradation.",
+      "startPercent": 58
+    },
+    {
+      "title": "NVMe SMART Determines The Hardware Branch",
+      "text": "Media errors, critical warnings, temperature throttling, and wear indicators decide whether the device needs replacement. Drain and replace when health is uncertain — retries do not repair bad media.",
+      "startPercent": 72
+    },
+    {
+      "title": "Attribution Before Remediation",
+      "text": "Prove whether the queue is full, the application is asking badly, or the hardware is failing. The database with per-row fsync needed a config change, not a new drive. Layer identification is the entire diagnosis.",
+      "startPercent": 86
+    }
+  ]
+}

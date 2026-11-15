@@ -1,0 +1,51 @@
+{
+  "id": "debugging-cpu-saturation",
+  "topic": "debugging",
+  "pageId": "debugging/cpu-saturation",
+  "pagePath": "debugging/cpu-saturation.md",
+  "title": "CPU Saturation",
+  "estimatedDuration": "14m",
+  "script": "A service is running at 95 percent CPU. The team's autoscaler adds 4 more instances. CPU drops to 60 percent. Latency does not improve at all. The problem was never CPU capacity. It was a spinlock in a shared data structure that made every thread burn CPU while waiting, producing high utilization with near-zero useful throughput. Adding instances just moved the spinlock to more machines. The fix was a 3-line change to shard the lock. This is why the first question in a CPU incident should never be do we need more CPU. It should be is the CPU doing useful work.\n\nCPU incidents become simpler when you stop equating utilization with saturation. High utilization means the CPU is busy. Saturation means demand is outrunning schedulable CPU and useful work is no longer keeping up — latency rises, throughput plateaus, or runnable work backs up faster than the scheduler can drain it. High utilization by itself can be perfectly healthy. A batch processing job running at 98 percent CPU with stable throughput is doing exactly what it should. Saturation is when something observable degrades — requests queue, tail latency spikes, or the service starts dropping work.\n\nThe thresholds that matter for practical diagnosis are concrete. Sustained CPU above about 85 percent on a latency-sensitive tier usually means little burst headroom remains — any temporary spike in load will push requests into queueing. Runnable tasks persistently above core count means real queueing. Once the run queue reaches roughly 2x core count, users typically feel it as measurably elevated latency. And one core pinned near 100 percent with near-zero useful throughput often points to spin or busy-wait behavior rather than healthy saturation. If load average is far above CPU count while actual CPU usage stays modest, suspect blocked tasks or scheduler pathologies rather than a compute capacity shortage.\n\nThe first diagnostic step is distinguishing utilization from saturation. Run vmstat 1 5 and sar -q 1 5. If the run queue — the r column in vmstat — persistently exceeds available cores, saturation is likely. High utilization with a low run queue may be healthy. Then identify the top CPU consumers with top -H to see per-thread CPU use and pidstat -u to see per-process breakdowns. If one process or thread dominates, scope the investigation to that path.\n\nProfiling the hot path is where you find out what the CPU is actually doing. Run perf record -g -p <pid> -- sleep 30 followed by perf report to see which functions are consuming CPU time. If a single user-space function dominates, investigate the algorithm or data structure first — this is the classic compute hotspot. But if the profile shows spin-lock functions, atomic operations, futex-adjacent code, or scheduler functions dominating while useful throughput is flat, you are looking at contention or busy-wait, not healthy computation. This distinction is critical because scaling adds capacity for compute but does not reduce contention.\n\nIPC — instructions per cycle — and cache behavior tell you whether the CPU is compute-bound or memory-bound. Run perf stat with cycles, instructions, cache-misses, LLC-load-misses, and context-switches. IPC below 1 with a high last-level cache miss rate means the CPU is stalling on memory fetches — the problem is data locality or memory access pattern, not raw compute throughput. IPC that is high but CPU is maxed means true compute saturation — the CPU is efficiently executing instructions and genuinely needs more capacity. This split determines whether the fix is algorithmic optimization, cache-aware data layout, or horizontal scaling.\n\nCgroup CPU throttling is one of the most common and most overlooked causes of apparent CPU saturation in containerized environments. In Kubernetes, CPU limits are enforced via cgroup bandwidth throttling. When a container exceeds its CPU quota within a scheduling period, the kernel throttles it — the process is runnable but not allowed to run. Check cpu.stat in the cgroup for nr_throttled and throttled_usec. If these counters are increasing rapidly, the container is hitting its CPU limit, and the latency impact comes from the throttling, not from genuine CPU shortage. The fix is usually adjusting the limit to match the workload, not scaling the cluster.\n\nThe user versus system CPU split reveals whether the CPU time is spent in application code or kernel code. Run mpstat -P ALL 1 5 to see per-core breakdowns of user, system, softirq, and idle time. High system CPU percentage suggests a syscall-heavy path, lock or futex contention in kernel space, or network and storage kernel overhead. Syscall-heavy workloads are also sensitive to kernel security mitigations and context-switch overhead — if perf stat shows very high syscall density, that cost may be significant.\n\nLock contention deserves explicit investigation because it is the CPU incident that looks like saturation but responds to none of the saturation fixes. Run perf lock record and perf lock report to identify which locks have the highest wait times. If lock wait dominates, the fix is optimizing the critical section — making it shorter, sharding the protected state across multiple locks, or using lock-free data structures where justified. Scaling the service adds more threads competing for the same lock and can actually make the problem worse.\n\nInterrupt load and affinity cause a specific and recognizable pattern. If one core handles a disproportionate share of NIC or storage interrupts — visible in /proc/interrupts and mpstat -P ALL — that core becomes a bottleneck while others sit partially idle. The fix is rebalancing IRQ affinity or tuning NIC interrupt coalescing, not adding more compute capacity.\n\nThe staff-level lesson is that CPU incidents are classification problems before they are capacity problems. The branches are: true compute saturation from workload growth, lock contention causing busy-wait with low useful work, memory-bound execution with low IPC and high cache misses, cgroup CPU throttling capping effective CPU, kernel or interrupt overhead from syscall-heavy paths or IRQ storms, and scheduler imbalance or NUMA migration overhead. Each branch has a different fix. Compute saturation responds to scaling. Lock contention responds to restructuring. Memory-bound execution responds to locality optimization. Throttling responds to limit adjustment. IRQ imbalance responds to affinity tuning. Strong responders classify first and fix second, because adding more cores to a spinlock problem just distributes the waste across more machines.",
+  "sections": [
+    {
+      "title": "Utilization Is Not Saturation",
+      "text": "High CPU means busy. Saturation means useful work cannot keep up — latency rises, throughput plateaus, or runnable tasks back up. High utilization with stable throughput is healthy.",
+      "startPercent": 0
+    },
+    {
+      "title": "Practical Saturation Thresholds",
+      "text": "85 percent sustained means no burst headroom. Run queue above core count means queueing. 2x core count means users feel it. One pinned core with no throughput means spin or busy-wait.",
+      "startPercent": 12
+    },
+    {
+      "title": "Profile What The CPU Is Actually Doing",
+      "text": "perf record and perf report show hot functions. If spin-lock or futex functions dominate while throughput is flat, the CPU is wasting cycles on contention, not useful computation.",
+      "startPercent": 24
+    },
+    {
+      "title": "IPC Separates Compute-Bound From Memory-Bound",
+      "text": "IPC below 1 with high cache misses means memory stalls — fix data locality. High IPC with maxed CPU means true compute demand — scale out. perf stat gives this answer in 20 seconds.",
+      "startPercent": 36
+    },
+    {
+      "title": "Cgroup Throttling Looks Like Saturation",
+      "text": "Kubernetes CPU limits throttle containers via cgroup bandwidth control. Rising nr_throttled and throttled_usec mean the process is runnable but not allowed to run. Adjust limits, not cluster size.",
+      "startPercent": 48
+    },
+    {
+      "title": "High System CPU Points To Kernel Or Syscall Overhead",
+      "text": "mpstat shows user versus system versus softirq split. High system percentage means syscall-heavy paths, futex contention, or I/O kernel overhead rather than application compute.",
+      "startPercent": 60
+    },
+    {
+      "title": "Lock Contention Gets Worse With Scaling",
+      "text": "perf lock reveals which locks have high wait times. Adding more threads to a contended lock increases contention. The fix is shorter critical sections, sharded state, or lock-free structures.",
+      "startPercent": 72
+    },
+    {
+      "title": "Classify First, Fix Second",
+      "text": "Compute, contention, memory stalls, throttling, IRQ imbalance, and scheduler overhead each need different fixes. Scaling solves only the first. Strong responders classify before they add capacity.",
+      "startPercent": 86
+    }
+  ]
+}

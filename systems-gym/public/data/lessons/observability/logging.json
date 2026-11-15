@@ -1,0 +1,26 @@
+{
+  "id": "observability-logging",
+  "topic": "observability",
+  "pageId": "observability/logging",
+  "pagePath": "observability/logging.md",
+  "title": "Logging",
+  "estimatedDuration": "6m",
+  "script": "Logs are high-fidelity event records with high cost. They are the best place for payload-rich forensic detail, but they are also the easiest observability signal to turn into a reliability and cost problem.\n\nThat is why logging needs schema, flow control, and retention policy. Structured fields make search and correlation possible. Bounded labels and context fields keep the pipeline queryable. Explicit buffering, sampling, and archival decisions keep the logging path from becoming a production incident when traffic spikes.\n\nThe key operational insight is that logging is a data pipeline. Applications emit, agents buffer and ship, backends index or chunk, and query systems fan out. Every stage can become a choke point. If downstream slows, you need to know which logs may drop and which must never drop.\n\nOperationally, good logging is less about maximal volume and more about high-value events that stay searchable and join cleanly to traces and metrics.",
+  "sections": [
+    {
+      "title": "Logs Are Valuable But Expensive",
+      "text": "Logging gives unmatched forensic detail, but it requires explicit cost and backpressure policy to stay safe at scale.",
+      "startPercent": 0
+    },
+    {
+      "title": "Structure Is Not Optional",
+      "text": "Fields such as trace IDs, service context, and bounded dimensions turn logs from text streams into useful operational evidence.",
+      "startPercent": 36
+    },
+    {
+      "title": "Treat Logging As A Pipeline",
+      "text": "Emitters, agents, aggregators, storage, and query layers all need reliability design because overload or label mistakes can break the whole system.",
+      "startPercent": 72
+    }
+  ]
+}

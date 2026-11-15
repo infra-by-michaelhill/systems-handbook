@@ -1,0 +1,67 @@
+{
+  "id": "distributed-systems/labs/quorum-read-write-lab",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/labs/quorum-read-write-lab",
+  "pagePath": "distributed-systems/labs/quorum-read-write-lab.md",
+  "title": "Lab: Quorum Reads and Writes",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "distributed-systems/consistency-models.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Quorum Reads and Writes\n\n**Type**: Hands-on Lab\n**Section**: distributed-systems/consistency-models.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Python 3.10+\n\n## Objective\n\nRun a tiny Python model of a replicated key-value system and observe how different `R` and `W` quorum settings affect stale reads under replica lag.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/distributed-systems/quorum\ncd ~/labs/distributed-systems/quorum\ncat > quorum_demo.py <<'EOF'\nreplicas = [\n    {\"value\": \"v0\", \"version\": 0},\n    {\"value\": \"v0\", \"version\": 0},\n    {\"value\": \"v0\", \"version\": 0},\n]\n\n\ndef write(value: str, w: int, lag_replica: int | None = None) -> None:\n    new_version = max(r[\"version\"] for r in replicas) + 1\n    acks = 0\n    for idx, replica in enumerate(replicas):\n        if idx == lag_replica:\n            continue\n        replica[\"value\"] = value\n        replica[\"version\"] = new_version\n        acks += 1\n        if acks == w:\n            break\n\n\ndef read(r: int):\n    seen = sorted(replicas, key=lambda x: x[\"version\"], reverse=True)[:r]\n    return seen[0]\n\n\nwrite(\"v1\", w=2, lag_replica=2)\nprint(\"replicas:\", replicas)\nprint(\"R=1:\", read(1))\nprint(\"R=2:\", read(2))\nEOF\npython3 quorum_demo.py\n```\n\n## Exercises\n\n### Exercise 1: Observe stale versus fresh reads\nRun the script as written.\n\nExpected shape:\n- one replica remains stale\n- `R=1` can return stale state depending on which replica is hit\n- `R=2` returns the highest observed version from the read set\n\n### Exercise 2: Change quorum choices\nEdit the script and try:\n- `write(\"v2\", w=1, lag_replica=1)`\n- `read(1)`\n- `read(2)`\n\nObserve how weaker write quorum increases stale-read risk.\n\n### Exercise 3: Explain overlap\nWrite down why `R + W > N` matters for seeing at least one up-to-date replica.\n\n## Validation\n- weaker `W` should increase divergence\n- stronger `R` should reduce stale-read risk at higher cost\n- the lab should make quorum overlap concrete rather than abstract\n\n## Teardown\n\n```bash\nrm -rf ~/labs/distributed-systems/quorum\n```\n\n## Discussion\nThis is intentionally small. The goal is to make quorum overlap operationally intuitive before those tradeoffs show up as real stale-read incidents.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-observe-stale-versus-fresh-reads",
+      "title": "Exercise 1: Observe stale versus fresh reads",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-change-quorum-choices",
+      "title": "Exercise 2: Change quorum choices",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-explain-overlap",
+      "title": "Exercise 3: Explain overlap",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

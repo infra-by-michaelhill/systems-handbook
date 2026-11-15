@@ -1,0 +1,117 @@
+{
+  "id": "release-engineering/labs/argo-canary-lab",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/labs/argo-canary-lab",
+  "pagePath": "release-engineering/labs/argo-canary-lab.md",
+  "title": "Lab: Argo Rollouts Canary with Prometheus Analysis",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "release-engineering/progressive-delivery.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Argo Rollouts Canary with Prometheus Analysis\n\n**Type**: Hands-on Lab\n**Section**: release-engineering/progressive-delivery.md\n**Difficulty**: Intermediate\n**Time**: 60–90 min\n**Requirements**: Kubernetes cluster (k3d or kind), kubectl, Argo Rollouts CLI, Helm\n\n## Objective\n\nDeploy a service using Argo Rollouts canary strategy. Configure an AnalysisTemplate backed by Prometheus metrics. Observe automatic rollback when the canary generates elevated error rates, and observe promotion when it is healthy. This gives you direct experience with the progressive delivery control loop.\n\n## Prerequisites\n\n### Tools\n\n```bash\n# kubectl\nkubectl version --client\n\n# Argo Rollouts kubectl plugin\ncurl -LO https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64\nchmod +x kubectl-argo-rollouts-linux-amd64\nsudo mv kubectl-argo-rollouts-linux-amd64 /usr/local/bin/kubectl-argo-rollouts\n\n# Helm\nhelm version\n```\n\n### Cluster setup (k3d)\n\n```bash\n# Create a local cluster with a load balancer port\nk3d cluster create canary-lab --port \"8080:80@loadbalancer\" --agents 2\n\n# Verify\nkubectl get nodes\n```\n\n### Prior Reading\n\n- [Progressive Delivery](../progressive-delivery.md) — AnalysisTemplate design, traffic splitting, failure modes\n\n## Setup\n\n```bash\nmkdir -p ~/labs/argo-canary && cd ~/labs/argo-canary\n```\n\n### Install Argo Rollouts\n\n```bash\nkubectl create namespace argo-rollouts\nkubectl apply -n argo-rollouts \\\n  -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml\n\n# Wait for controller to be ready\nkubectl rollout status deployment -n argo-rollouts argo-rollouts\n```\n\n### Install Prometheus (lightweight stack)\n\n```bash\nhelm repo add prometheus-community https://prometheus-community.github.io/helm-charts\nhelm repo update\n\nhelm install prometheus prometheus-community/kube-prometheus-stack \\\n  --namespace monitoring --create-namespace \\\n  --set grafana.enabled=false \\\n  --set alertmanager.enabled=false \\\n  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false\n\nkubectl rollout status deployment -n monitoring prometheus-kube-prometheus-operator\n```\n\n## Exercises\n\n### Exercise 1: Deploy the baseline application\n\nCreate a simple HTTP server that returns either 200 or 500 based on an environment variable:\n\n```bash\ncat > app.py << 'EOF'\nimport os, random\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\n\nERROR_RATE = float(os.environ.get(\"ERROR_RATE\", \"0.0\"))\nVERSION = os.environ.get(\"VERSION\", \"v1\")\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        if self.path == \"/health\":\n            self.send_response(200)\n            self.end_headers()\n            self.wfile.write(b\"ok\")\n            return\n        if random.random() < ERROR_RATE:\n            self.send_response(500)\n            self.end_headers()\n            self.wfile.write(f\"error (version={VERSION})\".encode())\n        else:\n            self.send_response(200)\n            self.end_headers()\n            self.wfile.write(f\"ok (version={VERSION})\".encode())\n\n    def log_message(self, format, *args):\n        pass  # suppress access logs\n\nHTTPServer((\"\", 8080), Handler).serve_forever()\nEOF\n\ncat > Dockerfile << 'EOF'\nFROM python:3.11-slim\nCOPY app.py /app.py\nCMD [\"python\", \"/app.py\"]\nEOF\n```\n\nBuild and load into k3d:\n```bash\ndocker build -t canary-app:v1 .\nk3d image import canary-app:v1 -c canary-lab\n```\n\nBuild v2 (elevated error rate to simulate a bad release):\n```bash\n# v2-bad: 30% error rate\ndocker build --build-arg ERROR_RATE=0.30 -t canary-app:v2-bad \\\n  --build-arg VERSION=v2-bad . \\\n  -f - << 'EOF'\nFROM python:3.11-slim\nCOPY app.py /app.py\nARG ERROR_RATE=0.0\nARG VERSION=v1\nENV ERROR_RATE=$ERROR_RATE\nENV VERSION=$VERSION\nCMD [\"python\", \"/app.py\"]\nEOF\n\n# v2-good: 0% error rate\ndocker build --build-arg ERROR_RATE=0.0 --build-arg VERSION=v2-good \\\n  -t canary-app:v2-good \\\n  -f - << 'EOF'\nFROM python:3.11-slim\nCOPY app.py /app.py\nARG ERROR_RATE=0.0\nARG VERSION=v1\nENV ERROR_RATE=$ERROR_RATE\nENV VERSION=$VERSION\nCMD [\"python\", \"/app.py\"]\nEOF\n\nk3d image import canary-app:v2-bad canary-app:v2-good -c canary-lab\n```\n\n### Exercise 2: Create the Rollout and Services\n\nArgo Rollouts requires two Services: stable and canary. The Rollout manages traffic by updating their selectors.\n\n```bash\ncat > rollout.yaml << 'EOF'\napiVersion: argoproj.io/v1alpha1\nkind: Rollout\nmetadata:\n  name: canary-app\nspec:\n  replicas: 5\n  selector:\n    matchLabels:\n      app: canary-app\n  template:\n    metadata:\n      labels:\n        app: canary-app\n    spec:\n      containers:\n        - name: app\n          image: canary-app:v1\n          imagePullPolicy: Never\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /health\n              port: 8080\n            initialDelaySeconds: 2\n            periodSeconds: 3\n  strategy:\n    canary:\n      stableService: canary-app-stable\n      canaryService: canary-app-canary\n      steps:\n        - setWeight: 20\n        - pause: {duration: 30s}\n        - analysis:\n            templates:\n              - templateName: error-rate-check\n            args:\n              - name: canary-service\n                value: canary-app-canary\n        - setWeight: 50\n        - pause: {duration: 30s}\n        - analysis:\n            templates:\n              - templateName: error-rate-check\n            args:\n              - name: canary-service\n                value: canary-app-canary\n        - setWeight: 100\nEOF\n\ncat > services.yaml << 'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: canary-app-stable\nspec:\n  selector:\n    app: canary-app\n  ports:\n    - port: 80\n      targetPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: canary-app-canary\nspec:\n  selector:\n    app: canary-app\n  ports:\n    - port: 80\n      targetPort: 8080\nEOF\n\nkubectl apply -f services.yaml\nkubectl apply -f rollout.yaml\n\n# Wait for initial deployment\nkubectl argo rollouts get rollout canary-app --watch\n# Ctrl-C when all pods are Running\n```\n\n### Exercise 3: Instrument with a ServiceMonitor and generate traffic\n\n```bash\ncat > servicemonitor.yaml << 'EOF'\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: canary-app\n  labels:\n    app: canary-app\nspec:\n  selector:\n    matchExpressions:\n      - key: app\n        operator: DoesNotExist    # match both stable and canary services by name\n  namespaceSelector:\n    matchNames:\n      - default\n  endpoints:\n    - port: http\n      path: /metrics\nEOF\n```\n\nSince our app doesn't expose Prometheus metrics natively, use a traffic generator that records metrics externally. Instead, we'll use Prometheus's ability to scrape the Kubernetes API for pod-level data, or simply simulate the analysis with a web provider.\n\nFor this lab, use the Prometheus `absent()` function approach: create an AnalysisTemplate that queries the HTTP probe success rate from the kubelet metrics:\n\n```bash\ncat > analysis-template.yaml << 'EOF'\napiVersion: argoproj.io/v1alpha1\nkind: AnalysisTemplate\nmetadata:\n  name: error-rate-check\nspec:\n  args:\n    - name: canary-service\n  metrics:\n    - name: error-rate\n      interval: 15s\n      count: 3\n      successCondition: result[0] < 0.15\n      failureCondition: result[0] >= 0.15\n      failureLimit: 1\n      provider:\n        web:\n          url: \"http://prometheus-kube-prometheus-prometheus.monitoring.svc:9090/api/v1/query\"\n          jsonPath: \"{$.data.result[0].value[1]}\"\n          headers:\n            - key: Content-Type\n              value: application/x-www-form-urlencoded\n          body: |\n            query=scalar(\n              sum(rate(kube_pod_container_status_restarts_total{\n                namespace=\"default\",\n                pod=~\"canary-app-.*\"\n              }[1m])) or vector(0)\n            )\nEOF\n```\n\nFor a simpler, working analysis approach — use a direct HTTP check against the canary service:\n\n```bash\ncat > analysis-template.yaml << 'EOF'\napiVersion: argoproj.io/v1alpha1\nkind: AnalysisTemplate\nmetadata:\n  name: error-rate-check\nspec:\n  args:\n    - name: canary-service\n  metrics:\n    - name: canary-health\n      interval: 15s\n      count: 4\n      successCondition: result == \"ok\"\n      failureLimit: 2\n      provider:\n        web:\n          url: \"http://{{args.canary-service}}.default.svc/health\"\n          jsonPath: \"{$}\"\nEOF\n\nkubectl apply -f analysis-template.yaml\n```\n\n### Exercise 4: Deploy the bad canary and observe rollback\n\n```bash\n# Start a watch in a second terminal\nkubectl argo rollouts get rollout canary-app --watch &\nWATCH_PID=$!\n\n# Deploy v2-bad (30% error rate)\nkubectl argo rollouts set image canary-app app=canary-app:v2-bad\n```\n\nObserve the progression:\n1. Weight shifts to 20% canary, 4 canary pods start\n2. 30-second pause elapses\n3. AnalysisRun starts — polls `/health` 4 times at 15-second intervals\n4. After 2 failures (`failureLimit: 2`), AnalysisRun marks as `Failed`\n5. Rollout aborts, canary weight returns to 0%, canary pods are removed\n\n```bash\n# Check AnalysisRun results\nkubectl get analysisrun\nkubectl describe analysisrun $(kubectl get analysisrun -o name | head -1)\n\n# Verify rollout is fully rolled back\nkubectl argo rollouts get rollout canary-app\n# Phase should be: Degraded (aborted) or returning to Healthy with v1 pods\n```\n\nExpected output from `kubectl argo rollouts get rollout canary-app`:\n```\nName:            canary-app\nNamespace:       default\nStatus:          ✖ Degraded\nMessage:         RolloutAborted: Rollout aborted update to revision 2\nStrategy:        Canary\n  Step:          2/6\n  SetWeight:     0\n  ActualWeight:  0\nImages:          canary-app:v1 (stable)\n                 canary-app:v2-bad (canary, unhealthy)\nReplicas:\n  Desired:       5\n  Current:       5\n  Updated:       0\n  Ready:         5\n  Available:     5\n```\n\n### Exercise 5: Deploy the good canary and observe promotion\n\n```bash\n# Retry with the good version\nkubectl argo rollouts set image canary-app app=canary-app:v2-good\n\n# Watch progression\nkubectl argo rollouts get rollout canary-app --watch\n```\n\nObserve:\n1. 20% canary weight — AnalysisRun passes (health check returns \"ok\")\n2. Weight advances to 50% — second AnalysisRun passes\n3. Weight advances to 100% — full promotion\n4. Stable version becomes v2-good, old ReplicaSet scaled to 0\n\n```bash\n# Verify the stable image is now v2-good\nkubectl argo rollouts get rollout canary-app\n# Status: Healthy\n# Images: canary-app:v2-good (stable)\n```\n\n### Exercise 6: Inspect the AnalysisRun history\n\n```bash\n# List all AnalysisRuns for this rollout\nkubectl get analysisrun -l rollouts-pod-template-hash\n\n# Show detailed metric results for a completed run\nkubectl describe analysisrun <name-of-successful-run>\n```\n\nExpected output shows per-metric results:\n```\nMetrics:\n  Name:             canary-health\n  Phase:            Successful\n  Measurements:\n    Phase:          Successful\n    Value:          ok\n    Started At:     2026-03-12T10:15:30Z\n    Finished At:    2026-03-12T10:15:31Z\n    ...\n```\n\n### Exercise 7: Manually abort and promote\n\n```bash\n# Deploy v2-bad again but intervene manually\nkubectl argo rollouts set image canary-app app=canary-app:v2-bad\n\n# Wait for the 20% weight step\nsleep 35\n\n# Manually abort (before analysis completes)\nkubectl argo rollouts abort canary-app\n\n# Verify\nkubectl argo rollouts get rollout canary-app\n# Phase: Degraded (manually aborted)\n\n# Retry with the good version\nkubectl argo rollouts set image canary-app app=canary-app:v2-good\n\n# When at 50% weight, manually promote all the way\nkubectl argo rollouts promote canary-app --full\n\n# Observe immediate jump to 100%\nkubectl argo rollouts get rollout canary-app --watch\n```\n\n## Validation\n\n```bash\npython3 - << 'EOF'\nimport subprocess, json, sys\n\n# Check that the rollout is in a healthy state with v2-good\nresult = subprocess.run(\n    [\"kubectl\", \"get\", \"rollout\", \"canary-app\", \"-o\", \"json\"],\n    capture_output=True, text=True\n)\n\nif result.returncode != 0:\n    print(\"FAIL: Could not get rollout\")\n    sys.exit(1)\n\nrollout = json.loads(result.stdout)\nphase = rollout.get(\"status\", {}).get(\"phase\", \"Unknown\")\nprint(f\"Rollout phase: {phase}\")\n\nif phase == \"Healthy\":\n    print(\"PASS: Rollout is healthy\")\nelse:\n    print(f\"WARN: Rollout phase is {phase} (expected Healthy)\")\n\n# Check that v2-good is the stable image\ncontainers = rollout.get(\"spec\", {}).get(\"template\", {}).get(\"spec\", {}).get(\"containers\", [])\nfor c in containers:\n    print(f\"Current image: {c['image']}\")\n    if \"v2-good\" in c[\"image\"]:\n        print(\"PASS: v2-good is the current stable image\")\n    else:\n        print(f\"INFO: Current image is {c['image']}\")\n\n# Count AnalysisRuns\nar_result = subprocess.run(\n    [\"kubectl\", \"get\", \"analysisrun\", \"--no-headers\"],\n    capture_output=True, text=True\n)\nar_count = len([l for l in ar_result.stdout.strip().splitlines() if l])\nprint(f\"Total AnalysisRuns created: {ar_count}\")\nif ar_count >= 2:\n    print(\"PASS: At least 2 AnalysisRuns were created (rollback + promotion)\")\nelse:\n    print(\"INFO: Fewer AnalysisRuns than expected; re-run exercises 4 and 5\")\nEOF\n```\n\nPass criteria:\n- Rollout phase: `Healthy`\n- Current image: `canary-app:v2-good`\n- At least 2 AnalysisRuns in history (one failed from v2-bad, at least one successful from v2-good)\n\n## Teardown\n\n```bash\nkill $WATCH_PID 2>/dev/null || true\nkubectl delete rollout canary-app\nkubectl delete svc canary-app-stable canary-app-canary\nkubectl delete analysistemplate error-rate-check\nkubectl delete analysisrun --all\nhelm uninstall prometheus -n monitoring\nkubectl delete namespace argo-rollouts monitoring\nk3d cluster delete canary-lab\ncd ~\nrm -rf ~/labs/argo-canary\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **Automated rollback halted the bad version at 20% blast radius.** v2-bad only reached 20% of traffic before the AnalysisRun detected failures and triggered rollback. The remaining 80% of traffic was never exposed to the broken version. This is the core value of progressive delivery.\n\n2. **The AnalysisRun is a first-class object.** You can inspect its metric results, failure reasons, and timing independently of the Rollout. This is critical for post-incident analysis: \"why did this canary pass?\" has a concrete, queryable answer.\n\n3. **Manual intervention works at any step.** Both `abort` and `promote --full` let you override the automated policy when circumstances require it (e.g., an incident in progress when you want to abort immediately, or a maintenance window when you want to promote without waiting).\n\n4. **The analysis template is the fragile part.** In this lab, the analysis used a simple `/health` check. In production, your analysis templates should query real error rates and latency distributions from Prometheus. A template that checks the wrong metric, uses the wrong label selector, or has too-loose thresholds will pass bad canaries. Validate templates against stable-vs-stable traffic before relying on them.\n\n**Production extension**: replace the `web` provider with a `prometheus` provider querying real HTTP error rate metrics from your service mesh (Istio's `istio_requests_total` with `response_code=~\"5..\"` labels). The baseline-relative query pattern shown in progressive-delivery.md is the production-grade version of what this lab demonstrates.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "tools",
+      "title": "Tools",
+      "level": 3
+    },
+    {
+      "id": "cluster-setup-k3d",
+      "title": "Cluster setup (k3d)",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "install-argo-rollouts",
+      "title": "Install Argo Rollouts",
+      "level": 3
+    },
+    {
+      "id": "install-prometheus-lightweight-stack",
+      "title": "Install Prometheus (lightweight stack)",
+      "level": 3
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-deploy-the-baseline-application",
+      "title": "Exercise 1: Deploy the baseline application",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-create-the-rollout-and-services",
+      "title": "Exercise 2: Create the Rollout and Services",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-instrument-with-a-servicemonitor-and-generate-traffic",
+      "title": "Exercise 3: Instrument with a ServiceMonitor and generate traffic",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-deploy-the-bad-canary-and-observe-rollback",
+      "title": "Exercise 4: Deploy the bad canary and observe rollback",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-deploy-the-good-canary-and-observe-promotion",
+      "title": "Exercise 5: Deploy the good canary and observe promotion",
+      "level": 3
+    },
+    {
+      "id": "exercise-6-inspect-the-analysisrun-history",
+      "title": "Exercise 6: Inspect the AnalysisRun history",
+      "level": 3
+    },
+    {
+      "id": "exercise-7-manually-abort-and-promote",
+      "title": "Exercise 7: Manually abort and promote",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

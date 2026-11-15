@@ -1,0 +1,136 @@
+{
+  "id": "observability/alerting",
+  "topic": "observability",
+  "pageId": "observability/alerting",
+  "pagePath": "observability/alerting.md",
+  "title": "fast burn example expression skeleton",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "observability/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why is \"CPU > 80%\" usually a poor paging alert, and what user-impact signal should replace it?",
+    "How do you design burn-rate alerts that catch both fast outages and slow degradation without creating noise?",
+    "During host failure storms, how do Alertmanager grouping/inhibition prevent paging floods?",
+    "How do you detect when inhibition or silence rules are suppressing critical alerts incorrectly?",
+    "What routing-label model scales for multi-team ownership without misrouting pages?",
+    "How do you alert on telemetry pipeline failure itself (dead man's switch) rather than only service metrics?",
+    "Which measurable signals quantify alert fatigue and prove improvements after policy changes?",
+    "How do you enforce that every page has a required runbook and clear actionability?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Why is \"CPU > 80%\" usually a poor paging alert, and what user-impact signal should replace it?\n2. How do you design burn-rate alerts that catch both fast outages and slow degradation without creating noise?\n3. During host failure storms, how do Alertmanager grouping/inhibition prevent paging floods?\n4. How do you detect when inhibition or silence rules are suppressing critical alerts incorrectly?\n5. What routing-label model scales for multi-team ownership without misrouting pages?\n6. How do you alert on telemetry pipeline failure itself (dead man's switch) rather than only service metrics?\n7. Which measurable signals quantify alert fatigue and prove improvements after policy changes?\n8. How do you enforce that every page has a required runbook and clear actionability?\n\n## Mental Model\nAn alert is a decision to interrupt humans.\n\n- Page alerts: immediate user-impact and immediate action required.\n- Ticket alerts: degraded state requiring planned response.\n- Informational signals: no interrupt path.\n\nAlert quality is a systems property of:\n\n1. Signal correctness.\n2. Rule semantics.\n3. Routing and suppression logic.\n4. Human response capability.\n\nIf an alert fires repeatedly without action, the alert is defective.\n\n## Control Flow / Architecture\n### Alert pipeline\n1. Metrics/rules evaluated in alert engine (Prometheus rule groups).\n2. Firing alerts sent to Alertmanager.\n3. Alertmanager applies grouping, inhibition, silence, and routing tree.\n4. Notifications delivered to pager/chat/ticket endpoints.\n5. Incident response and runbook execution.\n\n### Alertmanager core controls\n- Routing tree:\n  - Match labels and choose receiver.\n- Grouping:\n  - Coalesce related alerts to reduce notification storms.\n- Inhibition:\n  - Suppress dependent alerts when parent/root-cause alert is active.\n- Silences:\n  - Temporary operator-controlled suppression with expiry.\n\n## Internal Mechanics\n### Symptom-first design\nPrefer direct user-impact symptoms:\n\n- Availability SLI violations.\n- High error-budget burn.\n- Significant latency SLO breach.\n\nCause metrics (CPU, memory, queue) are supporting diagnostics, not page triggers by default.\n\n### Alert taxonomy and routing\n- `severity=page`:\n  - On-call pager path.\n- `severity=ticket`:\n  - Issue tracker + business-hours queue.\n- `severity=info`:\n  - Dashboard/log-only.\n\nMulti-team routing requires stable ownership labels (`team`, `service`, `tier`, `environment`).\n\n### Burn-rate alert math\nGiven SLO target and window, burn rate is:\n\n- `burn_rate = observed_error_rate / allowed_error_rate`\n\n**Deriving the threshold multiplier:**\n\nFor a 99.9% SLO over 30 days, the total allowed error budget is `0.1% × 30d = 43.2 minutes`. If you want an alert to fire when the budget will be exhausted in under 1 hour at the current burn rate:\n\n```\n1h / (30d × 24h/d) = 1 / 720 = ~0.14% of budget per hour consumed\nRequired burn rate = 1h / (allowed budget in hours)\nAllowed budget in hours = 30 × 24 × 0.001 = 0.72h\nThreshold = 1h / 0.72h ≈ 1.4× → but this fires only when 1h of budget remains\n```\n\nThe Google SRE approach targets alerting when **2% of 30-day budget is consumed in 1 hour** (implying exhaustion in ~50 hours at current rate):\n\n```\nbudget_fraction_per_hour = 0.001 / (30 × 24) ≈ 1.39e-6\nburn_rate_threshold = 0.02 / 1 hour × (30d / 0.001) = 14.4\n```\n\nSo **14.4×** means: the service is burning errors 14.4 times faster than allowed. At that rate, a full 30-day budget exhausts in `30d / 14.4 ≈ 2.1 days`. This is the fast-burn alert threshold; it catches outages that would exhaust the budget within ~50 hours.\n\nFor slow-burn (catch gradual degradation), a common second tier uses **6×** burn rate over a 6-hour window — fires when budget will be gone in ~5 days.\n\nTo adapt for a different SLO or window:\n```\nthreshold = (alert_coverage_fraction) / (window_hours × allowed_error_rate / total_hours)\n```\n\nMultiwindow strategy:\n\n- Short window catches fast burns (high sensitivity, higher noise).\n- Longer window catches sustained slower burns (lower noise, slower detection).\n- Require **both** windows to fire simultaneously to reduce false positives.\n\nExample pairings:\n\n- Fast burn: 5m + 1h windows at 14.4× threshold.\n- Slow burn: 30m + 6h windows at 6× threshold.\n\n### Dead man's switch\nAlert on absence of expected signals:\n\n- Missing heartbeat metric.\n- Missing scrape target.\n- Missing rule-evaluation output.\n\nPromQL pattern:\n\n```promql\nabsent(up{job=\"critical-service\"} == 1)\n```\n\nThis detects pipeline blindness where threshold alerts cannot fire because data stopped arriving.\n\n### Alert testing and governance\n- Rule unit tests (`promtool test rules`).\n- Mandatory runbook annotation.\n- Ownership label enforcement.\n- Post-incident alert review: signal quality and response outcome.\n\n### Alert fatigue mechanics\nCommon causes:\n\n- Threshold alerts without context windows.\n- Missing grouping/inhibition.\n- Duplicate alerts across layered systems.\n- Ambiguous ownership and no runbook.\n\nTrack:\n\n- Alerts per shift.\n- Page-to-action ratio.\n- Acknowledgement latency.\n- Suppression/silence volume.\n\n## Operational Relevance\n- Alerting is part of reliability budget: noisy systems consume engineer attention and reduce incident response quality.\n- Burn-rate based paging aligns alerts with SLO economics.\n- Proper routing and suppression prevents incident storms during correlated failures.\n\nExample alert rule sketch (burn-rate style):\n\n```promql\n# fast burn example expression skeleton\n(\n  rate(request_errors_total[5m]) / rate(request_total[5m])\n) > (14.4 * allowed_error_rate)\nand\n(\n  rate(request_errors_total[1h]) / rate(request_total[1h])\n) > (14.4 * allowed_error_rate)\n```\n\n## Debugging / Failure Scenarios\n### Scenario: noisy 3am CPU pages with no action\nFix path:\n\n1. Reclassify as ticket or remove.\n2. Replace with user-impact symptom alert.\n3. Attach runbook and escalation policy.\n\n### Scenario: notification storm after infra failure\nActions:\n\n- Verify grouping keys include failure domain (cluster/region/service).\n- Add inhibition from root-cause alerts to child symptom alerts.\n- Tune repeat intervals and grouping delays.\n\n### Scenario: critical alert suppressed unexpectedly\nActions:\n\n1. Inspect active silences and inhibition matches.\n2. Validate label overlap logic.\n3. Add meta-alert for high-value alert suppression conditions.\n\n### Scenario: alerts stop entirely\nLikely cause:\n\n- Rule engine or pipeline outage.\n\nActions:\n\n- Dead man's switch should page.\n- Verify alert evaluation timestamps and Alertmanager health.\n\n## Observability\nObserve alerting system health:\n\n- Rule evaluation duration/error rate.\n- Number of firing alerts by severity/team.\n- Alertmanager notification success/failure by receiver.\n- Grouping and inhibition hit rates.\n- Silence count and age distribution.\n- Page-to-action ratio and ack latency.\n\nExample checks:\n\n```promql\nrate(alertmanager_notifications_failed_total[5m])\nrate(prometheus_rule_evaluation_failures_total[5m])\n```\n\n## References\n- Prometheus alerting and rule docs.\n- Alertmanager documentation.\n- Google SRE book (alerting and incident response chapters).\n- Rob Ewaschuk, \"My Philosophy on Alerting\".\n- Turnbull, \"The Art of Monitoring\".\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from fast burn example expression skeleton on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where fast burn example expression skeleton is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where fast burn example expression skeleton is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "alert-pipeline",
+      "title": "Alert pipeline",
+      "level": 3
+    },
+    {
+      "id": "alertmanager-core-controls",
+      "title": "Alertmanager core controls",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "symptom-first-design",
+      "title": "Symptom-first design",
+      "level": 3
+    },
+    {
+      "id": "alert-taxonomy-and-routing",
+      "title": "Alert taxonomy and routing",
+      "level": 3
+    },
+    {
+      "id": "burn-rate-alert-math",
+      "title": "Burn-rate alert math",
+      "level": 3
+    },
+    {
+      "id": "dead-mans-switch",
+      "title": "Dead man's switch",
+      "level": 3
+    },
+    {
+      "id": "alert-testing-and-governance",
+      "title": "Alert testing and governance",
+      "level": 3
+    },
+    {
+      "id": "alert-fatigue-mechanics",
+      "title": "Alert fatigue mechanics",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-noisy-3am-cpu-pages-with-no-action",
+      "title": "Scenario: noisy 3am CPU pages with no action",
+      "level": 3
+    },
+    {
+      "id": "scenario-notification-storm-after-infra-failure",
+      "title": "Scenario: notification storm after infra failure",
+      "level": 3
+    },
+    {
+      "id": "scenario-critical-alert-suppressed-unexpectedly",
+      "title": "Scenario: critical alert suppressed unexpectedly",
+      "level": 3
+    },
+    {
+      "id": "scenario-alerts-stop-entirely",
+      "title": "Scenario: alerts stop entirely",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

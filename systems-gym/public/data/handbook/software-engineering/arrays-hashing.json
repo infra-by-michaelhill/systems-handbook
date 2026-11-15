@@ -1,0 +1,121 @@
+{
+  "id": "software-engineering/arrays-hashing",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/arrays-hashing",
+  "pagePath": "software-engineering/arrays-hashing.md",
+  "title": "Arrays, Lists, and Hashing",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why does the complement-map pattern solve two-sum style problems in linear time?",
+    "When is a `set` enough, and when do you need a `dict`?",
+    "When should you keep data in a list and when should you normalize or index it first?",
+    "What invariant makes a sliding window correct?",
+    "Why do prefix sums work for contiguous-range queries?",
+    "When does sorting simplify a problem more than trying to maintain complex online state?",
+    "What edge cases commonly break grouping and counting solutions?",
+    "How do you reason about memory growth for counting-heavy solutions?"
+  ],
+  "rawMarkdown": "# Arrays, Lists, and Hashing\n\n## Key Questions\n1. Why does the complement-map pattern solve two-sum style problems in linear time?\n2. When is a `set` enough, and when do you need a `dict`?\n3. When should you keep data in a list and when should you normalize or index it first?\n4. What invariant makes a sliding window correct?\n5. Why do prefix sums work for contiguous-range queries?\n6. When does sorting simplify a problem more than trying to maintain complex online state?\n7. What edge cases commonly break grouping and counting solutions?\n8. How do you reason about memory growth for counting-heavy solutions?\n\n## Mental Model\nMost day-to-day DSA work in Python reduces to one of four shapes:\n\n- direct lookup with a hash map or set\n- moving boundaries with two pointers or a window\n- cumulative state with prefix sums\n- normalization by sorting\n\nThe fastest path to a correct solution is to name the invariant before writing the loop. If you cannot state what the dictionary stores or what the window guarantees, the implementation is usually not ready.\n\n## Control Flow / Architecture\n### Common solution flow\n1. Identify whether order matters.\n2. Decide whether lookup, windowing, accumulation, or sorting is the core move.\n3. Define the state representation precisely.\n4. Update state in one direction only unless the algorithm explicitly needs shrink logic.\n5. Validate against duplicates, empty input, negative values, and off-by-one boundaries.\n\n### Python container roles\n- `list`:\n  - ordered sequence and dynamic array\n  - `append` and end-pop are amortized `O(1)`, but middle insert/delete and `pop(0)` are `O(n)`\n- `dict`:\n  - lookup table, counter, grouping structure\n  - average lookup and insert are effectively `O(1)` for normal workloads\n- `set`:\n  - membership, deduplication, visited-state tracking\n  - membership is usually `O(1)`, which is why it changes brute-force scans so often\n- `defaultdict` and `Counter`:\n  - cleaner specialized dictionary patterns\n\n## Internal Mechanics\n### Hash map patterns\nThe central question is always: what does the map mean?\n\nIn CPython, dictionaries resize before they get too full, so practical load stays well below `100%` occupancy. A useful operator instinct is: dictionaries buy average `O(1)` lookups by spending extra memory, and adversarial collision patterns can still degrade that story badly.\n\nExamples:\n\n- `value -> index` for complement lookup\n- `item -> count` for frequency analysis\n- `prefix_sum -> occurrences` for subarray counting\n- `key -> list[values]` for grouping\n\n```python\ndef two_sum(nums: list[int], target: int) -> tuple[int, int] | None:\n    seen: dict[int, int] = {}\n    for i, value in enumerate(nums):\n        need = target - value\n        if need in seen:\n            return seen[need], i\n        seen[value] = i\n    return None\n```\n\nIf the map meaning is vague, bugs usually appear around duplicates or update order.\n\nCommon bug patterns:\n- sliding-window off-by-one around `right - left + 1`\n- updating the map before consuming the current state\n- mutating a dictionary or set while iterating it\n\n### Sliding windows\nSliding-window code should have an explicit invalid-state rule.\n\n```python\ndef longest_unique_substring(s: str) -> int:\n    last_seen: dict[str, int] = {}\n    left = 0\n    best = 0\n    for right, ch in enumerate(s):\n        if ch in last_seen and last_seen[ch] >= left:\n            left = last_seen[ch] + 1\n        last_seen[ch] = right\n        best = max(best, right - left + 1)\n    return best\n```\n\nThis works because the window invariant is: `s[left:right+1]` contains no repeated characters.\n\n### Prefix sums\nPrefix sums convert repeated range work into subtraction.\n\n```python\ndef build_prefix(nums: list[int]) -> list[int]:\n    prefix = [0]\n    for value in nums:\n        prefix.append(prefix[-1] + value)\n    return prefix\n\n\ndef range_sum(prefix: list[int], left: int, right: int) -> int:\n    return prefix[right + 1] - prefix[left]\n```\n\nFor subarray-sum counting, the dictionary tracks how many times each prefix total has appeared so far.\n\n### Sorting as a simplifier\nSorting changes the problem shape:\n\n- duplicates become adjacent\n- intervals can be merged linearly\n- two-pointer scans become possible\n- grouping often becomes easier to reason about\n\nDo not overvalue linear time if the resulting code is fragile. A clean `O(n log n)` solution is often the right engineering choice.\n\nDecision boundary:\n- keep data in a list when order and sequential scans matter\n- add a set when the bottleneck is membership or deduplication\n- add a dictionary when you need key-to-state lookup, counts, or grouping\n\n## Operational Relevance\n- Hashing and array patterns are not just interview toys. They show up in log parsing, deduplication, inventory diffs, grouping metrics, and stream filters.\n- Sliding-window reasoning appears in rate limiting, rolling analysis, and bounded-memory stream processing.\n- Prefix sums and cumulative counts are useful for capacity accounting and interval overlap analysis.\n\n## Debugging / Failure Scenarios\n### Scenario: a correct-looking window misses cases\nCheck:\n\n- whether the left bound is updated before recording the answer\n- whether duplicates are handled relative to the current left bound\n- whether negative numbers invalidate the assumed monotonic behavior\n\n### Scenario: subarray counting is off by one\nCheck:\n\n- whether the prefix map started with `{0: 1}`\n- whether the map is updated after using the current prefix, not before\n\n### Scenario: grouping output is unstable\nCheck:\n\n- whether ordering matters to callers\n- whether normalization is deterministic\n- whether mutable values are shared accidentally across keys\n\n## Observability\nUseful counters for array/hash-heavy tools:\n\n- items read\n- groups created\n- duplicate count\n- dropped records by reason\n- peak dictionary size for large runs\n\nThese metrics make data-shape bugs obvious long before correctness complaints arrive.\n\n## References\n- Python documentation: `dict`, `set`, `collections`\n- Ramalho, \"Fluent Python\"\n- Standard algorithms texts focused on invariants and complexity\n\n## Labs\n- [Arrays, Dicts, and Sets](./labs/array-dict-set-lab.md)\n- [Sorting, Intervals, and Greedy](./labs/sorting-intervals-greedy-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "common-solution-flow",
+      "title": "Common solution flow",
+      "level": 3
+    },
+    {
+      "id": "python-container-roles",
+      "title": "Python container roles",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "hash-map-patterns",
+      "title": "Hash map patterns",
+      "level": 3
+    },
+    {
+      "id": "sliding-windows",
+      "title": "Sliding windows",
+      "level": 3
+    },
+    {
+      "id": "prefix-sums",
+      "title": "Prefix sums",
+      "level": 3
+    },
+    {
+      "id": "sorting-as-a-simplifier",
+      "title": "Sorting as a simplifier",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-a-correct-looking-window-misses-cases",
+      "title": "Scenario: a correct-looking window misses cases",
+      "level": 3
+    },
+    {
+      "id": "scenario-subarray-counting-is-off-by-one",
+      "title": "Scenario: subarray counting is off by one",
+      "level": 3
+    },
+    {
+      "id": "scenario-grouping-output-is-unstable",
+      "title": "Scenario: grouping output is unstable",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

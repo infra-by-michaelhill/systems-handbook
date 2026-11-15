@@ -1,0 +1,148 @@
+{
+  "id": "data-systems/kafka",
+  "topic": "data-systems",
+  "pageId": "data-systems/kafka",
+  "pagePath": "data-systems/kafka.md",
+  "title": "kafka",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "Consumer lag is growing while producer throughput stays flat. How do you tell whether the root cause is dead consumers, slow processing, partition skew, or broker trouble?",
+    "Why are partitions the unit of both ordering and parallelism?",
+    "What exactly does `acks=all` protect you from, and what failure still breaks writes if ISR shrinks too far?",
+    "How do consumer-group rebalances create visible pauses even when brokers are healthy?",
+    "When does log compaction change a topic from \"event history\" into \"latest state per key\"?",
+    "What happens operationally when a broker disk fills up?",
+    "Why can adding more consumers stop helping once consumer count exceeds partition count?",
+    "How do batching and compression trade latency for throughput on the producer side?",
+    "What does idempotent production solve, and what does it not solve by itself?",
+    "How do you distinguish durable messaging from exactly-once application semantics?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Consumer lag is growing while producer throughput stays flat. How do you tell whether the root cause is dead consumers, slow processing, partition skew, or broker trouble?\n2. Why are partitions the unit of both ordering and parallelism?\n3. What exactly does `acks=all` protect you from, and what failure still breaks writes if ISR shrinks too far?\n4. How do consumer-group rebalances create visible pauses even when brokers are healthy?\n5. When does log compaction change a topic from \"event history\" into \"latest state per key\"?\n6. What happens operationally when a broker disk fills up?\n7. Why can adding more consumers stop helping once consumer count exceeds partition count?\n8. How do batching and compression trade latency for throughput on the producer side?\n9. What does idempotent production solve, and what does it not solve by itself?\n10. How do you distinguish durable messaging from exactly-once application semantics?\n\n## Mental Model\nKafka is a replicated append-only log partitioned for scale.\n\nIts core operational truths are:\n\n- ordering exists only within a partition\n- durability depends on leader plus ISR policy\n- consumers own their own pace through offsets\n- rebalances and storage pressure are normal parts of steady-state operations\n\nMost Kafka incidents are not mysterious. They are visibility problems around partition ownership, ISR health, offset progress, or disk capacity.\n\n## Control Flow / Architecture\n### Produce path\n1. Producer picks partition by key or partitioner.\n2. Request goes to current partition leader.\n3. Leader appends record to local log.\n4. Followers replicate from leader.\n5. Leader acknowledges according to `acks` and ISR policy.\n\n### Consume path\n1. Consumer group coordinator assigns partitions to group members.\n2. Each consumer reads its assigned partitions in order.\n3. Application processes records.\n4. Offsets are committed explicitly or automatically.\n5. On consumer join/leave/failure, group rebalances.\n\n### Retention path\n- standard retention:\n  - log kept by time or size regardless of consumption\n- compacted retention:\n  - latest value per key retained, older superseded records eventually removed\n\n## Internal Mechanics\n### Topics, partitions, and leaders\nEach partition is an ordered log on one leader broker with zero or more followers.\n\nOperational consequences:\n\n- total topic throughput usually scales by partition count\n- one hot partition can bottleneck an otherwise healthy topic\n- consumer parallelism is bounded by partition count\n\nCapacity shorthand that matters in reviews:\n\n- if `100` partitions each sustain `10 MB/s`, the brokers behind that topic are collectively carrying about `1 GB/s` of log traffic before replication multiplies the storage and network cost\n\n### ISR and write durability\nISR is the set of replicas considered sufficiently caught up with the leader.\n\nImportant configurations:\n\n- `acks=0`:\n  - producer does not wait for broker confirmation\n- `acks=1`:\n  - leader-only acknowledgement\n- `acks=all`:\n  - leader waits per durability policy\n- `min.insync.replicas`:\n  - minimum ISR members required to accept writes when producer uses `acks=all`\n\nThis is the common durable pattern:\n\n- `acks=all`\n- replication factor at least 3\n- `min.insync.replicas=2`\n\nIf ISR shrinks below the minimum, writes fail rather than silently degrading durability.\n\n### Consumer groups and rebalancing\nKafka assigns each partition in a group to exactly one consumer at a time.\n\nImplications:\n\n- 12 partitions, 6 consumers:\n  - typically 2 partitions per consumer\n- 12 partitions, 13 consumers:\n  - one consumer sits idle\n\nRebalances happen when:\n\n- consumers join\n- consumers leave or time out\n- topic partition count changes\n\nEven cooperative rebalancing only reduces disruption; it does not eliminate ownership churn.\n\nIn real fleets, a rebalance pause on the order of `5-30 seconds` is common enough that it should be treated as a visible latency event, not just a control-plane detail.\n\n### Offsets and delivery semantics\nOffsets represent consumer progress, not producer durability.\n\nCommon modes:\n\n- at-most-once:\n  - commit before processing, risk loss\n- at-least-once:\n  - process then commit, risk duplicates on retry\n- exactly-once pipeline:\n  - requires idempotent and transactional coordination, not just a marketing checkbox\n\nMany systems that say \"exactly once\" actually mean \"at least once plus dedupe downstream.\"\n\n### Log compaction\nCompaction retains the latest record per key and eventually discards older superseded values.\n\nUse cases:\n\n- changelog topics\n- state recovery\n- configuration streams\n\nCompacted topics are not full event history. They are latest-state history with partial temporal retention.\n\n### Producer throughput controls\nKey knobs:\n\n- `batch.size`\n- `linger.ms`\n- `compression.type`\n- `enable.idempotence`\n\nLarger batches and nonzero linger improve throughput by amortizing network and broker overhead. They can also increase end-to-end latency and burstiness.\n\nCompression reduces network and disk pressure at CPU cost. In practice it often improves overall throughput.\n\n### Common failure modes\n- under-replicated partitions:\n  - durability reduced or writes blocked depending on config\n- consumer lag:\n  - processing behind production\n- leader election:\n  - temporary partition unavailability or error spikes\n- disk full:\n  - brokers stop accepting writes reliably and partitions may go offline\n- rebalance storms:\n  - consumers repeatedly pause and resume without making progress\n\nKafka is healthy when data movement, storage, and ownership all converge. Any one of those can stall independently.\n\n## Operational Relevance\n- Kafka capacity planning is partition and disk planning as much as CPU planning.\n- Write durability is an explicit config choice, not a default assumption.\n- Consumer lag is only useful when paired with partition ownership and consumer health.\n- Rebalances are a latency event:\n  - they pause useful work even if no hardware failed.\n\nUseful commands:\n\n```bash\nkafka-topics.sh --bootstrap-server localhost:9092 --describe --topic my-topic\nkafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group my-group\nkafka-configs.sh --bootstrap-server localhost:9092 --describe --entity-type topics --entity-name my-topic\nkafka-log-dirs.sh --bootstrap-server localhost:9092 --describe --topic-list my-topic\n```\n\n## Debugging / Failure Scenarios\n### Scenario: lag grows for two hours, producer rate stable\nMost likely causes:\n\n1. one or more consumers died and partitions were not effectively recovered\n2. consumers are alive but processing slower than ingress\n3. partition skew created one hot partition\n4. broker or disk issue throttled fetch or produce path\n\nDistinguish them by:\n\n- lag distribution across partitions\n- group membership and state\n- consumer processing metrics\n- broker health and ISR status\n\nConcrete failure signature:\n\n- if one partition owns most of the lag while others stay healthy, suspect key skew or one poisoned partition path before you add more consumers.\n\n### Scenario: `acks=all`, `min.insync.replicas=2`, one of three replicas fails\nWith one replica failed:\n\n- ISR may still be 2\n- producers can continue writing\n\nWith two replicas failed:\n\n- ISR falls below 2\n- writes with `acks=all` fail\n\nThat is the intended tradeoff: fail writes rather than pretend durability exists when it does not.\n\n### Scenario: adding a 7th consumer to a 12-partition topic with 6 consumers\nResult:\n\n- work redistributes\n- some consumers may move from 2 partitions to 1 or 2\n- total parallelism ceiling remains 12 partitions\n\nAdding consumers only helps while there are partitions left to own and enough downstream capacity to process them.\n\n### Scenario: broker disk fills\nSymptoms:\n\n- produce errors and timeouts\n- replica fetch failures\n- partitions under-replicated or offline\n- consumer lag rises because ingress/replication is impaired\n\nImmediate response:\n\n1. stop uncontrolled producer pressure if possible\n2. free space or expand storage\n3. move partitions or reduce retention safely\n4. verify cluster health before restoring full traffic\n\n## Observability\n- Partition and replication health:\n  - under-replicated partitions\n  - offline partitions\n  - leader election count\n- Producer path:\n  - request latency\n  - record send rate\n  - retries and error rate\n- Consumer path:\n  - lag by partition and group\n  - rebalance count and duration\n  - commit latency\n- Broker storage:\n  - disk used percent\n  - segment count\n  - flush and page-cache pressure\n\nHigh-signal derived metrics:\n\n- effective durability risk:\n  - partitions with ISR below target\n- useless rebalances:\n  - rebalance count without membership change or throughput gain\n- lag shape:\n  - subset-of-partitions lag vs all-partitions lag\n- broker durability pressure:\n  - partitions with shrinking ISR or rising under-replicated-partition count\n\n## References\n- Kafka design overview: https://kafka.apache.org/documentation/#design\n- Topic configuration including `min.insync.replicas`: https://kafka.apache.org/documentation/#topicconfigs\n- Producer configuration: https://kafka.apache.org/documentation/#producerconfigs\n- Consumer configuration: https://kafka.apache.org/documentation/#consumerconfigs\n- Log compaction: https://kafka.apache.org/documentation/#compaction\n- *Kafka: The Definitive Guide*.\n\n## Labs\n**Hands-on Lab**\nCreate a topic with multiple partitions, then vary consumer count and show how ownership, lag, and idle consumers change as group membership crosses the partition count.\n\nValidation criteria:\n- You can predict which consumers will be idle at each group size.\n- You can explain lag growth shape by partition assignment.\n\n**Incident Drill**\nRun the section-local Kafka consumer lag drill and distinguish a dead consumer from uniformly slow consumers using lag distribution and group state.\n\n**Design Prompt**\nDesign a Kafka-backed training data pipeline that needs durable ingestion, replay for debugging, and per-tenant isolation. Choose partition count, retention mode, producer durability settings, and consumer scaling policy.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "produce-path",
+      "title": "Produce path",
+      "level": 3
+    },
+    {
+      "id": "consume-path",
+      "title": "Consume path",
+      "level": 3
+    },
+    {
+      "id": "retention-path",
+      "title": "Retention path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "topics-partitions-and-leaders",
+      "title": "Topics, partitions, and leaders",
+      "level": 3
+    },
+    {
+      "id": "isr-and-write-durability",
+      "title": "ISR and write durability",
+      "level": 3
+    },
+    {
+      "id": "consumer-groups-and-rebalancing",
+      "title": "Consumer groups and rebalancing",
+      "level": 3
+    },
+    {
+      "id": "offsets-and-delivery-semantics",
+      "title": "Offsets and delivery semantics",
+      "level": 3
+    },
+    {
+      "id": "log-compaction",
+      "title": "Log compaction",
+      "level": 3
+    },
+    {
+      "id": "producer-throughput-controls",
+      "title": "Producer throughput controls",
+      "level": 3
+    },
+    {
+      "id": "common-failure-modes",
+      "title": "Common failure modes",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-lag-grows-for-two-hours-producer-rate-stable",
+      "title": "Scenario: lag grows for two hours, producer rate stable",
+      "level": 3
+    },
+    {
+      "id": "scenario-acksall-mininsyncreplicas2-one-of-three-replicas-fails",
+      "title": "Scenario: `acks=all`, `min.insync.replicas=2`, one of three replicas fails",
+      "level": 3
+    },
+    {
+      "id": "scenario-adding-a-7th-consumer-to-a-12-partition-topic-with-6-consumers",
+      "title": "Scenario: adding a 7th consumer to a 12-partition topic with 6 consumers",
+      "level": 3
+    },
+    {
+      "id": "scenario-broker-disk-fills",
+      "title": "Scenario: broker disk fills",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "linux-index",
+  "topic": "linux",
+  "pageId": "linux/index",
+  "pagePath": "linux/index.md",
+  "title": "Linux Index",
+  "estimatedDuration": "4m",
+  "script": "This page is the map for the Linux section. Its job is to route you from a symptom or design question to the subsystem page that explains the mechanism behind it.\n\nStart with foundations if you need the broad model. Then branch by domain: processes and scheduler for execution behavior, memory management for page and allocation issues, filesystems and I O for storage paths, networking for packet and socket behavior, systemd for service lifecycle, and timekeeping for clocks and deadlines.\n\nUse the index as a navigation tool. The fastest way to learn Linux well is to move from the current bottleneck or failure class into the page that makes that branch concrete.",
+  "sections": [
+    {
+      "title": "Use This As A Map",
+      "text": "The Linux index exists to guide you toward the subsystem page that matches the problem you are trying to understand.",
+      "startPercent": 0
+    },
+    {
+      "title": "Navigate By Failure Class",
+      "text": "Choose the next page based on whether the current issue is execution, memory, I O, network, isolation, timing, or lifecycle related.",
+      "startPercent": 50
+    }
+  ]
+}

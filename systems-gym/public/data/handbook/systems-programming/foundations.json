@@ -1,0 +1,143 @@
+{
+  "id": "systems-programming/foundations",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/foundations",
+  "pagePath": "systems-programming/foundations.md",
+  "title": "Undefined behavior checks",
+  "type": "handbook",
+  "tier": "core",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [],
+  "keyQuestions": [
+    "A C binary behaves differently under `-O0` and `-O2`. How do you prove this is undefined behavior instead of a compiler bug?",
+    "What does `volatile` guarantee in C, and why is it insufficient for cross-thread synchronization?",
+    "Which `std::atomic` ordering is minimal for a producer/consumer handoff, and when is `seq_cst` necessary?",
+    "A shared object upgrade broke an old executable without recompilation. Which ABI compatibility surfaces do you check first?",
+    "How does `LD_PRELOAD` interpose symbols, and what production incidents can it cause or help debug?",
+    "Why can a huge zero-initialized global barely change binary size but still consume runtime memory?",
+    "C code cannot call a C++ function due to symbol mismatch. What exact linkage fix is required?",
+    "How do Go's register ABI and growable goroutine stacks affect pprof stack traces and GC behavior under load?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. A C binary behaves differently under `-O0` and `-O2`. How do you prove this is undefined behavior instead of a compiler bug?\n2. What does `volatile` guarantee in C, and why is it insufficient for cross-thread synchronization?\n3. Which `std::atomic` ordering is minimal for a producer/consumer handoff, and when is `seq_cst` necessary?\n4. A shared object upgrade broke an old executable without recompilation. Which ABI compatibility surfaces do you check first?\n5. How does `LD_PRELOAD` interpose symbols, and what production incidents can it cause or help debug?\n6. Why can a huge zero-initialized global barely change binary size but still consume runtime memory?\n7. C code cannot call a C++ function due to symbol mismatch. What exact linkage fix is required?\n8. How do Go's register ABI and growable goroutine stacks affect pprof stack traces and GC behavior under load?\n\n## Mental Model\nSystems code correctness is a contract between source semantics, compiler assumptions, ABI boundaries, and runtime loader behavior.\n\n- If source triggers UB, compiler may remove or reorder logic as if that path is impossible.\n- If ABI contracts are broken, binaries may compile and link but fail at runtime with silent corruption.\n- If linkage and loader rules are misunderstood, symbol resolution can change behavior without source changes.\n\nThe safest operational posture:\n\n1. Treat UB as a correctness bug, not \"corner-case output.\"\n2. Treat ABI as a compatibility interface with versioning discipline.\n3. Treat build and linking artifacts as first-class debug targets.\n\n## Control Flow / Architecture\n### From source to running process\n1. Preprocessor expands macros/includes.\n2. Compiler parses and optimizes language IR.\n3. Backend lowers to machine code.\n4. Assembler emits object files with symbols/relocations.\n5. Linker resolves symbols and builds executable/shared object.\n6. Dynamic loader maps segments, resolves dynamic symbols (GOT/PLT), transfers control to entrypoint.\n\n### Concurrency semantics layers\n- Language memory model defines legal transformations and synchronization semantics.\n- Hardware memory model defines actual load/store reorder possibilities.\n- Runtime and OS provide threading primitives and scheduling.\n\nCode that \"works on x86\" can still be wrong if language-level data-race or ordering rules are violated.\n\n## Internal Mechanics\n### Undefined behavior in C/C++\nUB means program semantics are unconstrained after violation; compiler can assume UB never happens.\n\nHigh-risk UB classes:\n\n- Signed integer overflow.\n- Null pointer dereference.\n- Strict aliasing violations.\n- Use-after-free.\n- Data races (in C++ memory model terms).\n\nWhy UB is not just \"undefined output\":\n\n- Optimizer may fold branches away, hoist loads, eliminate checks.\n- Different flags/versions/targets can expose divergent behavior.\n\nDetection tools:\n\n```bash\n# Undefined behavior checks\nclang -O2 -g -fsanitize=undefined -fno-omit-frame-pointer app.c -o app_ubsan\n\n# Address and use-after-free checks\nclang -O1 -g -fsanitize=address -fno-omit-frame-pointer app.c -o app_asan\n```\n\n### C memory model and `volatile`\n`volatile` tells compiler not to elide/reorder accesses to that object aggressively across sequence points. It does not provide:\n\n- Atomic read-modify-write.\n- Inter-thread ordering/happens-before guarantees.\n- Cache coherence barriers.\n\nSo `volatile int ready` is not a correct thread synchronization primitive. Use atomics or mutexes.\n\n### C++20 memory model essentials\nImportant relations:\n\n- `sequenced-before`: within-thread ordering constraints.\n- `synchronizes-with`: cross-thread relation via matching atomic operations.\n- `happens-before`: transitive visibility relation derived from above.\n\n`std::atomic` guarantees atomicity for its operations and ordering per memory order.\n\nTypical producer/consumer handoff:\n\n```cpp\nstd::atomic<bool> ready{false};\nint payload;\n\n// producer\npayload = 42;\nready.store(true, std::memory_order_release);\n\n// consumer\nif (ready.load(std::memory_order_acquire)) {\n  use(payload); // sees producer write to payload\n}\n```\n\n### ABI fundamentals\nABI includes calling convention, data layout, symbol names, and binary interface rules.\n\nSystem V AMD64 integer/pointer arg registers:\n\n- RDI, RSI, RDX, RCX, R8, R9, then stack.\n\nABI-sensitive surfaces:\n\n- Struct padding/alignment and field order.\n- C++ name mangling and exception ABI.\n- vtable layout and class changes.\n- Function signature/return type changes.\n\nC/C++ interop fix:\n\n```cpp\nextern \"C\" int api_function(int x);\n```\n\n### Compilation pipeline details\n- Frontend: C/C++ parsing, semantic analysis, initial IR.\n- Optimizer: inlining, DCE, alias-based transforms, vectorization.\n- Backend: instruction selection/register allocation.\n- Assembler: emits ELF relocatable object (`.o`).\n- Linker: merges sections, resolves relocations/symbols, writes executable/DSO.\n\nUseful inspection:\n\n```bash\nclang -S -emit-llvm foo.c -o foo.ll\nobjdump -d ./app\n```\n\n### Linking and dynamic resolution\n- Static linking: symbols resolved at link time into one binary.\n- Dynamic linking: runtime loader resolves external symbols via shared objects.\n\nKey mechanisms:\n\n- GOT: data table of resolved symbol addresses.\n- PLT: call trampolines for lazy/indirect resolution.\n- Weak symbols: lower-priority definitions resolved if strong symbol absent.\n- `LD_PRELOAD`: preloads library to override symbol bindings.\n\n`LD_PRELOAD` legitimate uses:\n\n- Tracing allocations/syscalls.\n- Temporary hotfix interposition.\n\nRisks:\n\n- Security abuse for credential interception.\n- Hard-to-diagnose behavior drift in production.\n\nLimit exported surface for DSOs:\n\n```bash\n# hide symbols by default\n-fvisibility=hidden\n```\n\n### ELF format mechanics\nSections (link-time organization):\n\n- `.text`, `.rodata`, `.data`, `.bss`, `.got`, `.plt`, debug sections.\n\nSegments (runtime mapping):\n\n- `PT_LOAD` entries describing memory mappings.\n\n`.bss` vs `.data`:\n\n- `.data`: non-zero initialized globals stored in file image.\n- `.bss`: zero-initialized globals represented by size, not raw bytes in file.\n\nInspection commands:\n\n```bash\nreadelf -h -S -l -s ./app\nnm -C ./app | head\nobjdump -x ./app | less\n```\n\n### Go ABI and stacks\nGo 1.17+ uses register ABI for many call paths, reducing call overhead.\n\nGoroutine stacks:\n\n- Start small (about 2 KB).\n- Grow and shrink dynamically.\n- GC scans stacks for pointers, so stack growth and pointer-rich frames affect GC scanning work.\n\nOperational implications:\n\n- Deep recursion or large stack frames can trigger stack growth churn.\n- pprof traces include many runtime frames that reflect scheduler/GC interactions.\n\n## Operational Relevance\n- UB and memory-model violations explain \"only in optimized prod\" incidents.\n- ABI drift explains \"works in tests, crashes after shared library rollout\" incidents.\n- Linker/loader behavior explains environment-specific failures (`LD_LIBRARY_PATH`, interposition, symbol collisions).\n- ELF and symbol inspection tools often shorten MTTR more than source-only debugging.\n\nRecommended baseline in CI:\n\n- Sanitizer build variants.\n- ABI compatibility checks for public shared libraries.\n- Symbol visibility discipline.\n\n## Debugging / Failure Scenarios\n### Scenario: `-O2` differs from `-O0`\n1. Rebuild with UBSan/ASan.\n2. Compare disassembly around suspect logic.\n3. Look for UB triggers (overflow, aliasing, dangling pointers).\n4. Minimize repro and confirm with sanitizer stack traces.\n\n### Scenario: shared library upgrade breaks old binaries\nLikely causes:\n\n- Changed struct/class layout.\n- Removed/renamed exported symbol.\n- Calling convention/signature change.\n\nActions:\n\n- Compare `nm -D` symbol sets and version scripts.\n- Check ABI diff tooling output.\n- Reintroduce compatibility shim or versioned symbol.\n\n### Scenario: C/C++ interop symbol not found\nActions:\n\n- Inspect mangled vs unmangled symbol names with `nm -C`.\n- Ensure function declarations in shared headers use `extern \"C\"` guards for C consumers.\n\n### Scenario: suspicious behavior only with `LD_PRELOAD`\nActions:\n\n- Clear preload env and retest.\n- Audit loaded DSOs via `/proc/<pid>/maps`.\n- Restrict or sanitize preload usage in production launcher scripts.\n\n## Observability\n- Build-time:\n  - Compiler warning budgets (`-Wall -Wextra -Werror` policy scope).\n  - Sanitizer pass/fail rates per target.\n- Runtime:\n  - Crash rate by binary build ID.\n  - Loader/link errors and symbol resolution failures.\n- Compatibility:\n  - ABI diff reports per release.\n  - Exported symbol count drift.\n- Performance:\n  - Function-level CPU changes across compile flags/PGO profiles.\n\n## References\n- C11 draft N1570 (language semantics and UB categories).\n- ISO C++20 standard memory model clauses.\n- cppreference atomics and memory order documentation.\n- Bryant/O'Hallaron, \"Computer Systems: A Programmer's Perspective\" (linking/loading chapters).\n- Ian Lance Taylor, \"Linkers\" article series.\n- ELF specification and System V ABI AMD64 supplement.\n- Go compiler/runtime docs (register ABI and stacks).\n- Compiler Explorer (Godbolt): https://godbolt.org/\n\n## Labs\n**Hands-on Lab**\nReproduce or inspect the primary mechanisms from Undefined behavior checks on a local or lab system. Capture the exact commands, key outputs, and the boundary conditions that change the observed behavior.\n\n**Incident Drill**\nInvestigate a production failure where Undefined behavior checks is the leading suspect. Build a first-pass triage tree, identify the highest-signal checks, and choose the least risky mitigation.\n\n**Design Prompt**\nDesign an environment or service where Undefined behavior checks is a core scaling, reliability, or performance constraint. State the tradeoffs, failure modes, and observability signals you would prioritize.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "from-source-to-running-process",
+      "title": "From source to running process",
+      "level": 3
+    },
+    {
+      "id": "concurrency-semantics-layers",
+      "title": "Concurrency semantics layers",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "undefined-behavior-in-cc",
+      "title": "Undefined behavior in C/C++",
+      "level": 3
+    },
+    {
+      "id": "c-memory-model-and-volatile",
+      "title": "C memory model and `volatile`",
+      "level": 3
+    },
+    {
+      "id": "c20-memory-model-essentials",
+      "title": "C++20 memory model essentials",
+      "level": 3
+    },
+    {
+      "id": "abi-fundamentals",
+      "title": "ABI fundamentals",
+      "level": 3
+    },
+    {
+      "id": "compilation-pipeline-details",
+      "title": "Compilation pipeline details",
+      "level": 3
+    },
+    {
+      "id": "linking-and-dynamic-resolution",
+      "title": "Linking and dynamic resolution",
+      "level": 3
+    },
+    {
+      "id": "elf-format-mechanics",
+      "title": "ELF format mechanics",
+      "level": 3
+    },
+    {
+      "id": "go-abi-and-stacks",
+      "title": "Go ABI and stacks",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-o2-differs-from-o0",
+      "title": "Scenario: `-O2` differs from `-O0`",
+      "level": 3
+    },
+    {
+      "id": "scenario-shared-library-upgrade-breaks-old-binaries",
+      "title": "Scenario: shared library upgrade breaks old binaries",
+      "level": 3
+    },
+    {
+      "id": "scenario-cc-interop-symbol-not-found",
+      "title": "Scenario: C/C++ interop symbol not found",
+      "level": 3
+    },
+    {
+      "id": "scenario-suspicious-behavior-only-with-ld_preload",
+      "title": "Scenario: suspicious behavior only with `LD_PRELOAD`",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

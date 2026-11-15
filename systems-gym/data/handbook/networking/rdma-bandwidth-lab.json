@@ -1,0 +1,107 @@
+{
+  "id": "networking/labs/rdma-bandwidth-lab",
+  "topic": "networking",
+  "pageId": "networking/labs/rdma-bandwidth-lab",
+  "pagePath": "networking/labs/rdma-bandwidth-lab.md",
+  "title": "Lab: RDMA Bandwidth Benchmark",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "networking/rdma-and-hpc-fabric.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: RDMA Bandwidth Benchmark\n\n**Type**: Hands-on Lab\n**Section**: networking/rdma-and-hpc-fabric.md\n**Difficulty**: Intermediate\n**Time**: 45–60 min\n**Requirements**: Linux with `perftest` tools; InfiniBand HCA or soft-RoCE (RXE) loopback\n\n## Objective\n\nMeasure RDMA send and write bandwidth at message sizes from 64 bytes to 4 MB, observe the latency-bound to bandwidth-bound transition, and compare results against InfiniBand HDR (200 Gbps) and RoCEv2 link specs. This gives you a concrete reference for how long gradient tensor transfers take at training scale and what bandwidth degradation looks like when diagnosing a slow rank.\n\n## Prerequisites\n\n### Software\n\n```bash\n# Debian/Ubuntu\nsudo apt-get install -y rdma-core infiniband-diags perftest ibverbs-utils\n\n# Verify tools are available\nwhich ib_write_bw ib_send_bw ib_write_lat\n```\n\n### Hardware\n\n- **IB or RoCEv2 hardware path**: any Mellanox/NVIDIA ConnectX HCA with an active port, or two machines connected by InfiniBand or RoCEv2.\n- **Loopback soft-RoCE (RXE)**: any Linux machine with a kernel ≥ 4.8. No special hardware required. Uses a loopback software RDMA device over any Ethernet interface.\n\n### Prior Reading\n\n- [RDMA and HPC Fabric](../rdma-and-hpc-fabric.md) — RDMA transport types, QP model, GPUDirect RDMA, lossless Ethernet\n\n## Setup\n\n```bash\nmkdir -p ~/labs/rdma-bench && cd ~/labs/rdma-bench\n```\n\n### Option A: Real InfiniBand or RoCEv2 hardware\n\n```bash\n# List available RDMA devices and their ports\nibv_devinfo | grep -E \"hca_id|port_state|active_mtu\"\n\n# Expected output:\n# hca_id:  mlx5_0\n#   port_state:    PORT_ACTIVE (4)\n#   active_mtu:    4096 (5)\n\n# Note your device name (e.g., mlx5_0) and active port number\nexport RDMA_DEV=mlx5_0\nexport RDMA_PORT=1\n```\n\nFor two-machine tests, identify the remote machine's IP address:\n```bash\nexport REMOTE_IP=<remote_machine_ip>\n```\n\n### Option B: Soft-RoCE (RXE) loopback — no hardware required\n\n```bash\n# Load the RXE kernel module\nsudo modprobe rdma_rxe\n\n# Attach RXE to a loopback or Ethernet interface\n# Use any active interface (lo, eth0, ens3, etc.)\nIFACE=$(ip link show | grep \"state UP\" | grep -v lo | head -1 | awk -F': ' '{print $2}')\necho \"Attaching RXE to interface: $IFACE\"\nsudo rdma link add rxe0 type rxe netdev $IFACE\n\n# Verify the RXE device is available\nrdma link show\nibv_devinfo | grep hca_id\n\n# Expected:\n# link rxe0/1 state ACTIVE physical_state LINK_UP ...\n# hca_id: rxe0\n\nexport RDMA_DEV=rxe0\nexport RDMA_PORT=1\nexport REMOTE_IP=127.0.0.1   # loopback for soft-RoCE\n```\n\n## Exercises\n\n### Exercise 1: RDMA write bandwidth sweep\n\n`ib_write_bw` measures the bandwidth of RDMA Write operations — the same primitive NCCL uses for data movement between GPUs.\n\n**On the server (receiver) side** — run first:\n```bash\n# Hardware IB/RoCE:\nib_write_bw -d $RDMA_DEV -i $RDMA_PORT\n\n# Soft-RoCE loopback (server in background):\nib_write_bw -d $RDMA_DEV -i $RDMA_PORT &\nSERVER_PID=$!\nsleep 1\n```\n\n**On the client (sender) side**:\n```bash\n# Sweep message sizes: 64B to 4MB\nib_write_bw \\\n    -d $RDMA_DEV \\\n    -i $RDMA_PORT \\\n    -b \\\n    --report_gbits \\\n    -s 64 -e 4194304 \\\n    -n 1000 \\\n    -q 1 \\\n    $REMOTE_IP\n```\n\nFlags:\n- `-b`: bidirectional mode (measures both directions simultaneously)\n- `--report_gbits`: report bandwidth in Gbits/s\n- `-s 64 -e 4194304`: sweep from 64 bytes to 4 MB\n- `-n 1000`: 1000 iterations per message size\n- `-q 1`: 1 queue pair\n\nExpected output on real InfiniBand HDR (200 Gbps):\n```\n---------------------------------------------------------------------------------------\n #bytes     #iterations    BW peak[Gb/sec]    BW average[Gb/sec]   MsgRate[Mpps]\n       64          1000          198.21              196.44             383.68\n      128          1000          198.63              197.01             192.39\n      256          1000          198.84              197.82              96.59\n      512          1000          199.01              198.14              48.47\n     1024          1000          199.12              198.51              24.28\n     4096          1000          199.38              198.87               6.08\n    16384          1000          199.41              199.02               1.52\n    65536          1000          199.43              199.08               0.38\n   262144          1000          199.44              199.11               0.095\n  1048576          1000          199.46              199.12               0.024\n  4194304          1000          199.46              199.13               0.006\n---------------------------------------------------------------------------------------\n```\n\nExpected output on soft-RoCE loopback (much lower — limited by CPU and loopback path):\n```\n---------------------------------------------------------------------------------------\n #bytes     #iterations    BW peak[Gb/sec]    BW average[Gb/sec]   MsgRate[Mpps]\n       64          1000            0.42               0.38               0.74\n      256          1000            1.61               1.54               0.75\n     1024          1000            5.83               5.41               0.66\n     4096          1000           14.21              13.82               0.42\n    65536          1000           18.42              17.93               0.034\n  1048576          1000           19.14              18.87               0.002\n  4194304          1000           19.21              18.94               0.001\n---------------------------------------------------------------------------------------\n```\n\n**What to observe**:\n- Small messages (64–256 bytes): bandwidth is low; these operations are **latency-bound** (per-operation overhead dominates). Message rate in Mpps is the relevant metric.\n- Large messages (64 KB+): bandwidth plateaus near the wire rate; these operations are **bandwidth-bound**.\n- The transition (where bandwidth starts rising steeply) identifies the point where data movement dominates over operation overhead. For real IB: around 4–16 KB. For soft-RoCE: around 64 KB.\n\n### Exercise 2: Latency measurement\n\n```bash\n# Server side:\nib_write_lat -d $RDMA_DEV -i $RDMA_PORT &\nsleep 1\n\n# Client side — measure round-trip latency\nib_write_lat \\\n    -d $RDMA_DEV \\\n    -i $RDMA_PORT \\\n    -s 8 \\\n    -n 10000 \\\n    $REMOTE_IP\n```\n\nExpected on real InfiniBand HDR:\n```\n---------------------------------------------------------------------------------------\n #bytes #iterations    t_min[usec]    t_max[usec]  t_typical[usec]    t_avg[usec]    t_stdev[usec]   99% percentile[usec]   99.9% percentile[usec]\n       8    10000          0.93           1.84           0.95            0.96            0.05             1.12                   1.41\n---------------------------------------------------------------------------------------\n```\n\nExpected on soft-RoCE loopback:\n```\n       8    10000          3.21          18.43           3.84            4.12            1.23             8.41                  14.72\n```\n\n**Key numbers to know**:\n- Real InfiniBand HDR: ~1 µs latency (one-way ~0.5 µs)\n- RoCEv2 on 100GbE: ~2–5 µs\n- Soft-RoCE loopback: ~3–15 µs\n- TCP on same hardware: ~50–200 µs\n\nThis 50–200× latency advantage over TCP is why RDMA is used for distributed training: each AllReduce ring step involves an RDMA write, and with 256 ranks, there are 255 steps — latency compounds.\n\n### Exercise 3: Calculate NCCL AllReduce time from measured bandwidth\n\n```python\npython3 - << 'EOF'\n\"\"\"\nGiven measured RDMA write bandwidth, estimate AllReduce time for gradient tensors.\n\"\"\"\n\n# Update with your measured bandwidth from Exercise 1 (BW average in Gbits/s)\nmeasured_bw_gbps = 199.0     # real IB HDR example\n# measured_bw_gbps = 18.9   # soft-RoCE example\n\nbw_gbs = measured_bw_gbps / 8   # Gbits/s → GB/s\n\nprint(f\"Measured RDMA write bandwidth: {measured_bw_gbps:.1f} Gbits/s = {bw_gbs:.1f} GB/s\")\nprint()\n\n# Ring AllReduce communication volume: 2*(N-1)/N * data_size per rank\n# Approaches 2 * data_size for large N\n\nconfigs = [\n    (\"GPT-2 (124M params, BF16)\",  124e6 * 2,   64),\n    (\"LLaMA-3 8B (BF16)\",          8e9  * 2,   256),\n    (\"LLaMA-3 70B (BF16)\",         70e9 * 2,   512),\n]\n\nprint(f\"{'Model':35s}  {'Grad size':>10}  {'Ranks':>6}  {'AllReduce time':>15}\")\nprint(\"-\" * 75)\n\nfor name, grad_bytes, ranks in configs:\n    # Communication per rank in ring AllReduce\n    comm_bytes = 2 * (ranks - 1) / ranks * grad_bytes\n    # Time at measured bandwidth\n    time_s = comm_bytes / (bw_gbs * 1e9)\n    print(f\"{name:35s}  {grad_bytes/1e9:8.1f} GB  {ranks:6d}  {time_s*1000:12.0f} ms\")\n\nprint()\nprint(\"Note: actual AllReduce time also includes NIC kernel launch overhead,\")\nprint(\"ring step latency (N-1 steps × latency per step), and memory copy time.\")\nprint(\"The above is a lower bound based on bandwidth alone.\")\nEOF\n```\n\nExpected output (real IB HDR, 25 GB/s):\n```\nModel                                Grad size   Ranks  AllReduce time\n---------------------------------------------------------------------------\nGPT-2 (124M params, BF16)               0.2 GB      64             10 ms\nLLaMA-3 8B (BF16)                      16.0 GB     256            640 ms\nLLaMA-3 70B (BF16)                    140.0 GB     512           5600 ms\n\nNote: actual AllReduce time also includes NIC kernel launch overhead,\nring step latency (N-1 steps × latency per step), and memory copy time.\nThe above is a lower bound based on bandwidth alone.\n```\n\nThe 70B model AllReduce would take ~5.6 seconds per step at full IB bandwidth — this is why gradient compression, FSDP (which shards and overlaps communication), and topology-aware routing are essential at scale.\n\n### Exercise 4: Identify bandwidth degradation pattern\n\n```bash\n# Run the same sweep at multiple queue depths to observe saturation\nfor qp in 1 4 16; do\n    echo \"=== Queue pairs: $qp ===\"\n    ib_write_bw \\\n        -d $RDMA_DEV \\\n        -i $RDMA_PORT \\\n        --report_gbits \\\n        -s 65536 -e 65536 \\\n        -n 500 \\\n        -q $qp \\\n        $REMOTE_IP 2>/dev/null | grep -v \"^#\\|^$\\|Infin\\|connect\"\ndone\n```\n\nExpected (real IB, single port):\n```\n=== Queue pairs: 1 ===\n   65536          500          198.41              197.84               0.38\n=== Queue pairs: 4 ===\n   65536          500          199.18              198.91               1.53\n=== Queue pairs: 16 ===\n   65536          500          199.42              199.12               6.09\n```\n\nMultiple concurrent queue pairs saturate the link slightly better than a single QP. NCCL uses multiple QPs per peer connection (`NCCL_NCHANNELS_PER_NET_PEER`) for this reason.\n\n### Exercise 5: Detect a degraded link (simulation)\n\nSimulate what a bandwidth-degraded link looks like — as would occur with CRC errors causing retransmits:\n\n```bash\n# Simulate packet loss using tc netem on the loopback interface\n# (Only works with soft-RoCE on a real interface — not loopback lo)\nIFACE=$(rdma link show | grep rxe0 | awk '{print $NF}')\nif [ -n \"$IFACE\" ] && [ \"$IFACE\" != \"lo\" ]; then\n    echo \"Injecting 0.1% packet loss on $IFACE...\"\n    sudo tc qdisc add dev $IFACE root netem loss 0.1%\n\n    echo \"Bandwidth with 0.1% packet loss:\"\n    ib_write_bw -d rxe0 -i 1 --report_gbits -s 65536 -e 65536 -n 200 127.0.0.1 2>/dev/null \\\n        | grep -v \"^#\\|^$\\|Infin\\|connect\"\n\n    # Remove the netem rule\n    sudo tc qdisc del dev $IFACE root\n    echo \"Loss injection removed.\"\nelse\n    echo \"Skipping packet loss simulation (requires soft-RoCE on a non-loopback interface)\"\nfi\n```\n\nWith 0.1% packet loss on RC transport, bandwidth typically drops 30–80% because:\n- Each dropped packet triggers an RC retransmit timeout (~1 ms default on soft-RoCE).\n- The sender stalls until the retransmit completes.\n- This is why lossless Ethernet is mandatory for RoCEv2 RC transport.\n\n## Validation\n\n```bash\npython3 - << 'EOF'\nimport subprocess, re, sys\n\n# Run a quick bandwidth test and check the result\nproc = subprocess.run(\n    [\"ib_write_bw\",\n     \"-d\", \"rxe0\" if subprocess.run([\"ibv_devinfo\"], capture_output=True).stdout.find(b\"rxe0\") >= 0 else \"mlx5_0\",\n     \"-i\", \"1\",\n     \"--report_gbits\",\n     \"-s\", \"1048576\",   # 1 MB\n     \"-e\", \"1048576\",\n     \"-n\", \"100\",\n     \"127.0.0.1\"],\n    capture_output=True, text=True, timeout=60\n)\n\noutput = proc.stdout + proc.stderr\nlines = [l for l in output.splitlines() if re.match(r'\\s+\\d+', l)]\nif not lines:\n    print(\"SKIP: no RDMA device available — soft-RoCE setup required\")\n    sys.exit(0)\n\nbw = float(lines[-1].split()[3])   # BW average column\nprint(f\"Measured bandwidth at 1 MB: {bw:.2f} Gbits/s\")\n\nif bw < 1.0:\n    print(\"FAIL: bandwidth < 1 Gbits/s — check RDMA device configuration\")\nelif bw < 10.0:\n    print(\"WARN: soft-RoCE loopback (low bandwidth expected)\")\n    print(\"PASS: soft-RoCE benchmark complete\")\nelse:\n    print(f\"PASS: {bw:.1f} Gbits/s (hardware RDMA)\")\nEOF\n```\n\nPass criteria:\n- Soft-RoCE loopback: ≥ 1 Gbits/s at 1 MB message size\n- Real IB/RoCEv2: ≥ 50% of link rate at 1 MB message size\n\n## Teardown\n\n```bash\n# Remove soft-RoCE device if created\nsudo rdma link delete rxe0 2>/dev/null || true\nsudo rmmod rdma_rxe 2>/dev/null || true\n\ncd ~\nrm -rf ~/labs/rdma-bench\n```\n\n## Discussion\n\n**What you should have observed**:\n\n1. **Small messages are latency-bound, not bandwidth-bound.** A 64-byte RDMA write achieves a tiny fraction of the link's bandwidth. The bottleneck is the per-operation overhead: QP lookup, doorbell ring, NIC processing, completion queue posting. For gradient tensors of any practical size (≥ 1 MB), this regime is not a concern — but for control-plane operations (barrier signaling, collective metadata exchange), it is.\n\n2. **Bandwidth saturates sharply at large messages.** Once message size exceeds ~64 KB, the NIC pipelines operations and the link is fully utilized. Real InfiniBand HDR achieves 99%+ of the 200 Gbps spec at 1 MB. RoCEv2 on 100GbE similarly saturates at large message sizes.\n\n3. **0.1% packet loss collapses RC bandwidth by 30–80%.** This is the operational consequence of losing lossless Ethernet properties on RoCEv2 fabrics. A single switch port with PFC disabled, or a cable with intermittent CRC errors, produces this pattern. The symptom in training: one rank is consistently slow at the AllReduce barrier — but `nvidia-smi` shows normal GPU utilization. The bottleneck is the NIC waiting for RC retransmits, not the GPU.\n\n4. **Soft-RoCE shows the right shape, not the right numbers.** The transition from latency-bound to bandwidth-bound is visible in soft-RoCE results, which is the pedagogically important property. Real InfiniBand hardware delivers 10–50× higher bandwidth due to dedicated RDMA ASICs and HBM-bandwidth NICs.\n\n**Production implication**: before attributing a training slowdown to a straggler GPU, run `ib_write_bw` between the slow node and a known-good node. If you get < 60% of expected bandwidth, the NIC or fabric is the bottleneck. Check `perfquery` for symbol errors and `ethtool -S` for CNP/PFC events before replacing hardware.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "prerequisites",
+      "title": "Prerequisites",
+      "level": 2
+    },
+    {
+      "id": "software",
+      "title": "Software",
+      "level": 3
+    },
+    {
+      "id": "hardware",
+      "title": "Hardware",
+      "level": 3
+    },
+    {
+      "id": "prior-reading",
+      "title": "Prior Reading",
+      "level": 3
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "option-a-real-infiniband-or-rocev2-hardware",
+      "title": "Option A: Real InfiniBand or RoCEv2 hardware",
+      "level": 3
+    },
+    {
+      "id": "option-b-soft-roce-rxe-loopback-no-hardware-required",
+      "title": "Option B: Soft-RoCE (RXE) loopback — no hardware required",
+      "level": 3
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-rdma-write-bandwidth-sweep",
+      "title": "Exercise 1: RDMA write bandwidth sweep",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-latency-measurement",
+      "title": "Exercise 2: Latency measurement",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-calculate-nccl-allreduce-time-from-measured-bandwidth",
+      "title": "Exercise 3: Calculate NCCL AllReduce time from measured bandwidth",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-identify-bandwidth-degradation-pattern",
+      "title": "Exercise 4: Identify bandwidth degradation pattern",
+      "level": 3
+    },
+    {
+      "id": "exercise-5-detect-a-degraded-link-simulation",
+      "title": "Exercise 5: Detect a degraded link (simulation)",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

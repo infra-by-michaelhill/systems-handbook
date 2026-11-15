@@ -1,0 +1,314 @@
+{
+  "topic": "orchestration",
+  "generatedAt": "2026-03-14T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "orchestration-scenario-01",
+      "topic": "orchestration",
+      "title": "GPU Pods Stay Pending Even Though Nodes Look Idle",
+      "context": "A new inference rollout requests `nvidia.com/gpu: 4` per pod. Several GPU nodes appear mostly idle in dashboards, and one node even reports allocatable GPUs equal to the request, but the pods remain `Pending`. One team argues the cluster simply needs more hardware. Another thinks the scheduler is broken. You need to determine whether the real issue is scheduler fit, topology policy, taints, or stale device-plugin state.",
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-scheduling.md",
+        "orchestration/gpu-operator-and-device-plugins.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "kubernetes",
+        "scheduling",
+        "gpu",
+        "device-plugin"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-01-f1",
+          "question": "What do you check first when GPU pods are pending even though a node appears to have enough allocatable GPUs?",
+          "answer": "Start with the scheduler fit reasons rather than the aggregate GPU count. Extended resources are only one filter. The pod can still fail placement because of CPU or memory side constraints, taints, node affinity, topology spread, or Topology Manager policy. For GPU nodes, stale device-plugin or MIG state can also leave the node reporting capacity that is not actually allocatable for the requested shape. The right first split is 'what exact predicate rejected the node' instead of 'do dashboards show idle GPUs.'",
+          "hint": "Idle hardware and schedulable hardware are not the same thing.",
+          "answerChecklist": [
+            "inspect scheduler rejection reasons before assuming capacity shortage",
+            "check CPU, memory, taints, affinity, and topology constraints alongside GPUs",
+            "consider stale device-plugin or MIG advertisement state"
+          ],
+          "expectedSignals": [
+            "pod events showing failed scheduling reasons",
+            "node taints or affinity mismatches",
+            "device-plugin restarts or mismatched advertised resources"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-01-f2",
+          "question": "Why is 'the node reports 4 allocatable GPUs' not enough evidence that the pod should schedule?",
+          "answer": "Because Kubernetes treats GPU resources as opaque integers layered on top of broader placement policy. The scheduler still has to find a node that satisfies all requested resources and constraints, and kubelet still needs a healthy device plugin and runtime path to turn that abstract count into real device allocation. A node can look numerically eligible while being operationally ineligible due to taints, degraded plugin health, incompatible MIG profiles, or bad locality for the requested job shape.",
+          "answerChecklist": [
+            "allocatable GPU count is necessary but not sufficient",
+            "placement depends on all resource and policy constraints",
+            "allocation also depends on healthy plugin and runtime state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchestration-scenario-02",
+      "topic": "orchestration",
+      "title": "Rollout Surge Turns the API Server Into the Bottleneck",
+      "context": "A large deployment rollout begins and `kubectl apply` plus controller writes start timing out. Existing traffic is mostly healthy, but admission latency climbs, controllers lag, and operators see bursts of webhook and apiserver errors. Teams are split between blaming etcd, the rollout tool, and a bad mutating webhook. You need to determine whether the real issue is admission backpressure, APF pressure, or storage-path latency in the control plane.",
+      "relatedPages": [
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-control-plane.md",
+        "orchestration/kubernetes-reliability.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering"
+      ],
+      "tags": [
+        "apiserver",
+        "admission",
+        "etcd",
+        "rollout"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-02-f1",
+          "question": "What is the right diagnosis frame when writes time out during a rollout but existing service traffic still looks mostly fine?",
+          "answer": "Treat it as a control-plane write-path incident, not an application-serving incident. The main path to inspect is request admission, APF prioritization, mutating or validating webhooks, and etcd write latency. Existing workloads can keep serving because kubelets and data paths already have their local state, while the API control loop is falling behind on new desired state. The key question is which stage of the apiserver write pipeline is stretching latency: admission, storage, or fairness throttling.",
+          "answerChecklist": [
+            "separate serving-plane health from control-plane write-path health",
+            "inspect admission chain, APF, and etcd latency",
+            "treat rollout surge as pressure on reconciliation, not proof the app is broken"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-02-f2",
+          "question": "Why is a slow or failing mutating webhook such a credible cause of rollout pain even when etcd is healthy?",
+          "answer": "Because webhook latency sits directly in the synchronous request path before the object is persisted. A webhook with a long timeout or `failurePolicy: Fail` can stall or reject writes at the API edge even if etcd is fast and available. Under rollout surge, that delay amplifies into controller lag, client retries, and apparent apiserver slowness. The storage layer may be fine while admission is the real serialized bottleneck.",
+          "answerChecklist": [
+            "webhook latency is on the synchronous apiserver write path",
+            "failure policy and timeout settings change blast radius",
+            "healthy etcd does not clear admission as a bottleneck"
+          ],
+          "expectedSignals": [
+            "high admission webhook latency or timeout metrics",
+            "apiserver request duration skewed toward mutating paths",
+            "retry bursts from controllers or rollout tooling"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchestration-scenario-03",
+      "topic": "orchestration",
+      "title": "Node Drain During Upgrade Stalls Far Longer Than Planned",
+      "context": "A planned cluster upgrade starts by draining a worker node pool. Some nodes drain quickly, but a subset hangs for a long time and blocks the maintenance wave. Operators see eviction retries, pods with long shutdown windows, and stateful workloads that do not vacate cleanly. The cluster is not down, but the upgrade plan is now off schedule. You need to determine whether the real blocker is disruption policy, workload shutdown behavior, or storage and checkpoint semantics.",
+      "relatedPages": [
+        "orchestration/cluster-upgrades-and-node-lifecycle.md",
+        "orchestration/foundations.md",
+        "orchestration/kubernetes-storage.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "drain",
+        "upgrade",
+        "pdb",
+        "stateful"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-03-f1",
+          "question": "What do you check first when `kubectl drain` hangs on only part of the node pool during an upgrade?",
+          "answer": "Inspect which pods are actually blocking eviction and why. The usual split is PDB refusal, pods without safe replacement controllers, workloads with long termination and preStop behavior, or pods tied to local or slowly detaching storage. Upgrade problems are often workload-lifecycle problems surfacing through the drain command. The right first move is to identify the specific blocking pod classes and eviction errors rather than treating the node itself as the failure domain.",
+          "hint": "Drain rarely 'hangs' without telling you which workload contract is being violated.",
+          "answerChecklist": [
+            "enumerate blocking pods and eviction errors",
+            "check PDBs, controllers, and termination timing",
+            "consider storage detach and checkpoint semantics for stateful workloads"
+          ],
+          "expectedSignals": [
+            "eviction denied by PDB",
+            "pods stuck in terminating with long preStop or signal handling issues",
+            "volume detach or replacement scheduling delays"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-03-f2",
+          "question": "Why is node-drain success really a workload contract problem rather than just an infrastructure command problem?",
+          "answer": "Because draining works only if higher-level controllers, disruption budgets, shutdown hooks, startup readiness, and storage semantics all align. The infrastructure command is just the forcing function that reveals whether the workload can move safely. If the app needs long checkpointing, cannot tolerate parallel disruption, or depends on slow volume failover, the drain window is bounded by those contracts. The node is only the surface where the workload lifecycle is being tested.",
+          "answerChecklist": [
+            "drain success depends on workload mobility assumptions",
+            "PDBs, readiness, shutdown, and storage shape maintenance speed",
+            "upgrade planning has to include application and state movement behavior"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchestration-scenario-04",
+      "topic": "orchestration",
+      "title": "Pods Start but Service Traffic Fails Across Nodes After a Node Reboot Wave",
+      "context": "After a node reboot wave, pods come back and most look healthy, but a subset of cross-node service calls starts timing out. Node-local calls succeed more often than cross-node calls, and DNS mostly looks normal. Some engineers blame the application rollout, while others suspect the CNI or kube-proxy path. You need to determine whether the real issue is endpoint control-plane state, dataplane rule drift, or CNI route programming failure.",
+      "relatedPages": [
+        "orchestration/kubernetes-networking.md",
+        "orchestration/foundations.md",
+        "orchestration/container-runtimes.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "cni",
+        "kube-proxy",
+        "service",
+        "cross-node"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-04-f1",
+          "question": "What is the right first split when node-local traffic works better than cross-node service traffic after nodes reboot?",
+          "answer": "Separate service control-plane truth from node dataplane correctness. First confirm endpoints and EndpointSlices are populated and healthy. If they are, the next likely failure is node-local programming drift: kube-proxy rules, eBPF service state, overlay routes, or BGP or encapsulation state in the CNI. The pattern 'node-local okay, cross-node bad' is a strong clue that pod lifecycle recovered faster than network convergence or service translation on the affected nodes.",
+          "answerChecklist": [
+            "verify endpoints exist before blaming the app",
+            "treat node-local versus cross-node asymmetry as a dataplane clue",
+            "inspect kube-proxy or eBPF state and CNI route convergence"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-04-f2",
+          "question": "Why is it weak reasoning to blame the rollout immediately when pods are healthy but cross-node traffic fails after reboot?",
+          "answer": "Because healthy pods only prove that scheduling, sandbox creation, and basic container startup succeeded. They do not prove that service VIP translation, conntrack state, overlay routing, or node-to-node pod reachability fully recovered. Reboots often expose control-plane and dataplane timing gaps where workloads look ready before the network layer is actually consistent. The app may simply be the first consumer to notice a node-network reconciliation bug.",
+          "answerChecklist": [
+            "pod health does not guarantee recovered service dataplane",
+            "reboots can leave routing or translation state inconsistent",
+            "application symptoms can be downstream of node-network drift"
+          ],
+          "expectedSignals": [
+            "healthy endpoints but failing cross-node connections",
+            "kube-proxy or CNI errors on rebooted nodes",
+            "conntrack, route, or overlay discrepancies between good and bad nodes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchestration-scenario-05",
+      "topic": "orchestration",
+      "title": "Stateful Pod Is Stuck in ContainerCreating and the Wrong Team Owns the Incident",
+      "context": "A stateful pod is rescheduled after a node issue and becomes stuck in `ContainerCreating`. Some events mention volume operations, but engineers are debating whether this is a CSI bug, a kubelet issue, or a simple image pull delay. The workload is on the critical path for recovery. You need to determine whether the real issue is attach, stage, publish, or something unrelated to storage.",
+      "relatedPages": [
+        "orchestration/kubernetes-storage.md",
+        "orchestration/container-runtimes.md",
+        "orchestration/foundations.md"
+      ],
+      "disciplines": [
+        "site-reliability-engineering",
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering"
+      ],
+      "tags": [
+        "storage",
+        "csi",
+        "containercreating",
+        "statefulset"
+      ],
+      "difficulty": 2,
+      "mode": "command-first",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-05-f1",
+          "question": "What do you check first when a pod is stuck in `ContainerCreating` and storage events are present?",
+          "answer": "Classify the failure stage before escalating blindly. Distinguish controller-side attach problems from node-side stage or publish problems by reading pod events, checking `VolumeAttachment` state, and comparing CSI controller versus node plugin logs. `ContainerCreating` is a broad symptom that can hide attach lag, mount failures, image pull delays, or runtime issues. Storage events make the CSI path the most credible first branch, but the useful move is to identify which CSI phase is stuck.",
+          "hint": "Attach success does not imply node-stage or node-publish success.",
+          "answerChecklist": [
+            "separate attach from stage and publish failure modes",
+            "check pod events and VolumeAttachment objects",
+            "compare CSI controller and node-plugin evidence before assigning ownership"
+          ],
+          "expectedSignals": [
+            "attach errors in controller-side logs",
+            "mount or filesystem errors in node-plugin logs",
+            "pod events distinguishing volume setup from image or runtime failures"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-05-f2",
+          "question": "Why is 'ContainerCreating' a poor final diagnosis for a recovery incident?",
+          "answer": "Because it is only a kubelet phase label that compresses several different sub-steps into one user-visible status. The actual blocker could be image unpacking, CNI setup, volume attach, node mount, permissions, or OCI runtime startup. Treating `ContainerCreating` as the diagnosis hides the real failing boundary and slows ownership routing. Good operators immediately decompose the phase into the concrete sandbox, storage, image, and runtime steps underneath it.",
+          "answerChecklist": [
+            "ContainerCreating is a coarse phase, not a root cause",
+            "recovery depends on decomposing kubelet startup stages",
+            "ownership should follow the failing sub-step, not the broad status label"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchestration-scenario-06",
+      "topic": "orchestration",
+      "title": "New GPU Workloads Fail Only on Freshly Reconciled Nodes",
+      "context": "After a GPU node maintenance event, old workloads continue running on surviving nodes, but new GPU pods scheduled onto freshly reconciled nodes fail during startup or never get working devices inside the container. The GPU Operator reports some component restarts, and scheduler placement itself mostly succeeds. Teams disagree over whether the fault is the operator, the device plugin, or the container runtime integration path.",
+      "relatedPages": [
+        "orchestration/gpu-operator-and-device-plugins.md",
+        "orchestration/container-runtimes.md",
+        "orchestration/cluster-upgrades-and-node-lifecycle.md"
+      ],
+      "disciplines": [
+        "ai-infrastructure-engineering",
+        "hpc-systems-engineering",
+        "site-reliability-engineering"
+      ],
+      "tags": [
+        "gpu",
+        "operator",
+        "runtime",
+        "cdi"
+      ],
+      "difficulty": 3,
+      "mode": "analysis",
+      "followUps": [
+        {
+          "id": "orchestration-scenario-06-f1",
+          "question": "What is the right diagnosis frame when existing GPU jobs survive but new ones fail on freshly reconciled nodes?",
+          "answer": "Treat it as a new-allocation-path problem, not proof that the whole GPU stack is healthy. Existing pods can keep running because they already hold device allocations and namespaces, while new pods depend on current device-plugin registration, CDI or runtime hook configuration, and healthy operator-managed node components. The key split is 'allocation path for new containers' versus 'continued use of already-open devices by existing workloads.' That usually points to operator bring-up order, plugin registration, or runtime device injection drift on the repaired nodes.",
+          "answerChecklist": [
+            "distinguish existing allocation survival from new allocation correctness",
+            "inspect plugin registration and runtime device injection on fresh nodes",
+            "treat operator reconciliation order as part of the failure domain"
+          ]
+        },
+        {
+          "id": "orchestration-scenario-06-f2",
+          "question": "Why can scheduler success still coexist with unusable GPUs inside the container?",
+          "answer": "Because scheduling only decides that abstract extended resources appear available. The actual device nodes, libraries, and CDI or runtime configuration are added later during kubelet allocation and container start. If the plugin advertises resources but the runtime hook path, driver state, or CDI setup is broken, placement succeeds while the container still launches without usable GPUs. Scheduler success clears only the fit question, not the device-injection question.",
+          "answerChecklist": [
+            "scheduler success only proves abstract resource fit",
+            "usable GPUs depend on allocation and runtime injection later in the path",
+            "operator and runtime failures can surface after successful placement"
+          ],
+          "expectedSignals": [
+            "device-plugin healthy enough to advertise resources but failing allocate path",
+            "runtime or CDI errors during container start",
+            "operator-managed components becoming ready out of order on fresh nodes"
+          ]
+        }
+      ]
+    }
+  ]
+}

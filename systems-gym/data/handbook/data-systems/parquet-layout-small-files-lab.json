@@ -1,0 +1,67 @@
+{
+  "id": "data-systems/labs/parquet-layout-small-files-lab",
+  "topic": "data-systems",
+  "pageId": "data-systems/labs/parquet-layout-small-files-lab",
+  "pagePath": "data-systems/labs/parquet-layout-small-files-lab.md",
+  "title": "Lab: Parquet Layout and Small Files",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "data-systems/data-lakes-and-table-formats.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Parquet Layout and Small Files\n\n**Type**: Hands-on Lab\n**Section**: data-systems/data-lakes-and-table-formats.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Python 3.10+, `duckdb`, `pyarrow`\n\n## Objective\n\nCreate a table as many small Parquet files and then as fewer larger files. Inspect how file count, file size, and scan behavior differ.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/data-systems/parquet-layout\ncd ~/labs/data-systems/parquet-layout\npython3 -m venv .venv\nsource .venv/bin/activate\npython3 -m pip install duckdb pyarrow\nmkdir -p data/small data/large\n```\n\n## Exercises\n\n### Exercise 1: Generate small and large file layouts\n\nRun:\n\n```bash\npython3 - <<'PY'\nfrom pathlib import Path\nimport pyarrow as pa\nimport pyarrow.parquet as pq\n\nrows = 200_000\nbatch = pa.table({\n    \"day\": [f\"2026-03-{(i % 10) + 1:02d}\" for i in range(rows)],\n    \"user_id\": [i % 5000 for i in range(rows)],\n    \"value\": [i % 100 for i in range(rows)],\n})\n\nsmall_dir = Path(\"data/small\")\nlarge_dir = Path(\"data/large\")\n\nfor i in range(50):\n    start = i * 4000\n    end = start + 4000\n    pq.write_table(batch.slice(start, 4000), small_dir / f\"part-{i:03d}.parquet\")\n\nfor i in range(5):\n    start = i * 40_000\n    end = start + 40_000\n    pq.write_table(batch.slice(start, 40_000), large_dir / f\"part-{i:03d}.parquet\")\nPY\n```\n\n### Exercise 2: Compare file counts and scan timing\n\nRun:\n\n```bash\npython3 - <<'PY'\nfrom pathlib import Path\nimport time\nimport duckdb\n\nfor layout in [\"small\", \"large\"]:\n    files = sorted(Path(f\"data/{layout}\").glob(\"*.parquet\"))\n    start = time.perf_counter()\n    duckdb.sql(\n        f\"select count(*), sum(value) from read_parquet('data/{layout}/*.parquet') where day = '2026-03-03'\"\n    ).fetchall()\n    elapsed = time.perf_counter() - start\n    total_bytes = sum(f.stat().st_size for f in files)\n    print(layout, \"files=\", len(files), \"bytes=\", total_bytes, \"elapsed_s=\", round(elapsed, 4))\nPY\n```\n\nExpected outcome:\n\n- the small-file layout has many more files\n- total bytes are similar\n- planning and scan overhead is usually worse for the small-file layout\n\n### Exercise 3: Inspect metadata\n\nRun:\n\n```bash\npython3 - <<'PY'\nfrom pathlib import Path\nimport pyarrow.parquet as pq\n\nfor sample in [\"data/small/part-000.parquet\", \"data/large/part-000.parquet\"]:\n    meta = pq.ParquetFile(sample).metadata\n    print(sample, \"rows=\", meta.num_rows, \"row_groups=\", meta.num_row_groups, \"size=\", Path(sample).stat().st_size)\nPY\n```\n\n## Validation\n\n- you can explain why file count changes scan behavior even when total bytes stay similar\n- you can show the difference between layout overhead and raw storage size\n- you can connect the result back to compaction and metadata scaling\n\n## Teardown\n\n```bash\ndeactivate\nrm -rf ~/labs/data-systems/parquet-layout\n```\n\n## Discussion\n\nThis lab isolates the small-files problem without needing a full Spark cluster. The main point is operational: planning, metadata, and request overhead become the real bottleneck long before capacity does.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-generate-small-and-large-file-layouts",
+      "title": "Exercise 1: Generate small and large file layouts",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-compare-file-counts-and-scan-timing",
+      "title": "Exercise 2: Compare file counts and scan timing",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-inspect-metadata",
+      "title": "Exercise 3: Inspect metadata",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

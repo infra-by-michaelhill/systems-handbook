@@ -1,0 +1,121 @@
+{
+  "id": "data-systems/workflow-orchestration-and-backfills",
+  "topic": "data-systems",
+  "pageId": "data-systems/workflow-orchestration-and-backfills",
+  "pagePath": "data-systems/workflow-orchestration-and-backfills.md",
+  "title": "workflow-orchestration-and-backfills",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/batch-and-stream-processing.md"
+  ],
+  "keyQuestions": [
+    "Why are schedulers and DAG engines control planes rather than \"just cron with dependencies\"?",
+    "What separates a safe backfill from a replay event that overloads storage, compute, or downstream sinks?",
+    "Why does catchup policy need explicit governance?",
+    "How do you make retries safe when tasks have partial side effects?",
+    "Which task boundaries deserve idempotence keys or output manifests?",
+    "Why is backfill concurrency one of the most dangerous knobs in a pipeline platform?",
+    "When should an orchestration system trigger work versus own state itself?",
+    "How do you keep control-plane metadata from drifting away from actual data-plane state?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. Why are schedulers and DAG engines control planes rather than \"just cron with dependencies\"?\n2. What separates a safe backfill from a replay event that overloads storage, compute, or downstream sinks?\n3. Why does catchup policy need explicit governance?\n4. How do you make retries safe when tasks have partial side effects?\n5. Which task boundaries deserve idempotence keys or output manifests?\n6. Why is backfill concurrency one of the most dangerous knobs in a pipeline platform?\n7. When should an orchestration system trigger work versus own state itself?\n8. How do you keep control-plane metadata from drifting away from actual data-plane state?\n\n## Mental Model\nWorkflow orchestrators coordinate work. They do not make data systems transactional by themselves.\n\nThe reliable mental model is:\n\n- the orchestrator owns desired task order and execution history\n- the data plane owns the actual work and durable outputs\n- backfills are controlled replays against historic intervals or partitions\n\nMost incidents happen when operators assume the control plane and data plane are already in sync.\n\n## Control Flow / Architecture\n### Normal scheduled path\n1. Scheduler determines an execution interval or trigger condition.\n2. A DAG run or job run is created.\n3. Tasks execute in dependency order.\n4. Task success updates scheduler metadata.\n5. Output state lives in external systems: object storage, tables, logs, or databases.\n\n### Backfill path\n1. Operator selects a historical interval or partition range.\n2. Concurrency and resource caps are defined.\n3. Compatibility with current schemas, code, and destinations is checked.\n4. Historical runs are executed with explicit replay semantics.\n5. Validation confirms output correctness before declaring the backfill complete.\n\n## Internal Mechanics\n### Catchup and backfill\nCatchup creates runs for missed intervals according to scheduler policy. Backfill is an operator-driven replay with a deliberately chosen scope.\n\nThe risks are different:\n\n- catchup can surprise you with volume\n- backfill can surprise you with side effects\n\nTreat both as capacity events.\n\n### Task idempotence\nA task is only replay-safe when its output semantics are replay-safe.\n\nGood patterns:\n\n- partition-scoped overwrite into a staging path then manifest swap\n- merge/upsert with deterministic keys\n- checkpointed progress plus explicit \"already emitted\" guard\n\nBad patterns:\n\n- append into a mutable sink with no dedupe key\n- send external side effects during historical replay without suppression or re-keying\n\n### Backfill concurrency\nBackfill concurrency multiplies pressure on:\n\n- object storage LIST/GET/PUT rates\n- metastore or catalog load\n- shared Spark or batch cluster queues\n- downstream transactional sinks\n\nThe correct concurrency is often much lower than the scheduler can technically launch.\n\n### Control-plane drift\nSchedulers may report success while:\n\n- output partitions are missing\n- manifest publication failed\n- partial retries wrote duplicate rows\n- a downstream sink silently dropped updates\n\nOperators need reconciliation between scheduler history and data-plane artifacts.\n\n## Operational Relevance\n- Workflow control planes are a major source of accidental replay incidents.\n- The hardest backfill problem is usually not compute; it is safe interaction with existing outputs and downstream readers.\n- Governance matters: who is allowed to replay how much history, into which destinations, at what concurrency?\n\n## Debugging / Failure Scenarios\n### Scenario: an urgent backfill overloads shared infrastructure\nCheck:\n\n- unbounded interval count\n- default concurrency too high\n- object-store metadata pressure\n- downstream write amplification from historical replay\n\n### Scenario: scheduler shows green but partitions are missing\nCheck whether task success means \"function returned\" or \"durable output verified.\"\n\n### Scenario: replay produced duplicates\nCheck:\n\n- append-only sink usage\n- missing idempotence keys\n- partition overwrite semantics\n- historic code running against a changed schema or target path\n\n## Observability\n- queued versus running backfill tasks\n- scheduler lag and run creation rate\n- backfill concurrency by DAG or job family\n- partition success versus validated partition publish\n- duplicate-write or replay-detection counters\n- object-store and metastore request rate during replay\n\n## References\n- Airflow Dag Runs and catchup/backfill docs: https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dag-run.html\n- Spark job scheduling docs: https://spark.apache.org/docs/3.5.7/job-scheduling.html\n- Spark monitoring docs: https://spark.apache.org/docs/3.5.7/monitoring.html\n\n## Labs\n- [Spark Shuffle Skew Incident Drill](./labs/spark-shuffle-skew-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "normal-scheduled-path",
+      "title": "Normal scheduled path",
+      "level": 3
+    },
+    {
+      "id": "backfill-path",
+      "title": "Backfill path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "catchup-and-backfill",
+      "title": "Catchup and backfill",
+      "level": 3
+    },
+    {
+      "id": "task-idempotence",
+      "title": "Task idempotence",
+      "level": 3
+    },
+    {
+      "id": "backfill-concurrency",
+      "title": "Backfill concurrency",
+      "level": 3
+    },
+    {
+      "id": "control-plane-drift",
+      "title": "Control-plane drift",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-an-urgent-backfill-overloads-shared-infrastructure",
+      "title": "Scenario: an urgent backfill overloads shared infrastructure",
+      "level": 3
+    },
+    {
+      "id": "scenario-scheduler-shows-green-but-partitions-are-missing",
+      "title": "Scenario: scheduler shows green but partitions are missing",
+      "level": 3
+    },
+    {
+      "id": "scenario-replay-produced-duplicates",
+      "title": "Scenario: replay produced duplicates",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

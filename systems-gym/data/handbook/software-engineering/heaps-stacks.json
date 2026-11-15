@@ -1,0 +1,126 @@
+{
+  "id": "software-engineering/heaps-stacks",
+  "topic": "software-engineering",
+  "pageId": "software-engineering/heaps-stacks",
+  "pagePath": "software-engineering/heaps-stacks.md",
+  "title": "Heaps, Stacks, and Queues",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "15m",
+  "prereqs": [
+    "software-engineering/foundations.md"
+  ],
+  "keyQuestions": [
+    "Why is `collections.deque` the right queue primitive in Python?",
+    "How do you model a max-heap even though `heapq` is a min-heap?",
+    "Why do production-style priority queues usually need a tie-breaker?",
+    "What invariant makes a monotonic stack or deque linear-time?",
+    "When is sorting once simpler than maintaining a heap online?",
+    "Why is an LRU cache not just a heap problem?",
+    "Which patterns naturally map to stack, queue, and heap behavior?",
+    "What Python-specific heap pitfalls show up with tuples and mutable values?"
+  ],
+  "rawMarkdown": "# Heaps, Stacks, and Queues\n\n## Key Questions\n1. Why is `collections.deque` the right queue primitive in Python?\n2. How do you model a max-heap even though `heapq` is a min-heap?\n3. Why do production-style priority queues usually need a tie-breaker?\n4. What invariant makes a monotonic stack or deque linear-time?\n5. When is sorting once simpler than maintaining a heap online?\n6. Why is an LRU cache not just a heap problem?\n7. Which patterns naturally map to stack, queue, and heap behavior?\n8. What Python-specific heap pitfalls show up with tuples and mutable values?\n\n## Mental Model\nThese structures all maintain a constrained frontier:\n\n- stack:\n  - most recent unresolved state\n- queue:\n  - oldest pending state\n- heap:\n  - best next state under a priority rule\n- monotonic structures:\n  - only candidates that can still matter\n\nIf the invariant after each push and pop is clear, the implementation is usually straightforward. If the invariant is fuzzy, these problems become bug-prone quickly.\n\n## Control Flow / Architecture\n### Common use cases\n- stack:\n  - parsing, DFS, undo state, balanced delimiters\n- queue:\n  - BFS, producer-consumer pipelines, rolling windows\n- heap:\n  - scheduling, timers, top-K, best-first exploration\n- monotonic deque:\n  - sliding min/max and dominated-candidate problems\n\n### Operational interpretation\nThese are not abstract only. The same patterns show up in:\n\n- job schedulers\n- retry queues\n- expiration handling\n- graph traversal in dependency tools\n- bounded memory stream analytics\n\n## Internal Mechanics\n### Stacks and queues\nPython `list` is a good stack because `append` and `pop()` are cheap at the end.\n\nBoth operations are amortized `O(1)`.\n\nFor queues, use `deque`:\n\n```python\nfrom collections import deque\n\nqueue = deque([\"a\", \"b\"])\nqueue.append(\"c\")\nfirst = queue.popleft()\n```\n\nUsing `list.pop(0)` shifts the entire list and becomes expensive under load.\n\n`deque.append()` and `deque.popleft()` stay `O(1)`, which is why they are the default queue primitive in Python.\n\n### Heaps and priority queues\n`heapq` maintains a min-heap. The smallest item is always at index `0`.\n\nHeap push and pop are `O(log n)`, while peek is `O(1)`.\n\n```python\nimport heapq\nfrom itertools import count\n\ncounter = count()\npq: list[tuple[int, int, str]] = []\nheapq.heappush(pq, (5, next(counter), \"job-a\"))\nheapq.heappush(pq, (5, next(counter), \"job-b\"))\npriority, _, item = heapq.heappop(pq)\n```\n\nThe tie-breaker matters because Python may otherwise try to compare payload objects directly when priorities match.\n\nMax-heap pattern:\n\n```python\nimport heapq\n\nheap: list[int] = []\nheapq.heappush(heap, -10)\nheapq.heappush(heap, -3)\nlargest = -heapq.heappop(heap)\n```\n\n### Top-K and scheduling\nTypical heap use cases:\n\n- keep the `k` largest or smallest seen so far\n- process tasks by deadline or priority\n- model event simulation by timestamp\n\nSorting once is often better when:\n\n- the full dataset already exists\n- you only need one pass over the ordered results\n- implementation simplicity matters more than online updates\n\nDecision boundary:\n- use a stack for LIFO state such as parsing, DFS, and undo\n- use a queue for FIFO work such as BFS and producer-consumer flow\n- use a heap when \"best next\" depends on priority rather than arrival order\n- use a monotonic stack or deque when you need next-greater / sliding-window extrema in linear time\n\n### Monotonic structures\nThe core idea is to drop entries that can never win again.\n\n```python\nfrom collections import deque\n\ndef max_sliding_window(nums: list[int], k: int) -> list[int]:\n    dq: deque[int] = deque()\n    out: list[int] = []\n    for i, value in enumerate(nums):\n        while dq and dq[0] <= i - k:\n            dq.popleft()\n        while dq and nums[dq[-1]] <= value:\n            dq.pop()\n        dq.append(i)\n        if i >= k - 1:\n            out.append(nums[dq[0]])\n    return out\n```\n\nEach index enters and leaves at most once, so total work is linear.\n\nMonotonic stacks use the same idea for next-greater-element and histogram-area style problems: keep only candidates that can still matter.\n\n## Operational Relevance\n- Queues and heaps are the backbone of schedulers, retry systems, and breadth-first dependency walkers.\n- Monotonic structures are useful in rolling analysis where brute force would be too expensive.\n- Stable ordering rules matter in production systems because nondeterministic ordering makes debugging harder.\n\n## Debugging / Failure Scenarios\n### Scenario: priority queue behaves nondeterministically\nCheck:\n\n- whether equal-priority items have a deterministic secondary key\n- whether payload objects are accidentally being compared\n\n### Scenario: BFS is unexpectedly slow\nCheck for `list.pop(0)` instead of `deque.popleft()`.\n\n### Scenario: heap contains stale or broken state\nCheck whether:\n\n- items were mutated after insertion\n- there is an explicit invalidation strategy for deleted or updated entries\n\n### Scenario: monotonic solution is wrong\nCheck whether indices are evicted when they fall out of range before reading the answer for the window.\n\n## Observability\nUseful signals for scheduler-like or queue-heavy tooling:\n\n- queue depth over time\n- max pending age\n- duplicate-priority count\n- dropped or stale task count\n- time spent waiting versus running\n\nThese metrics often reveal structural problems before correctness bugs become visible.\n\n## References\n- Python documentation: `heapq`, `collections.deque`\n- Standard algorithms texts covering priority queues and monotonic structures\n\n## Labs\n- [Stacks, Queues, and Heaps](./labs/stack-queue-heap-lab.md)\n- [Ring Buffer and Batcher](./labs/ring-buffer-batcher-lab.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "common-use-cases",
+      "title": "Common use cases",
+      "level": 3
+    },
+    {
+      "id": "operational-interpretation",
+      "title": "Operational interpretation",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "stacks-and-queues",
+      "title": "Stacks and queues",
+      "level": 3
+    },
+    {
+      "id": "heaps-and-priority-queues",
+      "title": "Heaps and priority queues",
+      "level": 3
+    },
+    {
+      "id": "top-k-and-scheduling",
+      "title": "Top-K and scheduling",
+      "level": 3
+    },
+    {
+      "id": "monotonic-structures",
+      "title": "Monotonic structures",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-priority-queue-behaves-nondeterministically",
+      "title": "Scenario: priority queue behaves nondeterministically",
+      "level": 3
+    },
+    {
+      "id": "scenario-bfs-is-unexpectedly-slow",
+      "title": "Scenario: BFS is unexpectedly slow",
+      "level": 3
+    },
+    {
+      "id": "scenario-heap-contains-stale-or-broken-state",
+      "title": "Scenario: heap contains stale or broken state",
+      "level": 3
+    },
+    {
+      "id": "scenario-monotonic-solution-is-wrong",
+      "title": "Scenario: monotonic solution is wrong",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

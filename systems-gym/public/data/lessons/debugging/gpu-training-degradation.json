@@ -1,0 +1,26 @@
+{
+  "id": "debugging-gpu-training-degradation",
+  "topic": "debugging",
+  "pageId": "debugging/gpu-training-degradation",
+  "pagePath": "debugging/gpu-training-degradation.md",
+  "title": "GPU Training Degradation",
+  "estimatedDuration": "7m",
+  "script": "A training slowdown is not one problem. It is usually one of four classes: the workload changed, communication slowed down, hardware health degraded, or the input pipeline stopped feeding the GPUs. The first step is always to re-establish a baseline and scope the blast radius. Is this one job, one node group, or the whole fleet?\n\nThen split the regression into compute, communication, and input. If GPU utilization is low while step time rises, the accelerator is usually waiting on data or collectives. If NCCL bandwidth is poor or logs show fallback paths, investigate topology and fabric. If thermals, clocks, ECC, or XID counters look wrong, treat it as node health and quarantine early. If the GPUs go idle while CPU-side loading spikes, the bottleneck is upstream of the device.\n\nThis is why good debugging uses short representative steps and narrow synthetic tests. A small nccl-tests run can tell you whether the collective path is broken. A quick profile of the trainer or loader can show whether host-side preprocessing dominates. Device telemetry reveals whether a slow node is throttled or faulting rather than simply underutilized.\n\nThe mitigation path follows the class. Drain unhealthy nodes, correct NCCL or topology settings, roll back workload changes, or repair the loader path. The important habit is not to call every slowdown a GPU problem. Training performance is an end-to-end pipeline, and the accelerator is often where upstream mistakes become visible.",
+  "sections": [
+    {
+      "title": "Rebuild The Baseline",
+      "text": "Start by comparing against a last known-good run so you can tell workload changes from real platform regressions.",
+      "startPercent": 0
+    },
+    {
+      "title": "Split Compute Comms Input",
+      "text": "Low utilization with longer step time usually means the GPUs are waiting on collectives, storage, or preprocessing rather than raw compute.",
+      "startPercent": 35
+    },
+    {
+      "title": "Act By Failure Class",
+      "text": "Drain bad nodes, fix topology or fabric issues, or repair the data path depending on whether the regression is health, communication, or input related.",
+      "startPercent": 71
+    }
+  ]
+}

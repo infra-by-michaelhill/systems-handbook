@@ -1,0 +1,26 @@
+{
+  "id": "sre-on-call-design",
+  "topic": "sre",
+  "pageId": "sre/on-call-design",
+  "pagePath": "sre/on-call-design.md",
+  "title": "On-Call Design",
+  "estimatedDuration": "8m",
+  "script": "On-call is a reliability instrument, not a punishment. A healthy rotation produces fast incident response without burning out the people who carry it. A badly designed rotation produces both human cost and technical cost, because exhausted responders make slower and lower-quality decisions.\n\nThe key structural rule is that a page requiring no human decision is not really a page. It is toil. Auto-resolving alerts, noisy thresholds, and repetitive pages drain attention without improving reliability. That means alert quality, runbooks, escalation paths, and rotation load are part of system design, not merely staffing concerns.\n\nThe practical move is to classify every page, measure actionability and sleep disruption, and use those numbers to force engineering work on noisy systems. Good on-call design protects human attention the same way overload controls protect service capacity: by making admission intentional instead of default-open.",
+  "sections": [
+    {
+      "title": "Protect Attention As A Finite Resource",
+      "text": "On-call quality depends on treating responder sleep and focus as constrained capacity rather than as free operational slack.",
+      "startPercent": 0
+    },
+    {
+      "title": "Noise Is A Reliability Bug",
+      "text": "Alerts that auto-resolve or require no real decision are toil and should be fixed or removed rather than tolerated.",
+      "startPercent": 37
+    },
+    {
+      "title": "Measure Rotation Health Explicitly",
+      "text": "Actionable pages, sleep disruption, and toil fraction are operational signals that show whether the on-call system is working.",
+      "startPercent": 73
+    }
+  ]
+}

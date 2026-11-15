@@ -1,0 +1,26 @@
+{
+  "id": "observability-gpu-health-and-failure-signals",
+  "topic": "observability",
+  "pageId": "observability/gpu-health-and-failure-signals",
+  "pagePath": "observability/gpu-health-and-failure-signals.md",
+  "title": "Gpu Health and Failure Signals",
+  "estimatedDuration": "6m",
+  "script": "GPU observability is really two systems: performance telemetry and failure telemetry. Utilization, clocks, and power tell you whether the device is doing work and how efficiently. XIDs, ECC, resets, and interconnect errors tell you whether the device should still be trusted at all.\n\nThe operational mistake is to watch only utilization and leave reliability to scattered logs. Mature GPU operations correlate health counters, node lifecycle, topology, and job outcomes into one view that supports scheduling decisions. The important question is often not \"is this GPU busy?\" but \"should this GPU still receive work?\"\n\nThat means alert policy must map counters to action. Some signals should auto-drain a node. Others should only trend over time. A raw flood of XID notifications is not useful if on-call cannot tell which ones are severe enough to quarantine the host.\n\nOperationally, the goal is failure-adjusted fleet visibility. Good GPU observability helps the platform remove bad nodes before they waste far more healthy compute around them.",
+  "sections": [
+    {
+      "title": "Performance And Reliability Are Separate Views",
+      "text": "Busy GPUs are not necessarily healthy GPUs, so utilization telemetry must be paired with true failure signals.",
+      "startPercent": 0
+    },
+    {
+      "title": "Correlate To Scheduling Decisions",
+      "text": "Health telemetry becomes useful when it is tied to node lifecycle, job impact, and clear quarantine or alert policy.",
+      "startPercent": 36
+    },
+    {
+      "title": "Aim For Failure Adjusted Visibility",
+      "text": "The platform should know not only how much accelerator time it owns, but how much of that time is being delivered by trustworthy hardware.",
+      "startPercent": 72
+    }
+  ]
+}

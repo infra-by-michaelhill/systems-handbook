@@ -1,0 +1,26 @@
+{
+  "id": "linux-syscalls",
+  "topic": "linux",
+  "pageId": "linux/syscalls",
+  "pagePath": "linux/syscalls.md",
+  "title": "Syscalls",
+  "estimatedDuration": "8m",
+  "script": "A syscall is the controlled crossing from unprivileged userspace into kernel-owned services. That boundary is one of the most important latency and correctness points in Linux.\n\nThe x86 64 path is straightforward in concept: userspace places arguments in registers, executes the syscall instruction, kernel entry code validates and dispatches the request, and the exit path returns a result or an errno. But the practical cost depends on more than the instruction itself. Mitigations, auditing, seccomp, tracing, and the need for a full privilege transition all shape overhead.\n\nThat is why the vDSO matters so much. Some time reads can avoid a full syscall entirely and stay in userspace. Likewise, batching interfaces such as `io_uring`, `recvmmsg`, or event-driven loops matter because they reduce how often you pay the crossing cost.\n\nOperationally, syscalls are where application expectations meet kernel semantics. Permissions, signal interruption, restart behavior, and seccomp policy all appear here. If you understand the syscall boundary well, many latency and compatibility mysteries become ordinary interface behavior rather than surprising kernel magic.",
+  "sections": [
+    {
+      "title": "The User Kernel Boundary",
+      "text": "Syscalls are the controlled way userspace asks the kernel to do privileged work, which makes them central to both latency and behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Crossing Cost Is Real",
+      "text": "Entry and exit overhead, mitigations, tracing, and policy checks mean the syscall path can become a meaningful part of hot-loop performance.",
+      "startPercent": 36
+    },
+    {
+      "title": "Interface Semantics Matter",
+      "text": "Signal handling, permission policy, vDSO fast paths, and batching all change what applications actually experience at the syscall boundary.",
+      "startPercent": 72
+    }
+  ]
+}

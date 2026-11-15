@@ -1,0 +1,46 @@
+{
+  "id": "compute-platforms-slurm-job-launch-and-runtime",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-job-launch-and-runtime",
+  "pagePath": "compute-platforms/slurm-job-launch-and-runtime.md",
+  "title": "Slurm Job Launch and Runtime",
+  "estimatedDuration": "14m",
+  "script": "An 8-node GPU training job gets its allocation. squeue shows it running. The user checks their logs and sees nothing. No output, no errors, no sign that any process ever started. Thirty minutes later they kill it and discover that every GPU-hour in that allocation was wasted. This is not a rare edge case. It is one of the most common and expensive failure patterns in GPU clusters, and it happens because the allocation succeeded but the launch path failed silently.\n\nSlurm job launch is easiest to reason about as a distributed transaction with several boundary crossings. The client requests an allocation. The controller authorizes a step. Node daemons prepare local execution. Step daemons create processes, cgroups, and I/O wiring. MPI or PMIx layers turn those tasks into a coordinated distributed program. Most launch incidents are failures at one of those boundaries, not generic scheduler problems. And the operator's job is identifying which boundary stopped progressing.\n\nLet me walk through the launch path concretely, because the sequence maps directly to debugging order. sbatch or salloc obtains an allocation — that proves policy and fit worked. srun creates one or more job steps inside that allocation — that is where the controller authorizes the step and issues credentials. slurmd on the target nodes prepares local execution, which includes running prolog hooks, setting up cgroups, mounting container filesystems, and validating node-local state. slurmstepd starts tasks, manages cgroups, I/O forwarding, signals, and cleanup. PMI or PMIx wires up rank metadata for MPI-style runtimes. And finally the application runtime initializes communication libraries and begins work. Notice that allocation and execution are completely different system phases. An allocation proves that policy, fit, and controller state allowed the job to reserve resources. It says nothing about whether local launch plumbing is healthy on every node in the allocation.\n\nThat distinction is why users report the symptom so imprecisely. They say the job has resources but nothing is running. Operationally, that is a strong clue. It means the scheduler likely did its job and the failure is now in the launch path. The suspects are srun, slurmd, slurmstepd, PMI or PMIx integration, cgroup setup, prolog hooks, SPANK plugins, container hooks, or node-local state. Large AI and HPC jobs make this especially painful because one slow or broken host can hold the entire step in startup limbo while expensive resources sit idle on every other node in the allocation.\n\nslurmstepd deserves more attention than most teams give it. It is where per-step reality lives: cgroups, process tracking, signal forwarding, standard I/O, cleanup, and often the first visible evidence of launch failure. If step daemons wedge, if cgroups are stale from a previous job, or if prolog logic fails before user code starts, the symptom from the top can still look like a generic job failure even though the root cause is platform plumbing. Orphaned or wedged slurmstepd state can leave allocations present but unusable, and the stale state often persists to affect the next job launched on that node.\n\nThe pre-launch hooks — PrologSlurmctld, node Prolog, SPANK plugins, health checks, and container runtime hooks — are high-leverage extension points and high-frequency failure points. They run before user code does, but users only see job failed to launch. A prolog that times out because it is validating GPU health against a slow API. An epilog that fails to clean up GPU state, leaving stale device contexts for the next job. A health check that is too aggressive and drains nodes that are actually fine. These are the exact kind of failures that silently turn a healthy fleet into a queue of jobs that start slowly or fail immediately.\n\nPMI and PMIx add another layer of confusion because they sit on the line between scheduler launch and distributed runtime initialization. When rank wireup fails, teams often blame MPI or NCCL immediately. But the first broken boundary may be PMI or PMIx version mismatch, environment propagation failure, or authentication errors. The key diagnostic move is to debug from the scheduler boundary downward — check step credentials, then slurmd logs on all nodes, then slurmstepd creation, then PMIx wireup — rather than starting from the application stack upward.\n\nRuntime supervision and cleanup are part of the same lifecycle. Cleanup quality determines whether reused nodes are healthy for the next job. Requeue behavior depends on how far launch progressed and what residual state was left behind. Partial-launch failures often leave behind exactly the kind of stale cgroup, mount, or spool state that makes the next launch fail too. When jobs fail only on reused nodes, or when requeue works but repeated relaunches keep failing on the same host set, treat that as node lifecycle or launch-hook debt, not user bad luck.\n\nThe staff-level lesson is to treat an idle allocation as structured evidence. It tells you the control plane admitted the job and that the next failure surface is local execution. Use scontrol show job and scontrol show step to confirm the allocation exists. Check slurmd and slurmstepd logs on every node in the allocation, not just the first. Look for prolog or SPANK plugin exit codes. Validate PMIx integration. Once you identify which launch boundary stopped progressing, the debugging path becomes much shorter and repeatable.",
+  "sections": [
+    {
+      "title": "Allocation Success Does Not Mean Launch Success",
+      "text": "An allocation proves policy and fit. It says nothing about whether local launch plumbing is healthy on every node. Most silent failures live in that gap.",
+      "startPercent": 0
+    },
+    {
+      "title": "Launch Is A Distributed Transaction",
+      "text": "Client, controller, node daemon, step daemon, PMIx, and application runtime each create boundaries where launch can stop progressing without any error message.",
+      "startPercent": 13
+    },
+    {
+      "title": "One Slow Node Holds Everything",
+      "text": "For tightly coupled GPU jobs, one broken host stalls the entire step while expensive resources idle on every other node in the allocation.",
+      "startPercent": 28
+    },
+    {
+      "title": "slurmstepd Is Where Reality Lives",
+      "text": "Cgroups, process tracking, signal forwarding, and cleanup all happen in the step daemon. Wedged or orphaned slurmstepd state poisons the current job and the next one.",
+      "startPercent": 42
+    },
+    {
+      "title": "Pre-Launch Hooks Are High-Frequency Failure Points",
+      "text": "Prolog timeouts, failed GPU resets, aggressive health checks, and container mount failures all produce the same vague symptom: job failed to launch.",
+      "startPercent": 56
+    },
+    {
+      "title": "Cleanup Quality Determines Next-Job Health",
+      "text": "Partial-launch failures leave stale cgroups, mounts, and spool state. Jobs failing only on reused nodes are launch-hook debt, not bad luck.",
+      "startPercent": 72
+    },
+    {
+      "title": "Treat Idle Allocations As Structured Evidence",
+      "text": "scontrol, slurmd logs on all nodes, prolog exit codes, and PMIx integration checks turn a vague nothing is running complaint into a specific boundary diagnosis.",
+      "startPercent": 86
+    }
+  ]
+}

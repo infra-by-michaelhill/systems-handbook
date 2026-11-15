@@ -1,0 +1,26 @@
+{
+  "id": "distributed-systems-consensus",
+  "topic": "distributed-systems",
+  "pageId": "distributed-systems/consensus",
+  "pagePath": "distributed-systems/consensus.md",
+  "title": "Consensus",
+  "estimatedDuration": "8m",
+  "script": "Consensus is the machinery that lets a cluster produce one authoritative command order even when nodes crash, links partition, and clocks disagree. The useful operator mental model is not abstract theorem language. It is a replicated log with one active leader per term, majority quorum intersection, and rules that make it safe to overwrite history that was never committed.\n\nRaft makes this easier to reason about by separating roles. Followers are passive. Candidates ask for votes after timeouts. Leaders serialize writes into a log and replicate them. Safety comes from quorum intersection and from the voting rule that prevents a node with an incomplete committed history from becoming leader. That is why uncommitted entries from an old leader can be overwritten safely, while committed entries must survive into future leaders.\n\nThe operationally important parts are the write path, the read path, and membership changes. Write latency is usually one replication round trip to a quorum plus fsync cost. Linearizable reads require leadership validation unless a safe lease assumption exists. Membership change is dangerous because naive reconfiguration can create disjoint majorities. Joint consensus or carefully sequenced one-node changes preserve quorum overlap.\n\nWhen consensus systems misbehave, classify the path before guessing. Rising write latency can come from leader CPU, follower round-trip time, or storage flush delay. Read anomalies often come from stale local reads that skipped leadership validation. Reconfiguration bugs often come from trying to move too many members at once. Consensus is really a control-plane discipline around who is allowed to order history and under what proof.",
+  "sections": [
+    {
+      "title": "One Log Under Uncertainty",
+      "text": "Consensus exists so a cluster can agree on one authoritative command order even when failures and timing ambiguity make local views disagree.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Raft Is Safe",
+      "text": "Leader terms, majority quorums, and voting rules ensure committed history survives while uncommitted history can be replaced safely.",
+      "startPercent": 35
+    },
+    {
+      "title": "Operator View",
+      "text": "Most incidents reduce to leader path latency, stale read mode, or unsafe membership change rather than mysterious consensus failure.",
+      "startPercent": 71
+    }
+  ]
+}

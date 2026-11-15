@@ -1,0 +1,136 @@
+{
+  "id": "compute-platforms/nccl-topology-and-failure-modes",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/nccl-topology-and-failure-modes",
+  "pagePath": "compute-platforms/nccl-topology-and-failure-modes.md",
+  "title": "NCCL Topology and Failure Modes",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "compute-platforms/collective-communication.md",
+    "hardware/gpu-architecture.md"
+  ],
+  "keyQuestions": [
+    "Why does NCCL performance depend as much on topology as on raw link speed?",
+    "Which NCCL environment variables matter in real troubleshooting, and which should stay temporary?",
+    "How do topology misreads create silent bandwidth collapse?",
+    "What failure chain turns one bad link, rank, or NIC into a collective hang?",
+    "When does NCCL use NVLink, SHM, sockets, or RDMA paths?",
+    "Why can inter-node transport be healthy while NCCL still underperforms?",
+    "What should operators check before blaming \"NCCL\" in the abstract?",
+    "How do communicator setup, topology XML, and transport choice affect production behavior?"
+  ],
+  "rawMarkdown": "# NCCL Topology and Failure Modes\n\n## Key Questions\n1. Why does NCCL performance depend as much on topology as on raw link speed?\n2. Which NCCL environment variables matter in real troubleshooting, and which should stay temporary?\n3. How do topology misreads create silent bandwidth collapse?\n4. What failure chain turns one bad link, rank, or NIC into a collective hang?\n5. When does NCCL use NVLink, SHM, sockets, or RDMA paths?\n6. Why can inter-node transport be healthy while NCCL still underperforms?\n7. What should operators check before blaming \"NCCL\" in the abstract?\n8. How do communicator setup, topology XML, and transport choice affect production behavior?\n\n## Mental Model\nNCCL is a topology-aware collective layer over multiple transport options.\n\nIt is trying to map each communicator onto:\n\n- intra-node GPU paths\n- shared-memory or peer-to-peer paths\n- inter-node network paths\n\nCollective behavior is bounded by the slowest path that the chosen graph must traverse. That is why NCCL incidents often start as topology, device-selection, or path-selection incidents rather than library bugs.\n\n## Control Flow / Architecture\n### NCCL setup path\n1. Ranks form a communicator.\n2. NCCL discovers devices and topology.\n3. Algorithms and protocols are selected for the message size and graph.\n4. Channels are built over the chosen transport paths.\n5. Collective operations execute repeatedly on that plan.\n\n### Main transport classes\n- P2P or NVLink for fast intra-node GPU paths\n- SHM for some local host-mediated paths\n- NET for socket or RDMA-backed inter-node paths\n\n### Calibration points that matter in practice\nOrder-of-magnitude timing anchors keep topology discussions honest:\n\n- On a healthy `8`-GPU H100-class NVSwitch node, a `1 GB` AllReduce is often in the low single-digit millisecond range, roughly `~1.5 ms` rather than tens of milliseconds.\n- The same `1 GB` operation across nodes on a healthy `400 Gbps`-class fabric often lands closer to `~15-25 ms`, which is why one unexpected inter-node hop can dominate step time.\n- If logs show `NET/Socket` where you expected `NET/IB`, assume you are in the wrong performance regime until proven otherwise.\n\n## Internal Mechanics\n### Topology sensitivity\nNCCL does not only need bandwidth. It needs the right device adjacency:\n\n- GPU-to-GPU locality\n- GPU-to-NIC locality\n- multi-NIC mapping\n- inter-node path symmetry\n\nMisplaced NIC affinity or asymmetric topology can cut effective collective bandwidth dramatically even if all devices are technically alive.\n\n### Useful environment variables\nHigh-signal variables include:\n\n- `NCCL_DEBUG`\n- `NCCL_DEBUG_SUBSYS`\n- `NCCL_TOPO_DUMP_FILE`\n- `NCCL_SOCKET_IFNAME`\n- `NCCL_IB_HCA`\n- `NCCL_IB_GID_INDEX`\n- `NCCL_NET_GDR_LEVEL`\n- `NCCL_ALGO`\n- `NCCL_PROTO`\n- `NCCL_ASYNC_ERROR_HANDLING`\n- `NCCL_TIMEOUT`\n\nThese are powerful and easy to misuse. Most should be treated as debugging or deployment-specific controls, not permanent blanket defaults.\n\nUseful discipline:\n\n- use `NCCL_DEBUG=INFO` or `TRACE` only long enough to identify path choice\n- dump topology when the hardware shape is in doubt\n- pin interfaces or HCAs only when automatic selection is proven wrong\n- avoid cargo-culting algorithm overrides into production defaults\n\nFastest first-check commands:\n\n```bash\nNCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH \\\nall_reduce_perf -b 1G -e 1G -f 2 -g 8\n\nnvidia-smi topo -m\n```\n\n### Hangs and silent stalls\nA rank failure, stuck network completion, or broken path can leave all other ranks waiting at the next collective. Without timeouts and enough logging, this looks like \"training froze for no reason.\"\n\nIn practice, NCCL hangs usually reduce to one of four classes:\n\n- one rank never entered the collective\n- one rank entered late because compute or data loading stalled\n- transport progress stopped on one path\n- communicator setup made a bad path choice and the collective is crawling rather than truly dead\n\n### Performance collapse patterns\nCommon causes:\n\n- wrong NIC selected\n- wrong interface selected\n- socket fallback instead of RDMA\n- topology graph that crosses slower links than expected\n- one slow or unhealthy rank forcing the collective tail\n\nAnother common case is protocol mismatch. Small-message latency and large-message bandwidth behave differently depending on `LL`, `LL128`, and `Simple` protocol choice. If message size distribution changes, the \"same\" job can suddenly move into a worse regime without any hardware failure.\n\n### Topology checks that pay off quickly\nBefore chasing framework bugs, confirm:\n\n- `nvidia-smi topo -m`\n- GPU to NIC affinity for each rank\n- selected interface and HCA from NCCL logs\n- whether traffic is using RDMA, sockets, or a mixed path\n- whether a single GPU, NIC, or link is visibly slower than peers\n\nIf those do not line up with the mental model of the job, the rest of the stack is usually downstream of that mismatch.\n\n## Operational Relevance\n- NCCL health depends on topology hygiene, not just package version.\n- Good baseline tests before large jobs save far more time than after-the-fact guesswork.\n- Operators need a shortlist of variables, logs, and topology checks that explain path choice fast.\n- A single straggling rank can degrade an entire job without triggering an obvious fault, so fleet health and collective health have to be reasoned about together.\n\n## Debugging / Failure Scenarios\n### Scenario: collective bandwidth is far below expectation\nCheck:\n\n- actual selected transport\n- GPU/NIC locality\n- communicator topology logs\n- whether traffic fell back to sockets or the wrong HCA\n\nThen compare single-node and multi-node baselines. If intra-node bandwidth is healthy and inter-node bandwidth is not, suspect NIC or fabric path selection before touching model code.\n\nConcrete failure signature:\n\n- `all_reduce_perf` delivering roughly half the expected bandwidth while NCCL logs show `NET/Socket` or the wrong HCA is usually a transport-selection problem, not a model-framework problem.\n\n### Scenario: job hangs with no obvious error\nCheck:\n\n- rank liveness\n- NCCL timeout behavior\n- network-link health\n- whether all ranks actually entered the collective\n\nIf one rank is stuck in a dataloader or host-side pre-processing path, the collective symptom appears in NCCL even though the root cause is outside NCCL.\n\n### Scenario: adding nodes worsened performance disproportionately\nCheck whether the new communicator graph is traversing slower or more asymmetric paths than before.\n\n### Scenario: performance regressed after a driver or container update\nCheck whether:\n\n- communicator initialization changed\n- NCCL or CUDA path selection changed\n- GPUDirect or RDMA capability disappeared\n- interface naming or HCA enumeration changed inside the runtime environment\n\n## Observability\n- communicator setup logs\n- selected transport and interface\n- collective bandwidth from baseline tests\n- per-rank barrier or collective timing skew\n- timeout count and hang diagnostics\n- per-rank step-time spread\n- NCCL topology dump artifacts for known-good node shapes\n- fabric counters aligned with collective slowdowns\n\nHigh-signal thresholds:\n\n- treat `>20%` degradation from a known-good `all_reduce_perf` baseline as a topology or transport incident until disproven\n- treat any unexpected `NET/Socket` fallback on RDMA-capable clusters as immediately actionable\n\n## References\n- NCCL user guide: https://docs.nvidia.com/deeplearning/nccl/index.html\n- NCCL environment variables: https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html\n- NCCL troubleshooting: https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting.html\n\n## Labs\n- [allreduce-benchmark-lab.md](./labs/allreduce-benchmark-lab.md)\n- [nccl-hang-drill.md](./labs/nccl-hang-drill.md)\n- [gpu-node-health-synthesis-drill.md](./labs/gpu-node-health-synthesis-drill.md)",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "nccl-setup-path",
+      "title": "NCCL setup path",
+      "level": 3
+    },
+    {
+      "id": "main-transport-classes",
+      "title": "Main transport classes",
+      "level": 3
+    },
+    {
+      "id": "calibration-points-that-matter-in-practice",
+      "title": "Calibration points that matter in practice",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "topology-sensitivity",
+      "title": "Topology sensitivity",
+      "level": 3
+    },
+    {
+      "id": "useful-environment-variables",
+      "title": "Useful environment variables",
+      "level": 3
+    },
+    {
+      "id": "hangs-and-silent-stalls",
+      "title": "Hangs and silent stalls",
+      "level": 3
+    },
+    {
+      "id": "performance-collapse-patterns",
+      "title": "Performance collapse patterns",
+      "level": 3
+    },
+    {
+      "id": "topology-checks-that-pay-off-quickly",
+      "title": "Topology checks that pay off quickly",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-collective-bandwidth-is-far-below-expectation",
+      "title": "Scenario: collective bandwidth is far below expectation",
+      "level": 3
+    },
+    {
+      "id": "scenario-job-hangs-with-no-obvious-error",
+      "title": "Scenario: job hangs with no obvious error",
+      "level": 3
+    },
+    {
+      "id": "scenario-adding-nodes-worsened-performance-disproportionately",
+      "title": "Scenario: adding nodes worsened performance disproportionately",
+      "level": 3
+    },
+    {
+      "id": "scenario-performance-regressed-after-a-driver-or-container-update",
+      "title": "Scenario: performance regressed after a driver or container update",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

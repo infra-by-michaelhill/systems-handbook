@@ -1,0 +1,26 @@
+{
+  "id": "debugging-cpu-saturation",
+  "topic": "debugging",
+  "pageId": "debugging/cpu-saturation",
+  "pagePath": "debugging/cpu-saturation.md",
+  "title": "CPU Saturation",
+  "estimatedDuration": "6m",
+  "script": "High CPU is not automatically a problem. The first job is to distinguish healthy utilization from real saturation. The useful signal is whether useful work is keeping up, whether the run queue is persistently backed up, and whether latency or throughput has degraded while CPU stays hot.\n\nOnce saturation is confirmed, classify the hot path. A workload can be compute-bound, lock-bound, memory-bound, throttled by cgroups, or spending too much time in kernel and interrupt paths. Those cases all look like high CPU from far away, but the mitigation is different. That is why you check run queue, hot threads, IPC and cache-miss behavior, scheduler delay, and throttling counters before you reach for scaling.\n\nA key discipline is separating utilization from efficiency. A service can sit near one hundred percent CPU while doing little useful work because it is spinning on locks, thrashing on memory, or bouncing between NUMA nodes. Low IPC, high cache-miss rate, high involuntary context switches, or heavy futex activity tell you the machine is busy but not productive.\n\nWhen you respond, use the smallest reversible mitigation. Shed load, roll back a bad code path, or fix affinity and limits before broad cluster changes. The long-term lesson is that CPU incidents are often algorithm, contention, or placement problems hiding behind a utilization graph.",
+  "sections": [
+    {
+      "title": "Confirm Saturation",
+      "text": "High utilization matters only when it coincides with queue growth, latency, or plateaued throughput rather than healthy busy workers.",
+      "startPercent": 0
+    },
+    {
+      "title": "Classify The Hot Path",
+      "text": "Compute, lock contention, memory stalls, throttling, and interrupt overhead all present differently once you inspect run queues, IPC, and scheduler behavior.",
+      "startPercent": 36
+    },
+    {
+      "title": "Mitigate Without Guessing",
+      "text": "Choose the smallest reversible fix after identifying whether the system is truly compute-bound or just wasting CPU on the wrong work.",
+      "startPercent": 72
+    }
+  ]
+}

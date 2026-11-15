@@ -1,0 +1,26 @@
+{
+  "id": "linux-debugging",
+  "topic": "linux",
+  "pageId": "linux/debugging",
+  "pagePath": "linux/debugging.md",
+  "title": "Linux Debugging",
+  "estimatedDuration": "7m",
+  "script": "Good Linux debugging is layer isolation under pressure. Start with the symptom and blast radius, decide which layer is failing, and use low-impact evidence to confirm or reject one hypothesis at a time.\n\nThe core layers are process state, syscall boundary, scheduler and CPU, memory, storage, and network. `/proc` gives you kernel-truth snapshots with low overhead. `strace` tells you what syscalls are active or blocked. `perf` tells you where CPU and hardware events are being consumed. eBPF tools let you validate a narrower kernel or runtime hypothesis. The mistake to avoid is collecting all of them at once before you know which domain matters.\n\nUSE is still the right discipline here: utilization, saturation, and errors at each layer. A process in D state, a queueing network socket, a memory plateau, or a lock-heavy hot path each imply different next steps. The faster you separate those branches, the less likely you are to disturb the system while investigating it.\n\nThe real goal is not to memorize commands. It is to narrate every step as symptom, hypothesis, command, evidence, and decision. That is what keeps incident debugging reproducible and teachable.",
+  "sections": [
+    {
+      "title": "Debug By Layer",
+      "text": "Separate process, syscall, CPU, memory, storage, and network questions before reaching for tools.",
+      "startPercent": 0
+    },
+    {
+      "title": "Read Only First",
+      "text": "Start with `/proc`, `perf`, and other low-impact evidence so you can narrow the branch before adding more invasive tracing.",
+      "startPercent": 36
+    },
+    {
+      "title": "Narrate The Investigation",
+      "text": "Incidents become faster and more repeatable when every move is stated as hypothesis, command, evidence, and decision.",
+      "startPercent": 72
+    }
+  ]
+}

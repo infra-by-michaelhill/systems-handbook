@@ -1,0 +1,41 @@
+{
+  "id": "compute-platforms-slurm-control-plane-and-ha",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/slurm-control-plane-and-ha",
+  "pagePath": "compute-platforms/slurm-control-plane-and-ha.md",
+  "title": "Slurm Control Plane and HA",
+  "estimatedDuration": "12m",
+  "script": "Picture this: your Slurm controller goes down at 2 AM. Running jobs keep running. GPU-hours keep ticking. But nothing new can start, no health transitions happen, and the queue freezes. After ten minutes you notice. After twenty minutes you have the backup controller running. It comes up, starts answering queries, and begins scheduling. Everything looks fine. Except it silently dropped three jobs that were allocated seconds before the failover, and it is now reasoning from state that is fourteen minutes stale. That scenario is why Slurm HA is not about keeping a daemon alive. It is about preserving correct scheduling authority.\n\nThe control-plane mental model has three things you are protecting: controller reachability, controller state, and trust and configuration consistency. slurmctld is the scheduling brain — it owns desired state and placement decisions. slurmd on the nodes keeps running work alive even during controller trouble. slurmdbd persists accounting and fairshare history but is not in the immediate scheduling critical path. That separation creates the half-alive cluster state that confuses people during incidents: existing jobs keep running, the cluster looks partially functional, but the expensive capability — correct admission of new work — is degraded or gone.\n\nThe distinction between slurmctld and slurmdbd failure matters for incident response. A controller outage blocks new allocations, health transitions, and node state changes. A database outage degrades accounting freshness, fairshare computation, association enforcement, and reporting. Running jobs do not instantly die if slurmdbd is absent, but the policy layer that depends on usage data starts making decisions from stale information. Users experience this as the queue being up but the scheduling looking wrong — which is subtle and often harder to diagnose than a clean outage.\n\nStateSaveLocation is the single highest-risk detail in Slurm HA, and most teams underestimate it. Slurm controller state includes recent job submissions, node state changes, reservations, and queue evolution. The primary and backup controller need consistent access to this saved state, and it must be fresh enough to reconstruct recent changes. If failover restores old state, you get the dangerous outcome: a controller that is reachable and answering, but reasoning from stale or partial truth. Allocations that no longer match reality. Jobs appearing pending for the wrong reasons. Reservations enforced inconsistently. A brief hard outage is obvious and painful. Wrong control-plane truth is subtler and often more expensive because users keep submitting work into a scheduler that only appears authoritative.\n\nSlow or unreliable shared storage stretches failover time. Stale or missing state can cause destructive reconciliation. Two controllers believing they are primary is a severe split-brain risk. These are not edge cases. They are the specific failure modes that turn a straightforward daemon restart into a multi-hour incident.\n\nThe backup controller itself is only useful if the surrounding assumptions hold. A backup can be configured correctly and still fail in production because DNS aliases do not flip cleanly. Firewall rules block node heartbeats to the new active controller. Configless clients cache old endpoints. Shared storage is reachable but slow enough to stretch controller recovery. The useful question is not whether you have a standby. It is what exact dependencies must stay correct for the standby to become authoritative under load. That list includes shared slurm.conf truth, Munge key consistency, DNS or configless discovery behavior, firewall and port reachability, and matching plugin and version expectations. Many failovers fail for these surrounding reasons, not for controller election itself.\n\nControl-plane overload is the other failure mode that teams often miss because it does not look like an outage. Large clusters can push slurmctld into a latency problem before it becomes a hard availability problem. Common causes are extremely high submission rates, chatty clients or dashboards, expensive scheduling passes on large queues, lock contention from repeated queries, and slow state saves. Users experience this as Slurm is up but everything is slow — submissions take longer, squeue returns stale data, and the scheduler falls behind in evaluating pending jobs. The operational signals are scheduler loop latency, controller RPC latency, state-save latency, and query rate from dashboards and exporters.\n\nThe staff-level lesson is to judge HA by continuity of correct scheduling, not by binary uptime. Can jobs already running finish cleanly? Can new jobs be admitted with correct policy? Can operators tell the difference between controller failover, database lag, and node communication noise? Can they prove that the backup controller is using fresh state rather than guessing? And the final requirement: rehearsal is part of the architecture. A failover path that only exists on paper is a hypothesis about shared state, trust, and client behavior. Drills expose whether the control plane reconverges cleanly, whether operators know how to verify authority, and whether recovery time is bounded in a way the business can accept.",
+  "sections": [
+    {
+      "title": "HA Protects Authority, Not Just Uptime",
+      "text": "A reachable backup controller reasoning from stale state is more dangerous than a clean outage, because users keep submitting into a scheduler that only appears authoritative.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Half-Alive Cluster",
+      "text": "Controller failure and database failure degrade different capabilities. Running jobs surviving while new scheduling stops creates a confusing state that requires separating the two.",
+      "startPercent": 15
+    },
+    {
+      "title": "StateSaveLocation Is The Highest-Risk Detail",
+      "text": "Stale state, slow shared storage, and split-brain are the specific failure modes that turn a daemon restart into a multi-hour incident.",
+      "startPercent": 30
+    },
+    {
+      "title": "Failover Depends On Surrounding Assumptions",
+      "text": "DNS, firewalls, Munge keys, configless caching, and plugin compatibility must all hold for the backup to become truly authoritative under load.",
+      "startPercent": 48
+    },
+    {
+      "title": "Overload Before Outage",
+      "text": "High submission rates, chatty dashboards, and expensive scheduling passes can degrade the controller into a latency problem before it becomes a hard failure.",
+      "startPercent": 65
+    },
+    {
+      "title": "Rehearsal Is Part Of The Architecture",
+      "text": "Failover drills prove state freshness, operator workflow, and client behavior under transition. An untested HA path is just a hypothesis.",
+      "startPercent": 82
+    }
+  ]
+}

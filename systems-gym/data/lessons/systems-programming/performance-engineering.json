@@ -1,0 +1,31 @@
+{
+  "id": "systems-programming-performance-engineering",
+  "topic": "systems-programming",
+  "pageId": "systems-programming/performance-engineering",
+  "pagePath": "systems-programming/performance-engineering.md",
+  "title": "Performance Engineering",
+  "estimatedDuration": "10m",
+  "script": "The strong mental model for performance engineering is iterative constraint removal bounded by Amdahl's Law. First classify the bottleneck: CPU, memory hierarchy, contention, I O, or network. Then estimate the ceiling on whole-system improvement before you touch code. Local speedups outside the dominant path look impressive in isolation and barely matter in production.\n\nA few anchors keep the work honest. Cache lines are commonly 64 bytes, which is why false sharing can erase multicore scaling. A low-overhead `perf` starting point is often `perf record -F 99 -g`, because you need representative stacks before you need fancy theory. Instrumented PGO can produce 10 to 30 percent gains on branchy code, and Go PGO often yields 2 to 7 percent on CPU-bound services. Those numbers matter only when the optimized region is the real bottleneck.\n\nFailure usually looks like 40 percent of CPU showing up in mutex paths, a microbenchmark claiming 5x while production only moves 1.1x, or an expected SIMD win disappearing because the loop is really memory-bandwidth bound. The first diagnostic move is to classify the bottleneck with evidence instead of intuition. Use `perf stat -d`, `perf record`, flamegraphs, and language-level profilers to separate compute saturation, memory stalls, lock contention, and queueing. Only after that should you decide whether the next move is algorithmic, layout-oriented, vector-oriented, or profile-guided.\n\nDecision guidance is leverage-driven. Reach for algorithmic changes when the ceiling is macro. Reach for layout changes like SoA when the memory hierarchy is dominant. Reach for SIMD only after confirming vectorization blockers and data regularity. Reach for PGO or AutoFDO when inlining, layout, and branch behavior are the likely source of the win. Stop when the remaining hotspot fraction is too small to justify the complexity or when SLO and cost targets already have enough headroom.",
+  "sections": [
+    {
+      "title": "Classify Before You Optimize",
+      "text": "Amdahl's Law matters because optimization only pays when it attacks the resource that actually limits end-to-end behavior.",
+      "startPercent": 0
+    },
+    {
+      "title": "Know The Performance Anchors",
+      "text": "64-byte cache lines, `perf record -F 99`, and typical PGO gains in the 10 to 30 percent and 2 to 7 percent ranges show where low-level work is worth the effort.",
+      "startPercent": 27
+    },
+    {
+      "title": "What Failure Looks Like",
+      "text": "Mutex-heavy profiles, synthetic benchmark wins that vanish in production, and missing SIMD gains usually mean the bottleneck was misclassified.",
+      "startPercent": 54
+    },
+    {
+      "title": "First Diagnostic Move",
+      "text": "Use `perf` and language profilers to decide whether the limit is compute, memory hierarchy, contention, or queueing before you choose an optimization style.",
+      "startPercent": 80
+    }
+  ]
+}

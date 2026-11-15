@@ -1,0 +1,67 @@
+{
+  "id": "release-engineering/labs/rollback-recommendation-memo-lab",
+  "topic": "release-engineering",
+  "pageId": "release-engineering/labs/rollback-recommendation-memo-lab",
+  "pagePath": "release-engineering/labs/rollback-recommendation-memo-lab.md",
+  "title": "Lab: Rollback Recommendation Memo",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "release-engineering/deployment-strategies.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Lab: Rollback Recommendation Memo\n\n**Type**: Hands-on Lab\n**Section**: release-engineering/deployment-strategies.md\n**Difficulty**: Intermediate\n**Time**: 45-60 min\n**Requirements**: Text editor\n\n## Objective\n\nWrite a short rollback recommendation memo that makes a clear operational decision under incomplete information.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/release-engineering/rollback-memo\ncd ~/labs/release-engineering/rollback-memo\ncat > scenario.txt <<'EOF'\nRelease type: canary at 15%\nChange: new API worker build with serializer rewrite\nImpact: canary p99 +220%, canary error rate 3.8%, stable fleet normal\nBusiness pressure: launch tied to partner deadline today\nUnknowns: exact hot path not isolated yet\nKnowns: regression isolated to new build and started within 10 minutes of rollout\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Write the memo\nUse four short sections:\n- current state\n- evidence\n- recommendation\n- next actions after rollback\n\n### Exercise 2: Keep it decision-oriented\nLimit yourself to 250 words.\n\n### Exercise 3: Include one uncertainty\nState one thing you do not know yet without weakening the decision.\n\n## Validation\n- the memo should make a crisp rollback or continue recommendation\n- the reasoning should prioritize user impact and reversibility over curiosity\n\n## Teardown\n\n```bash\nrm -rf ~/labs/release-engineering/rollback-memo\n```\n\n## Discussion\nGood rollback memos are short because the decision path is already prioritized. They are not mini-postmortems.",
+  "sections": [
+    {
+      "id": "objective",
+      "title": "Objective",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-write-the-memo",
+      "title": "Exercise 1: Write the memo",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-keep-it-decision-oriented",
+      "title": "Exercise 2: Keep it decision-oriented",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-include-one-uncertainty",
+      "title": "Exercise 3: Include one uncertainty",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "teardown",
+      "title": "Teardown",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "hardware-memory-architecture",
+  "topic": "hardware",
+  "pageId": "hardware/memory-architecture",
+  "pagePath": "hardware/memory-architecture.md",
+  "title": "Memory Architecture",
+  "estimatedDuration": "8m",
+  "script": "Memory architecture determines whether compute units spend their time doing work or waiting for data. The key distinction is between latency to first useful byte and bandwidth once a path is full.\n\nCaches exist because DRAM is much slower than core execution. TLBs exist because address translation itself can become a bottleneck. Prefetchers help when access patterns are regular enough to predict. But large working sets, pointer chasing, irregular strides, and poor locality can defeat all of those helpers and collapse IPC even when arithmetic demand is low.\n\nThis is why memory-bound workloads often look paradoxical. CPU utilization can be high while throughput is flat because the machine is retiring little useful work between long stalls. Large pages, layout changes, contiguous access, and better reuse can matter more than algorithmic micro-optimizations in those cases.\n\nOperationally, treat memory as a hierarchy and ask where the miss path really goes. If the workload is living in caches, one set of optimizations matters. If it is faulting through TLBs or stalling on DRAM repeatedly, another set matters. The job is to know where the wait lives.",
+  "sections": [
+    {
+      "title": "Memory Is A Hierarchy",
+      "text": "Caches, TLBs, and DRAM each add different forms of latency and bandwidth behavior, so performance depends on where the working set actually lives.",
+      "startPercent": 0
+    },
+    {
+      "title": "Locality Determines Success",
+      "text": "Regular access, reuse, and good layout let hardware hide latency, while pointer chasing and fragmented data defeat those mechanisms quickly.",
+      "startPercent": 36
+    },
+    {
+      "title": "Find The Real Miss Path",
+      "text": "Effective tuning starts with identifying whether the dominant cost is cache miss, TLB miss, translation, or repeated DRAM access rather than generic memory slowness.",
+      "startPercent": 72
+    }
+  ]
+}

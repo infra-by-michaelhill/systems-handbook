@@ -1,0 +1,26 @@
+{
+  "id": "networking-dns",
+  "topic": "networking",
+  "pageId": "networking/dns",
+  "pagePath": "networking/dns.md",
+  "title": "Dns",
+  "estimatedDuration": "7m",
+  "script": "DNS is a distributed control plane for naming. Authoritative servers publish truth, recursive resolvers walk and cache that truth, and client stubs usually only see the recursive side of the system. Most incidents come from confusion between those layers.\n\nThat is why DNS failures are rarely simple outages. A name can be correct at the authority but wrong in a cache. One resolver can return `SERVFAIL` while another succeeds because DNSSEC validation, delegation, or transport behavior differs. A cutover can look done while stale records persist in one cache layer you forgot to inspect.\n\nThe practical debugging move is to separate authority, recursion, transport, and client-local cache. Negative caching matters. NXDOMAIN and NODATA are different. Split-horizon views and Kubernetes search-path behavior can create query sequences that surprise even experienced operators.\n\nOperationally, DNS should be treated like any other distributed system: explicit delegation, cache awareness, and transport visibility are what make it predictable under change and failure.",
+  "sections": [
+    {
+      "title": "Dns Has Multiple Truth Layers",
+      "text": "Authoritative data, recursive cache state, and client-local behavior can all disagree, which is why one correct zone file does not guarantee one correct answer everywhere.",
+      "startPercent": 0
+    },
+    {
+      "title": "Many Incidents Are Cache Or Delegation Bugs",
+      "text": "Staleness, lame delegation, DNSSEC failure, split horizon, and transport fallback issues explain most production DNS surprises.",
+      "startPercent": 36
+    },
+    {
+      "title": "Debug By Resolver Path",
+      "text": "You move fastest when you prove which resolver view, cache layer, and transport path a failing client actually used.",
+      "startPercent": 72
+    }
+  ]
+}

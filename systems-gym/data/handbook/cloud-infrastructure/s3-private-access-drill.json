@@ -1,0 +1,67 @@
+{
+  "id": "cloud-infrastructure/labs/s3-private-access-drill",
+  "topic": "cloud-infrastructure",
+  "pageId": "cloud-infrastructure/labs/s3-private-access-drill",
+  "pagePath": "cloud-infrastructure/labs/s3-private-access-drill.md",
+  "title": "Incident Drill: Private S3 Access Failure",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "cloud-infrastructure/aws-core.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Private S3 Access Failure\n\n**Type**: Incident Drill\n**Section**: cloud-infrastructure/aws-core.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nAn internal batch service in a private subnet suddenly fails all S3 reads after a network change. Application logs only show `AccessDenied` and timeout-like retries. Your job is to determine whether the root cause is IAM, DNS, route tables, security groups, or a broken VPC endpoint policy.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/cloud-infrastructure/s3-private-access\ncd ~/labs/cloud-infrastructure/s3-private-access\ncat > evidence.txt <<'EOF'\nservice error: GetObject failed\naws sts get-caller-identity => arn:aws:sts::111122223333:assumed-role/batch-reader/i-0abc\ndig s3.us-west-2.amazonaws.com => 52.218.x.x\ncurl https://s3.us-west-2.amazonaws.com => timeout from private subnet host\nroute table: 0.0.0.0/0 -> nat-gw-123, pl-68a54001 -> vpce-0abc123\nsecurity group egress: allow all\nbucket policy: allows arn:aws:iam::111122223333:role/batch-reader\ngateway endpoint policy:\n{\n  \"Statement\": [\n    {\n      \"Effect\": \"Deny\",\n      \"Principal\": \"*\",\n      \"Action\": \"s3:*\",\n      \"Resource\": \"*\",\n      \"Condition\": {\n        \"StringNotEquals\": {\n          \"aws:PrincipalArn\": \"arn:aws:iam::111122223333:role/app-reader\"\n        }\n      }\n    }\n  ]\n}\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the failure surface\nWrite down:\n- which identity the instance is actually using\n- whether basic network egress appears available\n- whether bucket policy alone explains the failure\n\n### Exercise 2: Identify the dominant root cause\nUse `evidence.txt` and answer:\n- why the error can look like IAM even though the role is valid\n- why the VPC endpoint path matters more than the NAT path here\n- which exact policy statement is blocking access\n\n### Exercise 3: Choose the first mitigation\nPick the smallest safe change:\n- widen the bucket policy\n- delete the VPC endpoint\n- fix the endpoint policy principal\n- move the host to a public subnet\n\nExplain why the other options are worse.\n\n### Exercise 4: Define the confirmation signals\nList the first three signals you would check after mitigation:\n- one data-plane signal\n- one identity signal\n- one routing signal\n\n## Validation\nYou should conclude:\n- instance identity is correct\n- private S3 traffic is using the gateway endpoint path\n- the endpoint policy denies the actual role in use\n- the best first mitigation is fixing the endpoint policy, not widening bucket policy or changing subnet exposure\n\n## Discussion\nThis is a cross-plane AWS failure pattern: the symptom looks like application auth trouble, but the decisive root cause lives in network-path-specific policy attached to the VPC endpoint.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-failure-surface",
+      "title": "Exercise 1: Classify the failure surface",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-dominant-root-cause",
+      "title": "Exercise 2: Identify the dominant root cause",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-choose-the-first-mitigation",
+      "title": "Exercise 3: Choose the first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-confirmation-signals",
+      "title": "Exercise 4: Define the confirmation signals",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

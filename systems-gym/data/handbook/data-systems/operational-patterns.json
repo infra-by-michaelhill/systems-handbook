@@ -1,0 +1,148 @@
+{
+  "id": "data-systems/operational-patterns",
+  "topic": "data-systems",
+  "pageId": "data-systems/operational-patterns",
+  "pagePath": "data-systems/operational-patterns.md",
+  "title": "operational-patterns",
+  "type": "handbook",
+  "tier": "advanced",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "30m",
+  "prereqs": [
+    "data-systems/foundations.md"
+  ],
+  "keyQuestions": [
+    "When should connection pooling live in the application, a database proxy, or both?",
+    "What kinds of reads may safely go to replicas, and which must never be routed off the primary?",
+    "Why does a cache reduce latency in one architecture and create correctness bugs in another?",
+    "How do you prevent a cache stampede from turning a small miss burst into a database incident?",
+    "Which database migrations are safe online, and which implicitly require a table rewrite or blocking lock?",
+    "How do you plan backup and restore around recovery time objective instead of just backup completion?",
+    "What is the right isolation boundary for multi-tenant data: rows, schemas, databases, or separate clusters?",
+    "Why is a \"successful backup\" meaningless until restore has been tested?",
+    "How do autoscaling application fleets create connection storms even when query rate per instance is modest?",
+    "What cross-cutting patterns belong in the app, the data tier, and the control plane respectively?"
+  ],
+  "rawMarkdown": "## Key Questions\n1. When should connection pooling live in the application, a database proxy, or both?\n2. What kinds of reads may safely go to replicas, and which must never be routed off the primary?\n3. Why does a cache reduce latency in one architecture and create correctness bugs in another?\n4. How do you prevent a cache stampede from turning a small miss burst into a database incident?\n5. Which database migrations are safe online, and which implicitly require a table rewrite or blocking lock?\n6. How do you plan backup and restore around recovery time objective instead of just backup completion?\n7. What is the right isolation boundary for multi-tenant data: rows, schemas, databases, or separate clusters?\n8. Why is a \"successful backup\" meaningless until restore has been tested?\n9. How do autoscaling application fleets create connection storms even when query rate per instance is modest?\n10. What cross-cutting patterns belong in the app, the data tier, and the control plane respectively?\n\n## Mental Model\nMost database incidents are not caused by the core engine alone. They are caused at the boundaries:\n\n- application connection behavior\n- read-routing policy\n- cache semantics\n- schema change discipline\n- restore readiness\n\nOperational patterns are where correctness and operability either reinforce each other or quietly conflict.\n\n## Control Flow / Architecture\n### Request path with pooling and caching\n1. Client or service obtains a pooled database connection.\n2. Request optionally checks cache.\n3. On miss or write, request hits primary or replica according to routing rules.\n4. Response may populate or invalidate cache.\n5. Metrics and pool state feed autoscaling and incident response.\n\n### Schema change path\n1. Migration code or tool proposes DDL/data change.\n2. Pre-check determines lock, rewrite, and replication impact.\n3. Change runs online, batched, or via shadow-copy strategy.\n4. Application rollout shifts traffic to new schema assumptions.\n5. Rollback or cleanup path removes compatibility scaffolding.\n\n### Backup and restore path\n1. Base backup or snapshot captured.\n2. Incremental logs or WAL retained.\n3. Restore pipeline reconstructs data to a target point.\n4. Validation proves the restored system is usable.\n\n## Internal Mechanics\n### Connection pooling patterns\n- Application-side pooling:\n  - local reuse inside each service instance\n  - simple and low latency\n  - dangerous when autoscaling multiplies pool size across many instances\n- Mid-tier proxy pooling:\n  - PgBouncer, RDS Proxy, ProxySQL\n  - centralizes connection management\n  - adds another component, but protects the database from burst fan-in\n\nRule of thumb:\n\n- if service replicas can scale faster than the database can absorb connections, add a proxy or strict global connection budgeting\n\n### Read replica routing\nSafe replica reads usually include:\n\n- dashboards\n- background analytics\n- eventually consistent status views\n\nUnsafe replica reads include:\n\n- read-after-write paths\n- uniqueness or inventory checks\n- workflow steps that decide whether to emit another side effect\n\nReplica routing is not a load-balancing trick. It is a correctness policy.\n\n### Caching strategies\n- Cache-aside:\n  - app reads cache, falls back to DB, then populates cache\n  - simple and common\n- Write-through:\n  - writes update cache and backing store synchronously\n  - simpler reads, more write coupling\n- Write-back:\n  - cache accepts write then flushes later\n  - fastest, highest correctness risk\n\nCache invalidation strategies:\n\n- TTL-based\n- explicit event-driven invalidation\n- versioned keys\n- probabilistic early expiry / single-flight locking to avoid stampedes\n\n### Online migrations\nOnline change techniques vary by engine and change type.\n\nTypical safe patterns:\n\n- additive columns\n- dual-read / dual-write transitions\n- shadow table plus backfill plus cutover\n- rate-limited background data migrations\n\nDangerous patterns:\n\n- full-table rewrites during peak traffic\n- incompatible schema changes without compatibility window\n- \"just run the DDL\" on multi-hundred-GB tables\n\n### Multi-tenant isolation\nCommon isolation levels:\n\n- shared table with tenant ID\n- separate schemas\n- separate databases\n- separate clusters or accounts\n\nTradeoff axes:\n\n- blast radius\n- noisy-neighbor risk\n- operational overhead\n- compliance and access-control complexity\n\nRow-level security can help enforce tenant boundaries, but it does not eliminate the need to reason about backup, restore, and operational blast radius.\n\n### Backup and restore\nBackups are not one thing:\n\n- logical dump:\n  - portable, slower, schema-aware\n- physical/base backup:\n  - faster full-instance recovery\n- point-in-time recovery:\n  - reconstruct to a chosen moment using WAL or log archive\n\nRecovery time depends on:\n\n- freshness of base backup\n- volume of logs to replay\n- restore throughput\n- time to validate the restored system\n\nThe restore path is the actual product. The backup artifact is just an input.\n\n## Operational Relevance\n- Connection storms are often caused by scaling policy, not query optimization failure.\n- Replica routing belongs in application architecture review because stale reads are business-logic bugs.\n- Cache design changes product semantics:\n  - TTL is a consistency setting.\n- Migration discipline determines whether schema evolution is routine or outage-prone.\n- Restore testing is the only proof that backups are useful.\n\nUseful questions before shipping:\n\n1. What is the maximum real connection count at autoscale peak?\n2. Which reads demand freshness?\n3. What cache invalidation path exists besides waiting for TTL?\n4. Which migration steps acquire strong locks or rewrite storage?\n5. How long would it actually take to restore production?\n\n## Debugging / Failure Scenarios\n### Scenario: autoscaled app fleet overwhelms database with connections\nLikely causes:\n\n- each instance has its own large pool\n- no proxy or global cap exists\n- burst traffic scaled app replicas faster than DB can absorb backends\n\nResponse:\n\n1. cap pool sizes immediately\n2. add proxy pooling where appropriate\n3. tie autoscaling and DB connection budgets together\n\n### Scenario: stale replica read causes workflow duplication\nExample:\n\n- app writes job state to primary\n- next step checks replica and does not see it\n- duplicate job or duplicate billing event emitted\n\nFixing this after the fact is harder than admitting the read was freshness-sensitive and should never have hit a replica.\n\n### Scenario: cache stampede on hot key\nSymptoms:\n\n- one hot object expires\n- many callers miss at once\n- database load surges\n\nMitigations:\n\n- single-flight or mutexed recompute\n- staggered expiry\n- early refresh\n- smaller blast radius in key design\n\n### Scenario: migration stalls production\nLikely causes:\n\n- blocking lock\n- table rewrite underestimated\n- backfill too aggressive\n- replica lag amplified by DDL/data churn\n\nTreat schema changes as performance events, not only correctness events.\n\n### Scenario: backup succeeded, restore still fails\nCommon causes:\n\n- missing WAL/archive segment\n- incompatible restore tooling\n- hidden dependency not captured\n- restore time far beyond RTO\n\nBackup success without restore rehearsal is paperwork, not resilience.\n\n## Observability\n- Pooling:\n  - client connections\n  - server connections\n  - wait time for pool checkout\n- Replica routing:\n  - read volume by target\n  - replica lag\n  - stale-read violations on freshness-sensitive paths\n- Cache:\n  - hit rate\n  - fill rate\n  - stampede indicators\n  - eviction and expiration reasons\n- Migrations:\n  - lock wait time\n  - rows backfilled per second\n  - replica lag during migration\n- Backup and restore:\n  - backup duration and success\n  - archive lag\n  - restore rehearsal duration\n\nHigh-signal derived indicators:\n\n- connection-budget breach:\n  - projected max backends from current autoscaling state\n- cache correctness risk:\n  - stale-serving duration for keys requiring stronger freshness\n- restore readiness:\n  - last verified restore age and measured RTO\n\n## References\n- Kleppmann, *Designing Data-Intensive Applications*.\n- PgBouncer documentation: https://www.pgbouncer.org/\n- PostgreSQL backup and restore: https://www.postgresql.org/docs/current/backup.html\n- PostgreSQL continuous archiving and PITR: https://www.postgresql.org/docs/current/continuous-archiving.html\n- Percona `pt-online-schema-change`: https://docs.percona.com/percona-toolkit/pt-online-schema-change.html\n- `pg_repack`: https://reorg.github.io/pg_repack/\n- Fontaine, *The Art of PostgreSQL*.\n\n## Labs\n**Hands-on Lab**\nTake a small application with a local connection pool and a cache-aside layer, then load-test it while increasing service replica count. Measure where connection pressure and cache misses stop being independent problems.\n\nValidation criteria:\n- You can show the database failing from connection fan-in before query CPU is exhausted.\n- You can explain which reads remain safe to serve stale.\n\n**Incident Drill**\nRun a mock migration that backfills a large table while traffic continues. Observe lock waits, replica lag, and cache invalidation side effects, then adjust the rollout plan.\n\n**Design Prompt**\nDesign the operational data patterns for a SaaS AI platform with multi-tenant metadata, hot read paths, per-customer isolation requirements, and a strict restore-time objective. Explain pooling, replica routing, cache policy, migration discipline, and backup verification.",
+  "sections": [
+    {
+      "id": "key-questions",
+      "title": "Key Questions",
+      "level": 2
+    },
+    {
+      "id": "mental-model",
+      "title": "Mental Model",
+      "level": 2
+    },
+    {
+      "id": "control-flow-architecture",
+      "title": "Control Flow / Architecture",
+      "level": 2
+    },
+    {
+      "id": "request-path-with-pooling-and-caching",
+      "title": "Request path with pooling and caching",
+      "level": 3
+    },
+    {
+      "id": "schema-change-path",
+      "title": "Schema change path",
+      "level": 3
+    },
+    {
+      "id": "backup-and-restore-path",
+      "title": "Backup and restore path",
+      "level": 3
+    },
+    {
+      "id": "internal-mechanics",
+      "title": "Internal Mechanics",
+      "level": 2
+    },
+    {
+      "id": "connection-pooling-patterns",
+      "title": "Connection pooling patterns",
+      "level": 3
+    },
+    {
+      "id": "read-replica-routing",
+      "title": "Read replica routing",
+      "level": 3
+    },
+    {
+      "id": "caching-strategies",
+      "title": "Caching strategies",
+      "level": 3
+    },
+    {
+      "id": "online-migrations",
+      "title": "Online migrations",
+      "level": 3
+    },
+    {
+      "id": "multi-tenant-isolation",
+      "title": "Multi-tenant isolation",
+      "level": 3
+    },
+    {
+      "id": "backup-and-restore",
+      "title": "Backup and restore",
+      "level": 3
+    },
+    {
+      "id": "operational-relevance",
+      "title": "Operational Relevance",
+      "level": 2
+    },
+    {
+      "id": "debugging-failure-scenarios",
+      "title": "Debugging / Failure Scenarios",
+      "level": 2
+    },
+    {
+      "id": "scenario-autoscaled-app-fleet-overwhelms-database-with-connections",
+      "title": "Scenario: autoscaled app fleet overwhelms database with connections",
+      "level": 3
+    },
+    {
+      "id": "scenario-stale-replica-read-causes-workflow-duplication",
+      "title": "Scenario: stale replica read causes workflow duplication",
+      "level": 3
+    },
+    {
+      "id": "scenario-cache-stampede-on-hot-key",
+      "title": "Scenario: cache stampede on hot key",
+      "level": 3
+    },
+    {
+      "id": "scenario-migration-stalls-production",
+      "title": "Scenario: migration stalls production",
+      "level": 3
+    },
+    {
+      "id": "scenario-backup-succeeded-restore-still-fails",
+      "title": "Scenario: backup succeeded, restore still fails",
+      "level": 3
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "level": 2
+    },
+    {
+      "id": "references",
+      "title": "References",
+      "level": 2
+    },
+    {
+      "id": "labs",
+      "title": "Labs",
+      "level": 2
+    }
+  ]
+}

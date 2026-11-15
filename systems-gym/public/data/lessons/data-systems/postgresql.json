@@ -1,0 +1,26 @@
+{
+  "id": "data-systems-postgresql",
+  "topic": "data-systems",
+  "pageId": "data-systems/postgresql",
+  "pagePath": "data-systems/postgresql.md",
+  "title": "PostgreSQL",
+  "estimatedDuration": "8m",
+  "script": "PostgreSQL is easiest to operate well when you keep four things in your head at once: WAL for crash safety, MVCC for concurrency, background maintenance for cleanup, and a process-per-connection execution model. Most production issues are interactions between those pieces, not isolated bugs.\n\nWrites become durable through the write-ahead log. The system can acknowledge commit after WAL is safely flushed even though heap and index pages are written later. That is why checkpoints matter. Frequent checkpoints reduce recovery time but can increase write pressure. Infrequent checkpoints smooth writes but increase WAL retention and crash-recovery work.\n\nMVCC is the next big operational truth. Updates create new tuple versions, and old versions remain until vacuum can reclaim them. Long transactions, high churn, or conservative autovacuum settings keep dead tuples alive and create bloat. That is also why autovacuum visibly running does not guarantee the table is getting healthier. It may be outrun, blocked by long-lived snapshots, or working against anti-wraparound pressure.\n\nPostgreSQL usually degrades before it fails. Row estimates drift, plans go bad, bloat grows, replicas lag, and connections pile up. If latency rises, separate planner problems, storage bloat, lock contention, and connection fan-in. If wraparound warnings appear, treat them as service-level risk, not maintenance trivia. The best PostgreSQL operators are really experts in how concurrency, maintenance, and durability paths interact over time.",
+  "sections": [
+    {
+      "title": "Core Model",
+      "text": "PostgreSQL combines WAL durability, MVCC visibility, background maintenance, and process-per-connection execution into one operational system.",
+      "startPercent": 0
+    },
+    {
+      "title": "Why Bloat Happens",
+      "text": "Tuple versioning, long transactions, and autovacuum limits explain why dead space and bad plans can grow even while the database stays nominally up.",
+      "startPercent": 35
+    },
+    {
+      "title": "Degradation Pattern",
+      "text": "Most incidents are about gradual drift in plans, bloat, replica lag, or connection pressure, not sudden engine collapse.",
+      "startPercent": 71
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "id": "data-systems/labs/consumer-lag-drill",
+  "topic": "data-systems",
+  "pageId": "data-systems/labs/consumer-lag-drill",
+  "pagePath": "data-systems/labs/consumer-lag-drill.md",
+  "title": "Incident Drill: Consumer Lag and Backpressure",
+  "type": "lab",
+  "tier": "core",
+  "disciplines": [
+    "site-reliability-engineering",
+    "ai-infrastructure-engineering",
+    "hpc-systems-engineering"
+  ],
+  "timeToRead": "45m",
+  "prereqs": [
+    "data-systems/kafka.md"
+  ],
+  "keyQuestions": [],
+  "rawMarkdown": "# Incident Drill: Consumer Lag and Backpressure\n\n**Type**: Incident Drill\n**Section**: data-systems/kafka.md\n**Time**: 45-60 min\n**Environment**: Shell, text editor, and the evidence bundle below\n\n## Scenario\n\nOrder-processing latency jumps from seconds to minutes. The Kafka cluster is healthy, broker CPU is moderate, and producers continue writing successfully. A single consumer group lags badly. You need to determine whether the incident is broker-side, partition-skew, or downstream processing slowdown.\n\n## Setup\n\n```bash\nmkdir -p ~/labs/data-systems/consumer-lag\ncd ~/labs/data-systems/consumer-lag\ncat > evidence.txt <<'EOF'\ntopic: orders\npartitions: 12\nproducer rate steady: 18k msg/s\nconsumer group lag total: 4.2M\nlargest lag partition: 9 => 3.7M\nconsumer pod count: 12\nconsumer CPU: 28%\nconsumer logs: timeout writing to postgres on shard_09\nbroker under-replicated partitions: 0\nbroker network throughput normal\nrebalance count: 0\nEOF\n```\n\n## Exercises\n\n### Exercise 1: Classify the symptom\nState whether the strongest evidence points to:\n- broker-wide failure\n- consumer-group instability\n- partition-local downstream slowdown\n\n### Exercise 2: Identify the bottleneck\nExplain why these facts matter:\n- lag is concentrated in one partition\n- rebalance count is zero\n- producers are steady\n- consumer CPU is not saturated\n\n### Exercise 3: Pick the safest first mitigation\nChoose one:\n- add more consumers immediately\n- restart brokers\n- isolate or bypass the slow downstream shard\n- increase producer retries\n\nExplain why the wrong answer can make the incident noisier without reducing lag.\n\n### Exercise 4: Define the next two metrics\nList the next two metrics you would query to confirm the diagnosis.\n\n## Validation\nYou should conclude:\n- the cluster itself is not the dominant problem\n- the lag is partition-skewed, not group-wide\n- the slow path is the downstream Postgres shard tied to one partition\n- adding consumers alone does not solve a hot or blocked partition\n\n## Discussion\nThis drill is about avoiding the reflex to blame Kafka for any lag spike. Often the queue is only preserving evidence of a downstream bottleneck.",
+  "sections": [
+    {
+      "id": "scenario",
+      "title": "Scenario",
+      "level": 2
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "level": 2
+    },
+    {
+      "id": "exercises",
+      "title": "Exercises",
+      "level": 2
+    },
+    {
+      "id": "exercise-1-classify-the-symptom",
+      "title": "Exercise 1: Classify the symptom",
+      "level": 3
+    },
+    {
+      "id": "exercise-2-identify-the-bottleneck",
+      "title": "Exercise 2: Identify the bottleneck",
+      "level": 3
+    },
+    {
+      "id": "exercise-3-pick-the-safest-first-mitigation",
+      "title": "Exercise 3: Pick the safest first mitigation",
+      "level": 3
+    },
+    {
+      "id": "exercise-4-define-the-next-two-metrics",
+      "title": "Exercise 4: Define the next two metrics",
+      "level": 3
+    },
+    {
+      "id": "validation",
+      "title": "Validation",
+      "level": 2
+    },
+    {
+      "id": "discussion",
+      "title": "Discussion",
+      "level": 2
+    }
+  ]
+}

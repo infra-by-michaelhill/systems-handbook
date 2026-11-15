@@ -1,0 +1,51 @@
+{
+  "id": "compute-platforms-resource-scheduling",
+  "topic": "compute-platforms",
+  "pageId": "compute-platforms/resource-scheduling",
+  "pagePath": "compute-platforms/resource-scheduling.md",
+  "title": "Resource Scheduling",
+  "estimatedDuration": "16m",
+  "script": "Imagine a 256-GPU cluster running at 65 percent utilization while users complain about two-hour queue waits for 8-GPU jobs. The operations team sees 35 percent free capacity and concludes they have a scheduling bug. They do not. They have a policy problem disguised as a capacity problem. Understanding why that distinction matters is what this lesson is about.\n\nResource scheduling is a multi-objective optimization under uncertainty, and the objectives conflict. Efficiency wants every GPU busy. Fairness wants long-term entitlement honored across teams. Responsiveness wants short queue waits, especially for interactive and high-priority work. No policy simultaneously optimizes all three for all workloads. That impossibility is not a limitation of any particular scheduler. It is the fundamental nature of shared compute. Good schedulers do not eliminate the tradeoff. They make it explicit and expose it in metrics so operators can tune deliberately instead of guessing.\n\nThe scheduling pipeline has a specific order that matters for debugging. First, admission: the scheduler validates the job request against partition, QOS, and account limits. Then scoring: it computes priority from policy factors. Then candidate selection: it sorts runnable jobs. Then feasibility check: it tests fit against current node, resource, and topology state. Then placement or reservation. Then periodic re-evaluation through backfill. When a job is stuck, the question is which stage rejected it. Was it denied by policy? Was it scored too low? Did it pass scoring but fail the shape check? Each answer leads to a completely different fix.\n\nLet me walk through the algorithm families, because each one reveals a different failure mode. FIFO — first in, first out — is the simplest. Submit order determines execution order. It is predictable, and that predictability is both its strength and its fatal weakness. The failure mode is called the convoy effect. A large job at the head of the queue cannot run because the resources are not available in the right shape. Every smaller job behind it waits, even though many of them could fit perfectly into the idle fragments. The result is simultaneously low utilization and long queues. That paradox is impossible to explain if you think of the scheduler as a simple queue. It makes perfect sense once you see it as a policy engine where head-of-line blocking prevents opportunistic placement.\n\nPriority scheduling fixes the convoy problem by sorting jobs on a composite score instead of arrival time. The score typically mixes age, which is how long the job has waited, fairshare, which reflects recent consumption against entitlement, QOS tier, job size, and administrative boosts. But priority scheduling creates its own failure mode: priority inversion. Urgent work can wait behind lower-priority jobs that are already allocated and running. Preemption and reservation are the main mitigations, and both have costs.\n\nFairshare deserves special attention because it is the mechanism that makes shared clusters feel fair over time, and it is also the mechanism that confuses users most reliably. Fairshare compares historical usage against allocated share and applies decay so that penalties do not last forever. Here is the mental model that helps: think in two clocks. The instantaneous clock asks what can run right now. The historical clock asks who has consumed how much over time. Fairshare operates on the historical clock. A team that used heavily last week has lower priority this week, even if no one from that team is currently running anything. New or low-usage users get a temporary advantage. Heavy users recover score over the decay horizon, not instantly. If teams do not understand that time dimension, they interpret perfectly healthy policy behavior as randomness or favoritism.\n\nBackfill is the scheduling trick that recovers utilization lost to large blocked jobs. The scheduler reserves the earliest feasible start time for the highest-priority blocked job, then looks at lower-priority jobs and asks: can any of them finish before that reserved start? If so, run them now in the gap. The critical dependency is walltime quality. If users habitually request 48 hours for jobs that finish in 2 hours, the scheduler assumes 48 hours of occupancy and skips backfill opportunities that would have been safe. Over-requested walltimes are one of the most common reasons that backfill stops working. The fix is not a scheduler parameter change. It is user education and historical walltime correction.\n\nGang scheduling solves a different problem entirely. Tightly coupled MPI and NCCL jobs need all their ranks running simultaneously. If the scheduler places 7 of 8 ranks and the eighth cannot fit, those 7 ranks sit idle waiting. Gang scheduling is all-or-nothing: either every rank starts together or none of them start. That eliminates partial-launch waste but increases queueing variance because the scheduler must find a larger contiguous allocation. Gang scheduling also makes fragmentation more painful. If the cluster has 64 free GPUs scattered across 16 nodes, a gang-scheduled 64-GPU job needing 8 GPUs per node requires exactly 8 nodes with 8 free GPUs each. Any other distribution of free GPUs is useless.\n\nPreemption is the emergency valve that lets policy override normal queue order when urgency justifies it. But the preemption mode determines the real cost. Checkpoint-restart preserves progress if the workload supports fast checkpoints and the storage path can handle the burst, but it requires application-level readiness. Kill-requeue is operationally simple but wastes all in-flight compute — for a 48-hour training job that was 47 hours in, that is an enormous loss. Suspend-resume preserves memory state but is often impractical for GPU-intensive jobs. So the question is never just whether preemption exists. It is whether the preemption mode matches the economic value of the interrupted work.\n\nFragmentation ties all of this together. Fragmentation exists when free capacity is present but not in a usable shape. Sixteen nodes each with one free GPU yields 16 free aggregate GPUs, but a job needing 8 GPUs on one node still cannot run. The mitigations are to bin-pack small jobs to fill nodes before spreading, reserve whole-node pools for large jobs, drain and compact nodes before maintenance windows, and enforce rack or fabric-aware placement for collective-heavy jobs. Notice that these are all policy decisions, not hardware purchases. You cannot fix fragmentation by buying more nodes if the new nodes fragment the same way.\n\nThe cluster from the opening now makes sense. Utilization is 65 percent because large jobs cannot find contiguous resources, but small jobs are not being backfilled into the gaps because walltime over-estimation disabled backfill, or because strict FIFO ordering created a convoy behind a blocked large job, or because fairshare penalties are throttling the teams with the most demand. The fix is not more GPUs. It is reading the queue as evidence about policy and fit. What is the pending reason distribution? Are jobs blocked by policy or by shape? What does the free-GPU-per-node histogram look like? Has a recent config change shifted fairshare weights or partition boundaries? Those diagnostic questions turn a political argument about capacity into an engineering investigation with actionable answers.",
+  "sections": [
+    {
+      "title": "Three Objectives That Cannot All Win",
+      "text": "Efficiency, fairness, and responsiveness conflict fundamentally. Good scheduling makes the tradeoff explicit rather than pretending it does not exist.",
+      "startPercent": 0
+    },
+    {
+      "title": "The Scheduling Pipeline And Where Jobs Get Stuck",
+      "text": "Admission, scoring, feasibility, and placement are different stages. Knowing which one rejected the job determines whether the fix is policy, priority, or shape.",
+      "startPercent": 11
+    },
+    {
+      "title": "FIFO And The Convoy Effect",
+      "text": "A large blocked job at the head of a FIFO queue can create simultaneously low utilization and long waits by preventing smaller jobs from using idle fragments.",
+      "startPercent": 22
+    },
+    {
+      "title": "Fairshare Operates On Two Clocks",
+      "text": "The instantaneous clock asks what can run now. The historical clock asks who consumed how much. Fairshare uses the historical clock, which is why it surprises users who only see the present.",
+      "startPercent": 35
+    },
+    {
+      "title": "Backfill Depends On Walltime Quality",
+      "text": "Over-requested walltimes disable backfill by making the scheduler assume long occupancy. The fix is user education and historical correction, not parameter tuning.",
+      "startPercent": 48
+    },
+    {
+      "title": "Gang Scheduling And Preemption Economics",
+      "text": "All-or-nothing placement for tightly coupled jobs increases fragmentation sensitivity. Preemption mode must match the economic value of the interrupted work.",
+      "startPercent": 60
+    },
+    {
+      "title": "Fragmentation Is A Policy Problem",
+      "text": "Free capacity in the wrong shape is not usable capacity. Bin-packing, whole-node pools, and compaction are policy fixes, not hardware purchases.",
+      "startPercent": 76
+    },
+    {
+      "title": "Read The Queue As Evidence",
+      "text": "Pending reason distribution, free-GPU-per-node histograms, and fairshare state turn capacity arguments into engineering investigations with actionable answers.",
+      "startPercent": 90
+    }
+  ]
+}
